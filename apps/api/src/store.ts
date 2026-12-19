@@ -59,6 +59,13 @@ export interface User {
   avatarUrl: string | null;
   googleId: string | null;
   githubId: string | null;
+  /** scrypt password hash. Null for OAuth / legacy email-code-only
+   * accounts (they can set one via the password-reset flow).
+   * Never exposed in responses. */
+  passwordHash: string | null;
+  /** True once the email was proven (signup/reset code, email-code
+   * login, or a provider-verified OAuth email). */
+  emailVerified: boolean;
   language: Language;
   theme: Theme;
   /** IANA timezone, e.g. "Asia/Kolkata". */
@@ -118,10 +125,10 @@ const LEGACY_PROFILES_FILE = path.join(DATA_DIR, 'profiles.json');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 
-/** Public view — never includes token material. */
+/** Public view — never includes token/password material. */
 export function publicUser(u: User) {
-  const { deviceTokenHash, deviceToken, ...rest } = u;
-  return rest;
+  const { deviceTokenHash, deviceToken, passwordHash, ...rest } = u;
+  return { ...rest, hasPassword: Boolean(passwordHash) };
 }
 
 function mapLegacyPlatform(platform: unknown): DevicePlatform {
@@ -138,6 +145,8 @@ export function normalizeUser(raw: any): User {
     avatarUrl: raw.avatarUrl ?? null,
     googleId: raw.googleId ?? null,
     githubId: raw.githubId ?? null,
+    passwordHash: typeof raw.passwordHash === 'string' ? raw.passwordHash : null,
+    emailVerified: raw.emailVerified === true,
     language: raw.language ?? 'en',
     theme: raw.theme ?? 'cream',
     timezone: raw.timezone ?? DEFAULT_TIMEZONE,

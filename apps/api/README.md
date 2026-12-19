@@ -4,7 +4,8 @@ Production auth / entitlement / payments / sync service.
 Node + TypeScript + Express, no auth/payment SDK dependencies
 (JWT HS256, Brevo and Razorpay are plain HTTPS + HMAC via Node crypto).
 
-**Model:** login first (email code, Google, or GitHub) → JWT →
+**Model:** login first (email+password, Google/GitHub OAuth bounce,
+or legacy email code) → JWT →
 client checks `entitlement.lifetime` via `GET /api/me` → unpaid users
 are redirected to the website pricing page → ₹99 lifetime via Razorpay
 (account-wise, not per-app; pay-first, no trial) → max **1 mobile +
@@ -20,48 +21,79 @@ npm run build && npm run smoke  # dev smoke test (scratch data dir, test secrets
 ```
 
 Environment: see `.env.example` for the full list
-(`PORT`, `NODE_ENV`, `JWT_SECRET`, `BREVO_API_KEY`, `EMAIL_FROM`,
-`GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET`,
+(`PORT`, `NODE_ENV`, `API_PUBLIC_URL`, `JWT_SECRET`, `BREVO_API_KEY`,
+`EMAIL_FROM`, `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET`,
 `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `WEB_URL`,
 optional `DATA_DIR`).
 
 Dev zero-config: with no `BREVO_API_KEY` and `NODE_ENV != production`,
-email-code requests return the code as `devCode` in the response (and
-log it) instead of sending email; with no `JWT_SECRET` an insecure dev
-fallback secret is used with a startup warning. Both are hard-disabled
-in production (503s, never a leaked code).
+email-code requests (signup/reset/login) return the code as `devCode`
+in the response (and log it) instead of sending email; with no
+`JWT_SECRET` an insecure dev fallback secret is used with a startup
+warning. Both are hard-disabled in production (503s, never a leaked
+code).
 
 ## Auth
 
-All auth endpoints return `{ token, user, entitlement, devices, isNewUser }`.
-Send the JWT (HS256, 30-day expiry) as `Authorization: Bearer <token>`.
+Successful auth returns
+`{ token, user, entitlement, devices, isNewUser }` (`user` includes
+`emailVerified` and `hasPassword`, never the password hash). Send the
+JWT (HS256, 30-day expiry) as `Authorization: Bearer <token>`.
 
 | Method | Path | Body / notes |
 | ------ | ---- | ------------ |
-| POST | `/api/auth/email/request` | `{ email }` → `{ ok, expiresInSeconds: 600 }` (+ `devCode` in dev only). 6-digit code emailed via Brevo HTTPS API; stored hashed (SHA-256), 10-min expiry, 5 verify attempts, rate-limited per email (5/hr) and IP (20/hr) → `429 RATE_LIMITED`. |
-| POST | `/api/auth/email/verify` | `{ email, code, name? }` → auth response. Errors: `401 INVALID_CODE`, `401 CODE_EXPIRED`, `429 TOO_MANY_ATTEMPTS`. Creates the account on first login. |
-| POST | `/api/auth/google` | `{ code, redirectUri }` — server exchanges the code at `oauth2.googleapis.com/token`, reads userinfo, upserts by Google id then verified email. |
-| POST | `/api/auth/github` | `{ code, redirectUri? }` — exchanges at `github.com/login/oauth/access_token`, reads `/user` + `/user/emails`, upserts by GitHub id then **verified** email (request `user:email` scope). |
+| POST | `/api/auth/signup` | `{ name, email, password }` (password 8-128 chars) → `{ ok, email, expiresInSeconds: 600 }` (+ `devCode` in dev only). Stores a pending signup (scrypt-hashed password) and emails a 6-digit verification code via Brevo. Existing verified password account → `409 EMAIL_TAKEN`. An existing passwordless account (legacy code/OAuth) gets the password attached on verify. |
+| POST | `/api/auth/signup/verify` | `{ email, code }` → auth response; creates/activates the account with `emailVerified: true`. Errors: `401 INVALID_CODE`, `401 CODE_EXPIRED`, `429 TOO_MANY_ATTEMPTS`. |
+| POST | `/api/auth/signin` | `{ email, password }` → auth response. Wrong email/password → generic `401 INVALID_CREDENTIALS`. Account exists but has no password (legacy code/OAuth-only) → `401 PASSWORD_NOT_SET` (use forgot/reset to set one). |
+| POST | `/api/auth/password/forgot` | `{ email }` → always `{ ok, expiresInSeconds: 600 }` (no account enumeration; a reset code is emailed only if the account exists). In dev only, `devCode` is returned for existing accounts, so dev responses do reveal existence — never in production. |
+| POST | `/api/auth/password/reset` | `{ email, code, password }` → auth response; sets/replaces the password (also how legacy passwordless accounts set their first one). Same code errors as signup verify. |
+| POST | `/api/auth/email/request` | Legacy code login: `{ email }` → `{ ok, expiresInSeconds: 600 }` (+ `devCode` in dev only). |
+| POST | `/api/auth/email/verify` | Legacy: `{ email, code, name? }` → auth response. Creates the account on first login. |
+| GET | `/api/auth/google/start` | OAuth bounce start. Query: `platform=mobile\|desktop` (default `desktop`), `sessionId?`. → `302` to `accounts.google.com` with signed `state` (platform + sessionId + nonce, 10-min expiry). Unconfigured → `503 GOOGLE_NOT_CONFIGURED` (JSON). |
+| GET | `/api/auth/github/start` | Same, → `302` to `github.com/login/oauth/authorize` (scope `read:user user:email`). Unconfigured → `503 GITHUB_NOT_CONFIGURED`. |
+| GET | `/api/auth/google/callback` | Provider callback (`?code&state` / `?error&state`). Exchanges the code, upserts by Google id then verified email. Mobile → `302 yoloday://auth?token=<jwt>` (error: `yoloday://auth?error=<CODE>`). Desktop/session → completes the auth session and returns a "Signed in — you can close this tab" HTML page. Invalid/expired `state` → `400` HTML error page. |
+| GET | `/api/auth/github/callback` | Same; upserts by GitHub id then **verified** email. |
+| POST | `/api/auth/session` | `{ platform: "mobile"\|"desktop" }` (default `desktop`) → `{ sessionId, platform, googleUrl, githubUrl, googleConfigured, githubConfigured, expiresInSeconds: 600 }`. Open a start URL in the system browser, then poll. |
+| GET | `/api/auth/session/:id` | → `{ status: "pending" }`, `{ status: "complete", token }`, or `{ status: "error", error }`. Complete/error are returned **once**, then the session is consumed; unknown/expired/consumed → `404 SESSION_NOT_FOUND`. |
+| POST | `/api/auth/google` | Legacy direct exchange: `{ code, redirectUri }` → auth response (client obtained the code itself). |
+| POST | `/api/auth/github` | Legacy direct exchange: `{ code, redirectUri? }` → auth response. |
+
+All 6-digit codes (signup / reset / legacy login, namespaced so they
+can't be replayed across purposes) are stored hashed (SHA-256),
+expire in 10 minutes, allow 5 verify attempts, and are rate-limited
+per email (5/hr) and IP (20/hr) → `429 RATE_LIMITED`. Passwords are
+scrypt-hashed (random salt, params embedded in the stored string).
 
 Unconfigured providers return `503` (`EMAIL_NOT_CONFIGURED`,
 `GOOGLE_NOT_CONFIGURED`, `GITHUB_NOT_CONFIGURED`,
 `AUTH_NOT_CONFIGURED` when `JWT_SECRET` is missing in production).
 
-### OAuth redirect URIs to register
+### OAuth redirect URIs to register (only these two)
 
-The client runs the OAuth consent flow and passes the resulting
-authorization `code` to this API; register every client's redirect URI
-with the provider, and pass the exact same `redirectUri` to
-`/api/auth/google`:
+The bounce flow needs exactly **one redirect URI per provider** — the
+API callback. No mobile deep link, Expo proxy, or web callback needs
+registering; the API routes the result back to the right client
+(mobile: `yoloday://auth?token=…` deep link; desktop: auth-session
+polling). Set `API_PUBLIC_URL` to this API's public base URL (no
+trailing slash) so the callback URIs are stable; if unset they are
+derived from the request host/protocol.
 
-- Google Cloud Console → OAuth client → Authorized redirect URIs, e.g.
-  `https://yoloday.onrender.com/auth/google/callback` (web) and the
-  mobile deep link `yoloday://auth/google` (or the Expo auth-session
-  proxy URI during development).
-- GitHub OAuth App → Authorization callback URL, e.g.
-  `https://yoloday.onrender.com/auth/github/callback` (web) /
-  `yoloday://auth/github` (mobile). One callback URL per GitHub OAuth
-  app — create separate apps for web and mobile if both are needed.
+- Google Cloud Console → OAuth client → Authorized redirect URIs:
+  `https://<api-host>/api/auth/google/callback`
+- GitHub OAuth App → Authorization callback URL:
+  `https://<api-host>/api/auth/github/callback`
+
+where `<api-host>` is the deployed API host (e.g. the Render service
+host), i.e. `${API_PUBLIC_URL}/api/auth/google/callback` and
+`${API_PUBLIC_URL}/api/auth/github/callback`.
+
+Desktop flow: `POST /api/auth/session {platform:"desktop"}` → open
+`googleUrl`/`githubUrl` in the system browser → poll
+`GET /api/auth/session/:id` until `complete` (token returned once).
+Mobile flow: open
+`${API_PUBLIC_URL}/api/auth/google/start?platform=mobile` (or
+`github/start`) in an auth browser session and capture the
+`yoloday://auth?token=…` / `?error=…` deep link.
 
 ## Account, devices, sync
 
@@ -97,6 +129,8 @@ re-exported from `src/app.ts`).
   "name": "Yash",
   "avatarUrl": "https://…/duck.png", // nullable
   "googleId": null, "githubId": null,
+  "emailVerified": true,             // email proven (code/OAuth)
+  "hasPassword": true,               // scrypt hash stored server-side, never returned
   "language": "en",                  // "en" | "hi"
   "theme": "cream",                  // "cream" | "ink" (legacy field)
   "timezone": "Asia/Kolkata",        // IANA timezone
@@ -165,7 +199,8 @@ writes (temp file + rename, serialized queue), in-memory cache:
 - `tasks.json` — `{ [userId]: { tasks, updatedAt } }`
 - `orders.json` — Razorpay orders + claimed payments
 
-Email codes and rate limits are in-memory. Fine for early users on
+Email codes, rate limits, pending signups, and auth sessions are
+in-memory (all 10-minute TTLs). Fine for early users on
 **one instance**. Migration path: swap the load/save functions in
 `src/store.ts` for Postgres (Neon/Supabase) and codes/rate-limits for
 Redis when scaling or deploying multiple instances — route handlers
@@ -181,6 +216,10 @@ Build `npm install && npm run build`, Start `npm start`.
 Render sets `PORT` automatically. Set every variable from
 `.env.example` in the Environment tab, including
 `NODE_ENV=production`, a strong `JWT_SECRET`, the Brevo sender,
-OAuth credentials, Razorpay keys + webhook secret, and
+OAuth credentials, Razorpay keys + webhook secret,
+`API_PUBLIC_URL=https://<api-host>` (this service's own public URL;
+the Google/GitHub redirect URIs registered with the providers must be
+`${API_PUBLIC_URL}/api/auth/google/callback` and
+`${API_PUBLIC_URL}/api/auth/github/callback` — only those two), and
 `WEB_URL=https://yoloday.onrender.com` (restricts browser CORS;
 native apps send no Origin and are unaffected).

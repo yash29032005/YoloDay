@@ -36,30 +36,39 @@ npm run tauri build
 Linux output: `.AppImage` and `.deb` under `src-tauri/target/release/bundle/`.
 Mac/Windows installers build on those OSes or via GitHub Actions runners.
 
-Before a release bundle, add icons — see `src-tauri/icons/README.md`.
+Icons are the duck-peek on black — see `src-tauri/icons/README.md`.
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set `VITE_API_URL`, `VITE_WEB_URL`,
-`VITE_GOOGLE_CLIENT_ID`, `VITE_GITHUB_CLIENT_ID`, and
-`VITE_OAUTH_REDIRECT_URI` (must match the redirect URI registered with
-Google/GitHub; dev default `http://localhost:1420/`).
+Copy `.env.example` to `.env` and set `VITE_API_URL` and `VITE_WEB_URL`.
+That's all — no OAuth client IDs or redirect URIs on the desktop side.
 
 ## Status
 
-Auth-gated like mobile: login first (Google / GitHub via system browser +
-`?code` callback exchange, or email 6-digit code), then a ₹99 lifetime
-paywall (opens `$VITE_WEB_URL/pricing`, with refresh) for accounts without
-the entitlement. Token/user/tasks persist in localStorage; `GET /api/me`
-runs on start (401 logs out, offline keeps the cached session). The desktop
-registers itself via `POST /api/devices` (platform `desktop`; a 409 prompts
-to replace the other laptop). Tasks pull on login and push debounced
-(`GET`/`PUT /api/tasks`), with localStorage as the offline fallback.
-Today (4 boxes), Sync (integrations grid, OAuth coming soon), Settings
-(account email + logout).
+Auth-gated like mobile: login first, then a ₹99 lifetime paywall (opens
+`$VITE_WEB_URL/pricing` in the system browser, with refresh + logout) for
+accounts without the entitlement.
 
-Known limitation: in a packaged Tauri build there is no opener/deep-link
-plugin yet, so OAuth relies on `window.open` and a reachable
-`VITE_OAUTH_REDIRECT_URI` callback (works in dev at localhost:1420). A
-production build needs `@tauri-apps/plugin-opener` + a deep-link or hosted
-callback page to return the code to the app.
+Sign-in options:
+
+- **Google / GitHub** — `POST /api/auth/session {platform:'desktop'}`
+  returns `{sessionId, googleUrl, githubUrl}`; the chosen URL opens in the
+  system browser via `@tauri-apps/plugin-opener` (`window.open` fallback in
+  plain web dev), and the app polls `GET /api/auth/session/:id` every 2s
+  (up to ~5 min, cancellable) until it returns `{status:'complete', token}`.
+  The browser callback page tells the user to close the tab.
+- **Email** — Sign in / Create account tabs. Create account
+  (`POST /api/auth/signup`) emails a 6-digit code verified via
+  `/api/auth/signup/verify`; sign-in is `/api/auth/signin`; forgot password
+  uses `/api/auth/password/forgot` + `/api/auth/password/reset`. All return
+  `{token}` on success.
+
+Token/user/tasks persist in localStorage; `GET /api/me` runs on start and
+after every sign-in to confirm entitlement (401 logs out, offline keeps the
+cached session). The desktop registers itself via `POST /api/devices`
+(platform `desktop`; a 409 prompts to replace the other laptop). Tasks pull
+on login and push debounced (`GET`/`PUT /api/tasks`), with localStorage as
+the offline fallback. Today (4 boxes), Sync (integrations grid, OAuth coming
+soon), Settings (account email + logout). The duck-peek logo
+(`src/assets/duck-peek3.png`) is used on login, paywall, sidebar, and the
+window/bundle icons.

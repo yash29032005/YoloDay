@@ -4,10 +4,9 @@
 
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 export const WEB_URL = (import.meta.env.VITE_WEB_URL || 'https://yoloday.onrender.com').replace(/\/$/, '');
-export const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
-export const GITHUB_CLIENT_ID = import.meta.env.VITE_GITHUB_CLIENT_ID || '';
-export const OAUTH_REDIRECT_URI =
-  import.meta.env.VITE_OAUTH_REDIRECT_URI || 'http://localhost:1420/';
+// No OAuth client IDs / redirect URIs here: Google/GitHub sign-in runs
+// through a backend auth session (see createAuthSession below), so the
+// provider secrets and callback live server-side only.
 
 export type Box = 'now' | 'important' | 'later' | 'someday';
 export type Provider = 'google' | 'github';
@@ -42,7 +41,6 @@ const TOKEN_KEY = 'yoloday.token';
 const USER_KEY = 'yoloday.user';
 const TASKS_KEY = 'yoloday.tasks';
 const DEVICE_KEY = 'yoloday.deviceId';
-const OAUTH_STATE_KEY = 'yoloday.oauthState';
 
 export const storage = {
   getToken: () => localStorage.getItem(TOKEN_KEY),
@@ -165,23 +163,88 @@ function parseAuth(body: unknown): AuthResult {
   return { token, user: normalizeUser(body) };
 }
 
-export const api = {
-  requestEmailCode: (email: string) =>
-    request('/api/auth/email/request', { method: 'POST', body: JSON.stringify({ email }) }),
+export interface AuthSession {
+  sessionId: string;
+  googleUrl: string;
+  githubUrl: string;
+}
 
-  verifyEmailCode: async (email: string, code: string): Promise<AuthResult> =>
+export type AuthSessionStatus =
+  | { status: 'pending' }
+  | { status: 'complete'; token: string; user: User | null }
+  | { status: 'error'; error: string };
+
+export const api = {
+  // --- Browser (Google / GitHub) sign-in -----------------------------------
+  // 1. Create a session, 2. open googleUrl/githubUrl in the system browser,
+  // 3. poll until the backend callback completes the session with a token.
+  createAuthSession: async (): Promise<AuthSession> => {
+    const body = await request<Record<string, unknown>>('/api/auth/session', {
+      method: 'POST',
+      body: JSON.stringify({ platform: 'desktop' }),
+    });
+    const sessionId = body?.sessionId ?? body?.id;
+    const googleUrl = body?.googleUrl;
+    const githubUrl = body?.githubUrl;
+    if (
+      typeof sessionId !== 'string' ||
+      typeof googleUrl !== 'string' ||
+      typeof githubUrl !== 'string'
+    ) {
+      throw new ApiError(0, 'The server did not return a sign-in session. Try again.');
+    }
+    return { sessionId, googleUrl, githubUrl };
+  },
+
+  pollAuthSession: async (sessionId: string): Promise<AuthSessionStatus> => {
+    const body = await request<Record<string, unknown>>(
+      `/api/auth/session/${encodeURIComponent(sessionId)}`,
+      { method: 'GET' },
+    );
+    if (body?.status === 'complete') {
+      const { token, user } = parseAuth(body);
+      return { status: 'complete', token, user };
+    }
+    if (body?.status === 'error') {
+      return { status: 'error', error: typeof body.error === 'string' ? body.error : 'OAUTH_FAILED' };
+    }
+    return { status: 'pending' };
+  },
+
+  // --- Email + password ------------------------------------------------------
+  signup: (name: string, email: string, password: string) =>
+    request('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    }),
+
+  verifySignup: async (email: string, code: string): Promise<AuthResult> =>
     parseAuth(
-      await request('/api/auth/email/verify', {
+      await request('/api/auth/signup/verify', {
         method: 'POST',
         body: JSON.stringify({ email, code }),
       }),
     ),
 
-  exchangeOAuthCode: async (provider: Provider, code: string): Promise<AuthResult> =>
+  signin: async (email: string, password: string): Promise<AuthResult> =>
     parseAuth(
-      await request(`/api/auth/${provider}`, {
+      await request('/api/auth/signin', {
         method: 'POST',
-        body: JSON.stringify({ code, redirectUri: OAUTH_REDIRECT_URI }),
+        body: JSON.stringify({ email, password }),
+      }),
+    ),
+
+  forgotPassword: (email: string) =>
+    request('/api/auth/password/forgot', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  resetPassword: async (email: string, code: string, password: string): Promise<AuthResult> =>
+    parseAuth(
+      await request('/api/auth/password/reset', {
+        method: 'POST',
+        body: JSON.stringify({ email, code, password }),
       }),
     ),
 
@@ -216,54 +279,3 @@ export const api = {
   pushTasks: (token: string, tasks: Task[]) =>
     request('/api/tasks', { method: 'PUT', body: JSON.stringify({ tasks }) }, token),
 };
-
-// --- OAuth (system-browser / window.open flow) -------------------------------
-
-export function oauthConfigured(provider: Provider): boolean {
-  return provider === 'google' ? Boolean(GOOGLE_CLIENT_ID) : Boolean(GITHUB_CLIENT_ID);
-}
-
-/** Build the provider authorize URL. Provider is encoded in `state` so the
- *  callback (which only reliably carries ?code&state) can be routed. */
-export function buildAuthorizeUrl(provider: Provider): string {
-  const nonce = Math.random().toString(36).slice(2);
-  const state = `${provider}:${nonce}`;
-  localStorage.setItem(OAUTH_STATE_KEY, state);
-  const params = new URLSearchParams({
-    client_id: provider === 'google' ? GOOGLE_CLIENT_ID : GITHUB_CLIENT_ID,
-    redirect_uri: OAUTH_REDIRECT_URI,
-    state,
-  });
-  if (provider === 'google') {
-    params.set('response_type', 'code');
-    params.set('scope', 'openid email profile');
-    params.set('prompt', 'select_account');
-    return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
-  }
-  params.set('scope', 'read:user user:email');
-  return `https://github.com/login/oauth/authorize?${params}`;
-}
-
-/** Parse an OAuth callback from the current URL, if present. */
-export function parseOAuthCallback(): { provider: Provider; code: string } | null {
-  const params = new URLSearchParams(window.location.search);
-  const code = params.get('code');
-  if (!code) return null;
-  const state = params.get('state') || '';
-  const fromState = state.split(':')[0];
-  const providerParam = params.get('provider');
-  const provider = (providerParam || fromState) as Provider;
-  if (provider !== 'google' && provider !== 'github') return null;
-  const expected = localStorage.getItem(OAUTH_STATE_KEY);
-  if (expected && state && expected !== state) return null;
-  localStorage.removeItem(OAUTH_STATE_KEY);
-  return { provider, code };
-}
-
-export function clearOAuthParamsFromUrl() {
-  const url = new URL(window.location.href);
-  ['code', 'state', 'provider', 'scope', 'authuser', 'prompt'].forEach((k) =>
-    url.searchParams.delete(k),
-  );
-  window.history.replaceState({}, '', url.toString());
-}

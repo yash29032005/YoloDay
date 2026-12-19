@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as AuthSession from 'expo-auth-session';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 
@@ -22,8 +21,9 @@ WebBrowser.maybeCompleteAuthSession();
 
 const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
 const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL ?? 'https://yoloday.onrender.com').replace(/\/+$/, '');
-const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ?? '';
-const GITHUB_CLIENT_ID = process.env.EXPO_PUBLIC_GITHUB_CLIENT_ID ?? '';
+// OAuth runs server-side: the API bounces through the provider and redirects
+// back to this deep link with a token. No client IDs live in the app.
+const AUTH_REDIRECT = 'yoloday://auth';
 
 type Lang = 'en' | 'hi';
 type Box = 'now' | 'important' | 'later' | 'someday';
@@ -85,24 +85,52 @@ const STRINGS = {
     continueGoogle: 'Continue with Google',
     continueGitHub: 'Continue with GitHub',
     or: 'or',
+    signInTab: 'Sign in',
+    createAccountTab: 'Create account',
+    name: 'Name',
     email: 'Email',
-    sendCode: 'Send code',
+    password: 'Password',
+    newPassword: 'New password',
+    passwordHint: 'At least 8 characters.',
+    signIn: 'Sign in',
+    createAccount: 'Create account',
+    forgotPassword: 'Forgot password?',
+    backToSignIn: 'Back to sign in',
+    back: 'Back',
+    resendCode: 'Resend code',
+    checkEmail: 'Check your email',
+    resetTitle: 'Reset password',
+    forgotBody: 'Enter your email and we will send a 6-digit code.',
+    sendResetCode: 'Send reset code',
+    resetPassword: 'Reset password',
     code: '6-digit code',
     verify: 'Verify',
     codeSent: 'Code sent. Check your email.',
     devCode: 'Dev code',
-    notConfigured: 'sign-in is not configured yet.',
     apiNotConfigured: 'Server is not configured yet (EXPO_PUBLIC_API_URL).',
     signInFailed: 'Sign-in failed. Try again.',
+    invalidCredentials: 'Wrong email or password.',
+    passwordNotSet:
+      'This account has no password yet. Tap “Forgot password?” to set one, or continue with Google/GitHub.',
+    oauthCancelled: 'Sign-in cancelled.',
     networkError: 'No connection. Try again.',
+    enterName: 'Enter your name.',
     enterEmail: 'Enter a valid email.',
+    enterPassword: 'Password must be at least 8 characters.',
     enterCode: 'Enter the 6-digit code.',
     checking: 'Checking…',
     pleaseWait: 'Please wait…',
     paywallTitle: 'YoloDay Lifetime',
-    paywallBody: '₹99 once. Yours forever — 1 mobile + 1 laptop. No trial, no subscription.',
-    payOnWebsite: 'Pay on website',
-    paidRefresh: 'I paid — refresh',
+    paywallOnce: 'one-time',
+    paywallBenefits: [
+      'Lock-screen day',
+      'Widget & screensaver',
+      'Sync mobile + laptop',
+      '1 mobile + 1 laptop included',
+    ],
+    paywallBody: 'No trial. No subscription. Yours forever.',
+    getLifetime: 'Get Lifetime — ₹99',
+    paidRefresh: "I've paid — refresh",
     stillUnpaid: 'No payment found yet for this account.',
     logout: 'Log out',
     lifetime: 'Lifetime',
@@ -167,24 +195,52 @@ const STRINGS = {
     continueGoogle: 'Google से जारी रखें',
     continueGitHub: 'GitHub से जारी रखें',
     or: 'या',
+    signInTab: 'साइन इन',
+    createAccountTab: 'खाता बनाएँ',
+    name: 'नाम',
     email: 'ईमेल',
-    sendCode: 'कोड भेजें',
+    password: 'पासवर्ड',
+    newPassword: 'नया पासवर्ड',
+    passwordHint: 'कम से कम 8 अक्षर।',
+    signIn: 'साइन इन करें',
+    createAccount: 'खाता बनाएँ',
+    forgotPassword: 'पासवर्ड भूल गए?',
+    backToSignIn: 'साइन इन पर वापस',
+    back: 'वापस',
+    resendCode: 'कोड फिर भेजें',
+    checkEmail: 'अपना ईमेल देखें',
+    resetTitle: 'पासवर्ड रीसेट करें',
+    forgotBody: 'अपना ईमेल डालें, हम 6-अंकों का कोड भेजेंगे।',
+    sendResetCode: 'रीसेट कोड भेजें',
+    resetPassword: 'पासवर्ड रीसेट करें',
     code: '6-अंकों का कोड',
     verify: 'सत्यापित करें',
     codeSent: 'कोड भेजा गया। अपना ईमेल देखें।',
     devCode: 'Dev कोड',
-    notConfigured: 'साइन-इन अभी कॉन्फ़िगर नहीं है।',
     apiNotConfigured: 'सर्वर अभी कॉन्फ़िगर नहीं है (EXPO_PUBLIC_API_URL)।',
     signInFailed: 'साइन-इन विफल रहा। फिर प्रयास करें।',
+    invalidCredentials: 'ईमेल या पासवर्ड गलत है।',
+    passwordNotSet:
+      'इस खाते का अभी पासवर्ड नहीं है। पासवर्ड सेट करने के लिए “पासवर्ड भूल गए?” पर टैप करें, या Google/GitHub से जारी रखें।',
+    oauthCancelled: 'साइन-इन रद्द किया गया।',
     networkError: 'कनेक्शन नहीं है। फिर प्रयास करें।',
+    enterName: 'अपना नाम डालें।',
     enterEmail: 'सही ईमेल डालें।',
+    enterPassword: 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।',
     enterCode: '6-अंकों का कोड डालें।',
     checking: 'जाँच हो रही है…',
     pleaseWait: 'कृपया प्रतीक्षा करें…',
     paywallTitle: 'YoloDay Lifetime',
-    paywallBody: '₹99 एक बार। हमेशा आपका — 1 मोबाइल + 1 लैपटॉप। कोई ट्रायल नहीं, कोई सब्सक्रिप्शन नहीं।',
-    payOnWebsite: 'वेबसाइट पर भुगतान करें',
-    paidRefresh: 'भुगतान किया — रिफ़्रेश करें',
+    paywallOnce: 'एक बार',
+    paywallBenefits: [
+      'लॉक-स्क्रीन पर आपका दिन',
+      'विजेट और स्क्रीनसेवर',
+      'मोबाइल + लैपटॉप सिंक',
+      '1 मोबाइल + 1 लैपटॉप शामिल',
+    ],
+    paywallBody: 'कोई ट्रायल नहीं। कोई सब्सक्रिप्शन नहीं। हमेशा आपका।',
+    getLifetime: 'Lifetime लें — ₹99',
+    paidRefresh: 'भुगतान कर दिया — रिफ़्रेश करें',
     stillUnpaid: 'इस खाते के लिए अभी भुगतान नहीं मिला।',
     logout: 'लॉग आउट',
     lifetime: 'Lifetime',
@@ -344,6 +400,38 @@ function apiErrorMessage(data: unknown): string | null {
   return null;
 }
 
+/** Machine-readable error code, e.g. PASSWORD_NOT_SET (in `code` or `error`). */
+function apiErrorCode(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const obj = data as Record<string, unknown>;
+  if (typeof obj.code === 'string') return obj.code;
+  if (typeof obj.error === 'string' && /^[A-Z][A-Z0-9_]+$/.test(obj.error)) return obj.error;
+  return null;
+}
+
+/** Server message if it reads like prose; bare error codes fall back. */
+function friendlyApiError(data: unknown, fallback: string): string {
+  const message = apiErrorMessage(data);
+  return message && !/^[A-Z][A-Z0-9_]+$/.test(message) ? message : fallback;
+}
+
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+/** Reads one query param from a deep-link URL without relying on URL support. */
+function deepLinkParam(url: string, key: string): string | null {
+  const match = new RegExp(`[?&#]${key}=([^&#]+)`).exec(url);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1].replace(/\+/g, ' '));
+  } catch {
+    return match[1];
+  }
+}
+
+type AuthView = 'signin' | 'signup' | 'signup-code' | 'forgot' | 'forgot-code';
+
 function normalizeTask(raw: unknown): Task | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -469,7 +557,11 @@ export default function App() {
 
   const [authState, setAuthState] = useState<AuthState>('loading');
   const [user, setUser] = useState<User | null>(null);
+  const [authView, setAuthView] = useState<AuthView>('signin');
+  const [authName, setAuthName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -531,6 +623,10 @@ export default function App() {
     await clearAuth();
     setTasks([]);
     tasksRef.current = [];
+    setAuthView('signin');
+    setAuthName('');
+    setPassword('');
+    setNewPassword('');
     setCode('');
     setDevCode(null);
     setAuthError(null);
@@ -772,10 +868,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, authState, user]);
 
-  const handleAuthResponse = async (status: number, data: unknown): Promise<boolean> => {
+  const handleAuthResponse = async (
+    status: number,
+    data: unknown,
+    fallback: string = t.signInFailed,
+  ): Promise<boolean> => {
     const token = extractToken(data);
     if (status < 200 || status >= 300 || !token) {
-      setAuthError(apiErrorMessage(data) ?? t.signInFailed);
+      setAuthError(friendlyApiError(data, fallback));
       return false;
     }
     // Login responses may omit entitlement; /api/me is the source of truth.
@@ -786,55 +886,69 @@ export default function App() {
     } catch {
       // Keep the login response user; gate rechecks on refresh/restart.
     }
+    setPassword('');
+    setNewPassword('');
+    setCode('');
+    setDevCode(null);
     await enterSession(token, nextUser);
     return true;
   };
 
-  const oauthLogin = async (provider: 'google' | 'github') => {
-    const label = provider === 'google' ? 'Google' : 'GitHub';
-    const clientId = provider === 'google' ? GOOGLE_CLIENT_ID : GITHUB_CLIENT_ID;
+  /** Switch login sub-view, clearing transient secrets/messages. */
+  const switchAuthView = (view: AuthView) => {
+    setAuthView(view);
     setAuthError(null);
     setAuthInfo(null);
-    if (!clientId) {
-      setAuthError(`${label} ${t.notConfigured}`);
-      return;
-    }
-    if (!API_URL) {
-      setAuthError(t.apiNotConfigured);
-      return;
-    }
+    setDevCode(null);
+    setCode('');
+    setPassword('');
+    setNewPassword('');
+  };
+
+  const apiReady = (): boolean => {
+    if (API_URL) return true;
+    setAuthError(t.apiNotConfigured);
+    return false;
+  };
+
+  /**
+   * Google/GitHub via the backend bounce: GET {API}/api/auth/<provider>/start
+   * ?platform=mobile -> provider -> API callback -> yoloday://auth?token=…
+   * (or ?error=…). The app never sees a client ID or secret.
+   */
+  const oauthLogin = async (provider: 'google' | 'github') => {
+    setAuthError(null);
+    setAuthInfo(null);
+    if (!apiReady()) return;
     setBusy(provider);
     try {
-      const redirectUri = AuthSession.makeRedirectUri({ scheme: 'yoloday', path: 'auth' });
-      const request = new AuthSession.AuthRequest({
-        clientId,
-        redirectUri,
-        responseType: AuthSession.ResponseType.Code,
-        // Backend exchanges the code with the client secret, so no PKCE
-        // challenge (the verifier would never reach the backend).
-        usePKCE: false,
-        scopes:
-          provider === 'google'
-            ? ['openid', 'profile', 'email']
-            : ['read:user', 'user:email'],
-        extraParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
-      });
-      const result = await request.promptAsync({
-        authorizationEndpoint:
-          provider === 'google'
-            ? 'https://accounts.google.com/o/oauth2/v2/auth'
-            : 'https://github.com/login/oauth/authorize',
-      });
-      if (result.type === 'cancel' || result.type === 'dismiss') return;
-      if (result.type !== 'success' || !result.params.code) {
+      const result = await WebBrowser.openAuthSessionAsync(
+        `${API_URL}/api/auth/${provider}/start?platform=mobile`,
+        AUTH_REDIRECT,
+      );
+      if (result.type === 'cancel' || result.type === 'dismiss') {
+        setAuthInfo(t.oauthCancelled);
+        return;
+      }
+      if (result.type !== 'success' || !result.url) {
         setAuthError(t.signInFailed);
         return;
       }
-      const { status, data } = await apiFetch(`/api/auth/${provider}`, {
-        method: 'POST',
-        body: { code: result.params.code, redirectUri },
-      });
-      await handleAuthResponse(status, data);
+      const token = deepLinkParam(result.url, 'token');
+      const error = deepLinkParam(result.url, 'error');
+      if (!token) {
+        if (error && error.toLowerCase() === 'access_denied') {
+          setAuthInfo(t.oauthCancelled);
+        } else {
+          setAuthError(
+            error && !/^[A-Z][A-Z0-9_]+$/.test(error) && !/^[a-z][a-z0-9_]+$/.test(error)
+              ? error
+              : t.signInFailed,
+          );
+        }
+        return;
+      }
+      await handleAuthResponse(200, { token });
     } catch {
       setAuthError(t.networkError);
     } finally {
@@ -842,29 +956,69 @@ export default function App() {
     }
   };
 
-  const requestEmailCode = async () => {
+  const signIn = async () => {
+    const trimmed = email.trim().toLowerCase();
+    setAuthError(null);
+    setAuthInfo(null);
+    if (!isValidEmail(trimmed)) {
+      setAuthError(t.enterEmail);
+      return;
+    }
+    if (!password) {
+      setAuthError(t.enterPassword);
+      return;
+    }
+    if (!apiReady()) return;
+    setBusy('signin');
+    try {
+      const { status, data } = await apiFetch('/api/auth/signin', {
+        method: 'POST',
+        body: { email: trimmed, password },
+      });
+      if (apiErrorCode(data) === 'PASSWORD_NOT_SET') {
+        // Legacy code-only account: guide them to set a password.
+        setAuthError(t.passwordNotSet);
+        return;
+      }
+      await handleAuthResponse(status, data, t.invalidCredentials);
+    } catch {
+      setAuthError(t.networkError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Create account step 1: name+email+password -> emailed 6-digit code. */
+  const signUp = async () => {
+    const trimmedName = authName.trim();
     const trimmed = email.trim().toLowerCase();
     setAuthError(null);
     setAuthInfo(null);
     setDevCode(null);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    if (!trimmedName) {
+      setAuthError(t.enterName);
+      return;
+    }
+    if (!isValidEmail(trimmed)) {
       setAuthError(t.enterEmail);
       return;
     }
-    if (!API_URL) {
-      setAuthError(t.apiNotConfigured);
+    if (password.length < 8) {
+      setAuthError(t.enterPassword);
       return;
     }
-    setBusy('send-code');
+    if (!apiReady()) return;
+    setBusy('signup');
     try {
-      const { status, data } = await apiFetch('/api/auth/email/request', {
+      const { status, data } = await apiFetch('/api/auth/signup', {
         method: 'POST',
-        body: { email: trimmed },
+        body: { name: trimmedName, email: trimmed, password },
       });
       if (status < 200 || status >= 300) {
-        setAuthError(apiErrorMessage(data) ?? t.signInFailed);
+        setAuthError(friendlyApiError(data, t.signInFailed));
         return;
       }
+      setAuthView('signup-code');
       setAuthInfo(t.codeSent);
       if (typeof data?.devCode === 'string' && data.devCode) {
         setDevCode(data.devCode);
@@ -877,27 +1031,83 @@ export default function App() {
     }
   };
 
-  const verifyEmailCode = async () => {
+  /** Create account step 2: verify the emailed code -> session token. */
+  const verifySignUp = async () => {
     const trimmed = email.trim().toLowerCase();
     setAuthError(null);
     setAuthInfo(null);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setAuthError(t.enterEmail);
-      return;
-    }
     if (!/^\d{6}$/.test(code.trim())) {
       setAuthError(t.enterCode);
       return;
     }
-    if (!API_URL) {
-      setAuthError(t.apiNotConfigured);
-      return;
-    }
-    setBusy('verify');
+    if (!apiReady()) return;
+    setBusy('verify-signup');
     try {
-      const { status, data } = await apiFetch('/api/auth/email/verify', {
+      const { status, data } = await apiFetch('/api/auth/signup/verify', {
         method: 'POST',
         body: { email: trimmed, code: code.trim() },
+      });
+      await handleAuthResponse(status, data);
+    } catch {
+      setAuthError(t.networkError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Forgot password step 1: email -> emailed 6-digit code. */
+  const requestPasswordReset = async () => {
+    const trimmed = email.trim().toLowerCase();
+    setAuthError(null);
+    setAuthInfo(null);
+    setDevCode(null);
+    if (!isValidEmail(trimmed)) {
+      setAuthError(t.enterEmail);
+      return;
+    }
+    if (!apiReady()) return;
+    setBusy('forgot');
+    try {
+      const { status, data } = await apiFetch('/api/auth/password/forgot', {
+        method: 'POST',
+        body: { email: trimmed },
+      });
+      if (status < 200 || status >= 300) {
+        setAuthError(friendlyApiError(data, t.signInFailed));
+        return;
+      }
+      setAuthView('forgot-code');
+      setAuthInfo(t.codeSent);
+      if (typeof data?.devCode === 'string' && data.devCode) {
+        setDevCode(data.devCode);
+        setCode(data.devCode);
+      }
+    } catch {
+      setAuthError(t.networkError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Forgot password step 2: code + new password -> session token. */
+  const resetPassword = async () => {
+    const trimmed = email.trim().toLowerCase();
+    setAuthError(null);
+    setAuthInfo(null);
+    if (!/^\d{6}$/.test(code.trim())) {
+      setAuthError(t.enterCode);
+      return;
+    }
+    if (newPassword.length < 8) {
+      setAuthError(t.enterPassword);
+      return;
+    }
+    if (!apiReady()) return;
+    setBusy('reset');
+    try {
+      const { status, data } = await apiFetch('/api/auth/password/reset', {
+        method: 'POST',
+        body: { email: trimmed, code: code.trim(), password: newPassword },
       });
       await handleAuthResponse(status, data);
     } catch {
@@ -982,9 +1192,10 @@ export default function App() {
             <Text style={styles.langToggleText}>{lang === 'en' ? 'हिन्दी' : 'English'}</Text>
           </Pressable>
           <Image
-            source={require('./assets/duck.png')}
+            source={require('./assets/duck-peek3.png')}
             style={styles.authDuck}
             resizeMode="contain"
+            accessibilityLabel="YoloDay"
           />
           <Text style={styles.authTitle}>YoloDay</Text>
 
@@ -1028,91 +1239,345 @@ export default function App() {
                   <Text style={styles.dividerText}>{t.or}</Text>
                   <View style={styles.dividerLine} />
                 </View>
-                <TextInput
-                  value={email}
-                  onChangeText={setEmail}
-                  placeholder={t.email}
-                  placeholderTextColor={c.faint}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="email"
-                  style={styles.authInput}
-                />
-                <Pressable
-                  onPress={() => void requestEmailCode()}
-                  disabled={busy !== null}
-                  style={({ pressed }) => [
-                    styles.secondaryBtn,
-                    (pressed || busy !== null) && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.secondaryBtnText}>
-                    {busy === 'send-code' ? t.pleaseWait : t.sendCode}
-                  </Text>
-                </Pressable>
-                <TextInput
-                  value={code}
-                  onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder={t.code}
-                  placeholderTextColor={c.faint}
-                  keyboardType="number-pad"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  style={styles.authInput}
-                />
-                <Pressable
-                  onPress={() => void verifyEmailCode()}
-                  disabled={busy !== null}
-                  style={({ pressed }) => [
-                    styles.primaryBtn,
-                    (pressed || busy !== null) && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    {busy === 'verify' ? t.pleaseWait : t.verify}
-                  </Text>
-                </Pressable>
+
+                {(authView === 'signin' || authView === 'signup') && (
+                  <View style={styles.segmented}>
+                    {(
+                      [
+                        ['signin', t.signInTab],
+                        ['signup', t.createAccountTab],
+                      ] as [AuthView, string][]
+                    ).map(([view, label]) => (
+                      <Pressable
+                        key={view}
+                        onPress={() => switchAuthView(view)}
+                        disabled={busy !== null}
+                        accessibilityRole="tab"
+                        accessibilityState={{ selected: authView === view }}
+                        style={[styles.segment, authView === view && styles.segmentOn]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentText,
+                            authView === view && styles.segmentTextOn,
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+
+                {authView === 'signin' && (
+                  <>
+                    <TextInput
+                      value={email}
+                      onChangeText={setEmail}
+                      placeholder={t.email}
+                      placeholderTextColor={c.faint}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="email"
+                      returnKeyType="next"
+                      style={styles.authInput}
+                    />
+                    <TextInput
+                      value={password}
+                      onChangeText={setPassword}
+                      placeholder={t.password}
+                      placeholderTextColor={c.faint}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="current-password"
+                      returnKeyType="done"
+                      onSubmitEditing={() => void signIn()}
+                      style={styles.authInput}
+                    />
+                    <Pressable
+                      onPress={() => void signIn()}
+                      disabled={busy !== null}
+                      style={({ pressed }) => [
+                        styles.primaryBtn,
+                        (pressed || busy !== null) && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {busy === 'signin' ? t.pleaseWait : t.signIn}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => switchAuthView('forgot')}
+                      disabled={busy !== null}
+                      hitSlop={8}
+                      style={styles.textLink}
+                    >
+                      <Text style={styles.textLinkText}>{t.forgotPassword}</Text>
+                    </Pressable>
+                  </>
+                )}
+
+                {authView === 'signup' && (
+                  <>
+                    <TextInput
+                      value={authName}
+                      onChangeText={setAuthName}
+                      placeholder={t.name}
+                      placeholderTextColor={c.faint}
+                      autoCapitalize="words"
+                      autoComplete="name"
+                      returnKeyType="next"
+                      style={styles.authInput}
+                    />
+                    <TextInput
+                      value={email}
+                      onChangeText={setEmail}
+                      placeholder={t.email}
+                      placeholderTextColor={c.faint}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="email"
+                      returnKeyType="next"
+                      style={styles.authInput}
+                    />
+                    <TextInput
+                      value={password}
+                      onChangeText={setPassword}
+                      placeholder={t.password}
+                      placeholderTextColor={c.faint}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="new-password"
+                      returnKeyType="done"
+                      onSubmitEditing={() => void signUp()}
+                      style={styles.authInput}
+                    />
+                    <Text style={styles.fieldHint}>{t.passwordHint}</Text>
+                    <Pressable
+                      onPress={() => void signUp()}
+                      disabled={busy !== null}
+                      style={({ pressed }) => [
+                        styles.primaryBtn,
+                        (pressed || busy !== null) && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {busy === 'signup' ? t.pleaseWait : t.createAccount}
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
+
+                {authView === 'signup-code' && (
+                  <>
+                    <Text style={styles.authHeading}>{t.checkEmail}</Text>
+                    <Text style={styles.authSubtext}>{email.trim().toLowerCase()}</Text>
+                    <TextInput
+                      value={code}
+                      onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder={t.code}
+                      placeholderTextColor={c.faint}
+                      keyboardType="number-pad"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      returnKeyType="done"
+                      onSubmitEditing={() => void verifySignUp()}
+                      style={[styles.authInput, styles.codeInput]}
+                    />
+                    <Pressable
+                      onPress={() => void verifySignUp()}
+                      disabled={busy !== null}
+                      style={({ pressed }) => [
+                        styles.primaryBtn,
+                        (pressed || busy !== null) && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {busy === 'verify-signup' ? t.pleaseWait : t.verify}
+                      </Text>
+                    </Pressable>
+                    <View style={styles.linkRow}>
+                      <Pressable
+                        onPress={() => void signUp()}
+                        disabled={busy !== null}
+                        hitSlop={8}
+                        style={styles.textLink}
+                      >
+                        <Text style={styles.textLinkText}>
+                          {busy === 'signup' ? t.pleaseWait : t.resendCode}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => switchAuthView('signup')}
+                        disabled={busy !== null}
+                        hitSlop={8}
+                        style={styles.textLink}
+                      >
+                        <Text style={styles.textLinkText}>{t.back}</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                )}
+
+                {authView === 'forgot' && (
+                  <>
+                    <Text style={styles.authHeading}>{t.resetTitle}</Text>
+                    <Text style={styles.authSubtext}>{t.forgotBody}</Text>
+                    <TextInput
+                      value={email}
+                      onChangeText={setEmail}
+                      placeholder={t.email}
+                      placeholderTextColor={c.faint}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="email"
+                      returnKeyType="done"
+                      onSubmitEditing={() => void requestPasswordReset()}
+                      style={styles.authInput}
+                    />
+                    <Pressable
+                      onPress={() => void requestPasswordReset()}
+                      disabled={busy !== null}
+                      style={({ pressed }) => [
+                        styles.primaryBtn,
+                        (pressed || busy !== null) && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {busy === 'forgot' ? t.pleaseWait : t.sendResetCode}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => switchAuthView('signin')}
+                      disabled={busy !== null}
+                      hitSlop={8}
+                      style={styles.textLink}
+                    >
+                      <Text style={styles.textLinkText}>{t.backToSignIn}</Text>
+                    </Pressable>
+                  </>
+                )}
+
+                {authView === 'forgot-code' && (
+                  <>
+                    <Text style={styles.authHeading}>{t.checkEmail}</Text>
+                    <Text style={styles.authSubtext}>{email.trim().toLowerCase()}</Text>
+                    <TextInput
+                      value={code}
+                      onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder={t.code}
+                      placeholderTextColor={c.faint}
+                      keyboardType="number-pad"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      returnKeyType="next"
+                      style={[styles.authInput, styles.codeInput]}
+                    />
+                    <TextInput
+                      value={newPassword}
+                      onChangeText={setNewPassword}
+                      placeholder={t.newPassword}
+                      placeholderTextColor={c.faint}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="new-password"
+                      returnKeyType="done"
+                      onSubmitEditing={() => void resetPassword()}
+                      style={styles.authInput}
+                    />
+                    <Text style={styles.fieldHint}>{t.passwordHint}</Text>
+                    <Pressable
+                      onPress={() => void resetPassword()}
+                      disabled={busy !== null}
+                      style={({ pressed }) => [
+                        styles.primaryBtn,
+                        (pressed || busy !== null) && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {busy === 'reset' ? t.pleaseWait : t.resetPassword}
+                      </Text>
+                    </Pressable>
+                    <View style={styles.linkRow}>
+                      <Pressable
+                        onPress={() => void requestPasswordReset()}
+                        disabled={busy !== null}
+                        hitSlop={8}
+                        style={styles.textLink}
+                      >
+                        <Text style={styles.textLinkText}>
+                          {busy === 'forgot' ? t.pleaseWait : t.resendCode}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => switchAuthView('signin')}
+                        disabled={busy !== null}
+                        hitSlop={8}
+                        style={styles.textLink}
+                      >
+                        <Text style={styles.textLinkText}>{t.backToSignIn}</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                )}
+
                 {authMessages}
               </View>
             </>
           )}
 
           {authState === 'paywall' && (
-            <>
-              <Text style={styles.authTagline}>{t.paywallTitle}</Text>
-              <Text style={styles.paywallPrice}>₹99</Text>
+            <View style={styles.authCard}>
+              <Text style={styles.paywallTitle}>{t.paywallTitle}</Text>
+              <View style={styles.priceRow}>
+                <Text style={styles.paywallPrice}>₹99</Text>
+                <Text style={styles.paywallOnce}>{t.paywallOnce}</Text>
+              </View>
+              <View style={styles.benefits}>
+                {t.paywallBenefits.map((benefit) => (
+                  <View key={benefit} style={styles.benefitRow}>
+                    <View style={styles.benefitCheck}>
+                      <Text style={styles.benefitCheckText}>✓</Text>
+                    </View>
+                    <Text style={styles.benefitText}>{benefit}</Text>
+                  </View>
+                ))}
+              </View>
               <Text style={styles.paywallBody}>{t.paywallBody}</Text>
               {user?.email ? <Text style={styles.authInfo}>{user.email}</Text> : null}
-              <View style={styles.authCard}>
-                <Pressable
-                  onPress={() => {
-                    Linking.openURL(`${WEB_URL}/pricing`).catch(() =>
-                      setAuthError(t.networkError),
-                    );
-                  }}
-                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
-                >
-                  <Text style={styles.primaryBtnText}>{t.payOnWebsite}</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => void refreshMe(true)}
-                  disabled={busy !== null}
-                  style={({ pressed }) => [
-                    styles.secondaryBtn,
-                    (pressed || busy !== null) && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.secondaryBtnText}>
-                    {busy === 'refresh' ? t.pleaseWait : t.paidRefresh}
-                  </Text>
-                </Pressable>
-                {authMessages}
-              </View>
+              <Pressable
+                onPress={() => {
+                  Linking.openURL(`${WEB_URL}/pricing`).catch(() =>
+                    setAuthError(t.networkError),
+                  );
+                }}
+                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.primaryBtnText}>{t.getLifetime}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void refreshMe(true)}
+                disabled={busy !== null}
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  (pressed || busy !== null) && styles.pressed,
+                ]}
+              >
+                <Text style={styles.secondaryBtnText}>
+                  {busy === 'refresh' ? t.pleaseWait : t.paidRefresh}
+                </Text>
+              </Pressable>
+              {authMessages}
               <Pressable onPress={() => void logout()} hitSlop={8} style={styles.logoutLink}>
                 <Text style={styles.logoutLinkText}>{t.logout}</Text>
               </Pressable>
-            </>
+            </View>
           )}
 
           {authState === 'device-limit' && (
@@ -1609,7 +2074,8 @@ function makeStyles(c: Palette) {
     },
     langToggle: { alignSelf: 'flex-end', paddingVertical: 4, paddingHorizontal: 8 },
     langToggleText: { fontSize: 14, fontWeight: '600', color: c.muted },
-    authDuck: { width: 132, height: 132, marginTop: 8 },
+    // Duck peek logo (1354x841), same size on login, paywall, device-limit.
+    authDuck: { width: 168, height: 104, marginTop: 4, alignSelf: 'center' },
     authTitle: { fontSize: 36, fontWeight: '800', letterSpacing: -0.5, color: c.text },
     authTagline: { fontSize: 16, color: c.muted, textAlign: 'center' },
     authLoading: { alignItems: 'center', gap: 12, marginTop: 24 },
@@ -1618,6 +2084,23 @@ function makeStyles(c: Palette) {
       backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border,
       padding: 18,
     },
+    segmented: {
+      flexDirection: 'row', gap: 4, padding: 4,
+      backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 14,
+    },
+    segment: {
+      flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center',
+    },
+    segmentOn: { backgroundColor: c.yellow },
+    segmentText: { fontSize: 15, fontWeight: '600', color: c.muted },
+    segmentTextOn: { color: c.onYellow, fontWeight: '700' },
+    authHeading: { fontSize: 20, fontWeight: '700', color: c.text, textAlign: 'center' },
+    authSubtext: { fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center' },
+    fieldHint: { fontSize: 13, color: c.faint, marginTop: -6, marginLeft: 4 },
+    codeInput: { textAlign: 'center', fontSize: 22, fontWeight: '700', letterSpacing: 8 },
+    textLink: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 8 },
+    textLinkText: { fontSize: 15, fontWeight: '600', color: c.yellow },
+    linkRow: { flexDirection: 'row', justifyContent: 'space-between' },
     oauthBtn: {
       backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 14,
       paddingVertical: 14, alignItems: 'center',
@@ -1642,11 +2125,26 @@ function makeStyles(c: Palette) {
     secondaryBtnText: { fontSize: 16, fontWeight: '600', color: c.yellow },
     authError: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: c.yellow, textAlign: 'center' },
     authInfo: { fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center' },
-    paywallPrice: { fontSize: 52, fontWeight: '800', letterSpacing: -1, color: c.yellow, marginTop: 8 },
-    paywallBody: {
-      fontSize: 16, lineHeight: 24, color: c.muted, textAlign: 'center', paddingHorizontal: 8,
+    paywallTitle: {
+      fontSize: 24, fontWeight: '800', letterSpacing: -0.5, color: c.text, textAlign: 'center',
     },
-    logoutLink: { marginTop: 8, paddingVertical: 8 },
+    priceRow: {
+      flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 8,
+    },
+    paywallPrice: { fontSize: 52, fontWeight: '800', letterSpacing: -1, color: c.yellow },
+    paywallOnce: { fontSize: 16, fontWeight: '600', color: c.muted },
+    benefits: { gap: 12, paddingVertical: 6, paddingHorizontal: 4 },
+    benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    benefitCheck: {
+      width: 24, height: 24, borderRadius: 12, backgroundColor: c.yellow,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    benefitCheckText: { fontSize: 13, fontWeight: '800', color: c.onYellow },
+    benefitText: { flex: 1, fontSize: 16, color: c.text },
+    paywallBody: {
+      fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center', paddingHorizontal: 8,
+    },
+    logoutLink: { alignSelf: 'center', marginTop: 4, paddingVertical: 8, paddingHorizontal: 8 },
     logoutLinkText: { fontSize: 15, fontWeight: '600', color: c.muted, textDecorationLine: 'underline' },
 
     toggle: {

@@ -2,13 +2,20 @@ import cors from 'cors';
 import express, { NextFunction, Request, Response } from 'express';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import {
+  AuthPlatform,
+  AuthSessionStore,
   CODE_TTL_MS,
+  CodePurpose,
   EmailCodeStore,
   getJwtSecret,
+  hashPassword,
   isProduction,
+  parseOAuthState,
   sendEmailCode,
   signJwt,
+  signOAuthState,
   verifyJwt,
+  verifyPassword,
 } from './auth';
 import {
   createRazorpayOrder,
@@ -44,7 +51,10 @@ export {
 /**
  * YoloDay API — production auth / entitlement / payments / sync.
  *
- * Auth: email 6-digit code (Brevo), Google OAuth, GitHub OAuth → JWT
+ * Auth: email+password (signup verified by Brevo code), legacy email
+ * 6-digit code, Google/GitHub OAuth via a server-side bounce (one
+ * registered callback URI per provider; mobile deep-links back,
+ * desktop polls an auth session) → JWT
  * (HS256, 30d) sent as `Authorization: Bearer <token>`. Login first,
  * then the client checks entitlement.lifetime via GET /api/me and
  * redirects unpaid users to the website pricing page.
@@ -57,6 +67,15 @@ export {
  */
 
 const emailCodes = new EmailCodeStore();
+const authSessions = new AuthSessionStore();
+
+/** Pending password signups awaiting email-code verification. */
+interface PendingSignup {
+  name: string;
+  passwordHash: string;
+  expiresAt: number;
+}
+const pendingSignups = new Map<string, PendingSignup>();
 
 // --- Small helpers ---
 
@@ -243,6 +262,8 @@ function newUser(partial: Partial<User> & { email: string | null; name: string }
     avatarUrl: null,
     googleId: null,
     githubId: null,
+    passwordHash: null,
+    emailVerified: false,
     language: 'en',
     theme: 'cream',
     timezone: DEFAULT_TIMEZONE,
@@ -268,6 +289,142 @@ function authResponse(res: Response, user: User, isNewUser: boolean) {
     devices: user.devices,
     isNewUser,
   });
+}
+
+/** Passwords: 8-128 characters. Returns the password or null. */
+function validatePassword(value: unknown): string | null {
+  return typeof value === 'string' && value.length >= 8 && value.length <= 128
+    ? value
+    : null;
+}
+
+/** Map an EmailCodeStore.verify failure to the API error response. */
+function codeVerifyError(
+  res: Response,
+  result: { ok: false; reason: 'expired' | 'invalid' | 'too_many_attempts' },
+) {
+  const messages = {
+    expired: 'Code expired or not requested. Request a new code.',
+    invalid: 'Incorrect code.',
+    too_many_attempts: 'Too many incorrect attempts. Request a new code.',
+  } as const;
+  return fail(
+    res,
+    result.reason === 'too_many_attempts' ? 429 : 401,
+    result.reason === 'expired'
+      ? 'CODE_EXPIRED'
+      : result.reason === 'too_many_attempts'
+        ? 'TOO_MANY_ATTEMPTS'
+        : 'INVALID_CODE',
+    messages[result.reason],
+  );
+}
+
+type IssueCodeResult =
+  | { kind: 'sent' }
+  | { kind: 'dev'; code: string }
+  | { kind: 'rate_limited' | 'not_configured' | 'send_failed' };
+
+/**
+ * Issue + email a 6-digit code for a purpose. The stored code is
+ * discarded when sending fails / email is unconfigured. `dev` (code
+ * returned to the caller) only happens outside production with no
+ * Brevo key configured.
+ */
+async function issueCode(
+  req: Request,
+  email: string,
+  purpose: CodePurpose,
+): Promise<IssueCodeResult> {
+  const result = emailCodes.request(email, req.ip ?? 'unknown', purpose);
+  if ('rateLimited' in result) return { kind: 'rate_limited' };
+  let sent: Awaited<ReturnType<typeof sendEmailCode>>;
+  try {
+    sent = await sendEmailCode(email, result.code, purpose);
+  } catch (err) {
+    emailCodes.discard(email, purpose);
+    console.error(err);
+    return { kind: 'send_failed' };
+  }
+  if (sent === 'not_configured') {
+    emailCodes.discard(email, purpose);
+    return { kind: 'not_configured' };
+  }
+  if (sent === 'dev') {
+    console.log(`[dev] YoloDay ${purpose} code for ${email}: ${result.code}`);
+    return { kind: 'dev', code: result.code };
+  }
+  return { kind: 'sent' };
+}
+
+/** Map an issueCode failure to an API error; null when the code went out. */
+function issueCodeError(res: Response, result: IssueCodeResult) {
+  if (result.kind === 'rate_limited') {
+    return fail(res, 429, 'RATE_LIMITED', 'Too many code requests. Try again later.');
+  }
+  if (result.kind === 'send_failed') {
+    return fail(res, 502, 'EMAIL_SEND_FAILED', 'Could not send the code email.');
+  }
+  if (result.kind === 'not_configured') {
+    return fail(res, 503, 'EMAIL_NOT_CONFIGURED', 'Email login is not configured.');
+  }
+  return null;
+}
+
+/**
+ * Public base URL of this API, used to build the OAuth callback URIs
+ * (which must match the single URI registered with each provider
+ * exactly). API_PUBLIC_URL wins; otherwise derive from the request
+ * (trust proxy is on, so req.protocol honours X-Forwarded-Proto).
+ */
+function apiPublicUrl(req: Request): string {
+  const configured = (process.env.API_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+type OAuthProvider = 'google' | 'github';
+
+function oauthCallbackUrl(req: Request, provider: OAuthProvider): string {
+  return `${apiPublicUrl(req)}/api/auth/${provider}/callback`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
+  );
+}
+
+/** Simple black/yellow page shown in the browser after OAuth. */
+function oauthResultPage(res: Response, status: number, title: string, message: string) {
+  return res
+    .status(status)
+    .type('html')
+    .send(
+      '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+        `<title>${escapeHtml(title)} — YoloDay</title></head>` +
+        '<body style="margin:0;min-height:100vh;display:flex;align-items:center;' +
+        'justify-content:center;background:#0A0A0A;color:#F7D774;' +
+        'font-family:system-ui,-apple-system,sans-serif;text-align:center">' +
+        '<main style="background:#1C1C1C;border-radius:16px;padding:40px 32px;margin:16px">' +
+        '<div style="font-size:48px" aria-hidden="true">🦆</div>' +
+        `<h1 style="margin:16px 0 8px;font-size:24px">${escapeHtml(title)}</h1>` +
+        `<p style="margin:0;color:#F7D774;opacity:.85">${escapeHtml(message)}</p>` +
+        '</main></body></html>',
+    );
+}
+
+/** Error with an HTTP status + API error code, for provider exchanges. */
+class AuthFlowError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 /**
@@ -297,6 +454,8 @@ async function upsertIdentityUser(identity: {
       avatarUrl: validateAvatarUrl(identity.avatarUrl ?? null) ?? null,
       googleId: identity.googleId ?? null,
       githubId: identity.githubId ?? null,
+      // Callers only pass verified emails (code / provider-verified).
+      emailVerified: true,
     });
     users.push(user);
     await saveUsers();
@@ -306,6 +465,7 @@ async function upsertIdentityUser(identity: {
   if (identity.googleId) user.googleId = identity.googleId;
   if (identity.githubId) user.githubId = identity.githubId;
   if (!user.email) user.email = identity.email;
+  if (user.email === identity.email) user.emailVerified = true;
   // Replace a placeholder name (email prefix) with the provider name;
   // never overwrite a name the user set themselves.
   const providerName = validateName(identity.name);
@@ -445,32 +605,15 @@ app.post('/api/auth/email/request', async (req, res, next) => {
     const email = validateEmail(body.email);
     if (!email) return fail(res, 400, 'INVALID_EMAIL', 'A valid email is required.');
 
-    const result = emailCodes.request(email, req.ip ?? 'unknown');
-    if ('rateLimited' in result) {
-      return fail(res, 429, 'RATE_LIMITED', 'Too many code requests. Try again later.');
-    }
-    let sent: Awaited<ReturnType<typeof sendEmailCode>>;
-    try {
-      sent = await sendEmailCode(email, result.code);
-    } catch (err) {
-      emailCodes.discard(email);
-      console.error(err);
-      return fail(res, 502, 'EMAIL_SEND_FAILED', 'Could not send the login code email.');
-    }
-    if (sent === 'not_configured') {
-      emailCodes.discard(email);
-      return fail(res, 503, 'EMAIL_NOT_CONFIGURED', 'Email login is not configured.');
-    }
-    if (sent === 'dev') {
+    const result = await issueCode(req, email, 'login');
+    const error = issueCodeError(res, result);
+    if (error) return error;
+    return res.json({
+      ok: true,
+      expiresInSeconds: CODE_TTL_MS / 1000,
       // Dev fallback only (never in production): no Brevo key configured.
-      console.log(`[dev] YoloDay login code for ${email}: ${result.code}`);
-      return res.json({
-        ok: true,
-        expiresInSeconds: CODE_TTL_MS / 1000,
-        devCode: result.code,
-      });
-    }
-    return res.json({ ok: true, expiresInSeconds: CODE_TTL_MS / 1000 });
+      ...(result.kind === 'dev' ? { devCode: result.code } : {}),
+    });
   } catch (err) {
     return next(err);
   }
@@ -485,24 +628,8 @@ app.post('/api/auth/email/verify', async (req, res, next) => {
     if (!/^\d{6}$/.test(code)) {
       return fail(res, 400, 'INVALID_CODE', 'code must be the 6-digit code from the email.');
     }
-    const result = emailCodes.verify(email, code);
-    if (!result.ok) {
-      const messages = {
-        expired: 'Code expired or not requested. Request a new code.',
-        invalid: 'Incorrect code.',
-        too_many_attempts: 'Too many incorrect attempts. Request a new code.',
-      } as const;
-      return fail(
-        res,
-        result.reason === 'too_many_attempts' ? 429 : 401,
-        result.reason === 'expired'
-          ? 'CODE_EXPIRED'
-          : result.reason === 'too_many_attempts'
-            ? 'TOO_MANY_ATTEMPTS'
-            : 'INVALID_CODE',
-        messages[result.reason],
-      );
-    }
+    const result = emailCodes.verify(email, code, 'login');
+    if (!result.ok) return codeVerifyError(res, result);
     const { user, isNewUser } = await upsertIdentityUser({
       email,
       name: typeof body.name === 'string' ? body.name : null,
@@ -513,130 +640,582 @@ app.post('/api/auth/email/verify', async (req, res, next) => {
   }
 });
 
-// --- Google OAuth (authorization-code flow; client obtains the code) ---
+// --- Password auth (signup verified by email code, like CodeTogether) ---
 
-app.post('/api/auth/google', async (req, res, next) => {
+app.post('/api/auth/signup', async (req, res, next) => {
   try {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    if (!clientId || !clientSecret) {
-      return fail(res, 503, 'GOOGLE_NOT_CONFIGURED', 'Google login is not configured.');
-    }
     const body = isPlainObject(req.body) ? req.body : {};
-    const code = typeof body.code === 'string' ? body.code : '';
-    const redirectUri = typeof body.redirectUri === 'string' ? body.redirectUri : '';
-    if (!code || !redirectUri) {
-      return fail(res, 400, 'INVALID_REQUEST', 'code and redirectUri are required.');
+    const name = validateName(body.name);
+    const email = validateEmail(body.email);
+    const password = validatePassword(body.password);
+    if (!name) return fail(res, 400, 'INVALID_NAME', 'name is required (1-60 characters).');
+    if (!email) return fail(res, 400, 'INVALID_EMAIL', 'A valid email is required.');
+    if (!password) {
+      return fail(res, 400, 'INVALID_PASSWORD', 'password must be 8-128 characters.');
     }
 
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-      }),
-    });
-    const tokenData: any = await tokenRes.json().catch(() => ({}));
-    if (!tokenRes.ok || !tokenData.access_token) {
-      return fail(res, 401, 'GOOGLE_AUTH_FAILED', 'Google code exchange failed.');
+    const users = await loadUsers();
+    const existing = users.find((u) => u.email === email);
+    if (existing?.passwordHash && existing.emailVerified) {
+      return fail(
+        res,
+        409,
+        'EMAIL_TAKEN',
+        'An account with this email already exists. Sign in instead.',
+      );
     }
 
-    const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${tokenData.access_token}` },
-    });
-    const info: any = await infoRes.json().catch(() => ({}));
-    const email = validateEmail(info.email);
-    if (!infoRes.ok || !info.sub || !email) {
-      return fail(res, 401, 'GOOGLE_AUTH_FAILED', 'Could not read Google profile.');
-    }
-    if (info.email_verified === false) {
-      return fail(res, 401, 'EMAIL_NOT_VERIFIED', 'Google email is not verified.');
-    }
-
-    const { user, isNewUser } = await upsertIdentityUser({
+    // Hash before issuing the code; the pending signup (never the raw
+    // password) lives in memory until the code is verified (10 min,
+    // same TTL as the code). An existing passwordless account (legacy
+    // email-code / OAuth) gets the password attached on verify.
+    const passwordHash = await hashPassword(password);
+    const result = await issueCode(req, email, 'signup');
+    const error = issueCodeError(res, result);
+    if (error) return error;
+    pendingSignups.set(email, { name, passwordHash, expiresAt: Date.now() + CODE_TTL_MS });
+    return res.json({
+      ok: true,
       email,
-      name: info.name ?? null,
-      avatarUrl: info.picture ?? null,
-      googleId: String(info.sub),
+      expiresInSeconds: CODE_TTL_MS / 1000,
+      ...(result.kind === 'dev' ? { devCode: result.code } : {}),
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.post('/api/auth/signup/verify', async (req, res, next) => {
+  try {
+    const body = isPlainObject(req.body) ? req.body : {};
+    const email = validateEmail(body.email);
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    if (!email) return fail(res, 400, 'INVALID_EMAIL', 'A valid email is required.');
+    if (!/^\d{6}$/.test(code)) {
+      return fail(res, 400, 'INVALID_CODE', 'code must be the 6-digit code from the email.');
+    }
+    const pending = pendingSignups.get(email);
+    if (!pending || pending.expiresAt < Date.now()) {
+      pendingSignups.delete(email);
+      return fail(res, 401, 'CODE_EXPIRED', 'Signup expired or not started. Sign up again.');
+    }
+    const result = emailCodes.verify(email, code, 'signup');
+    if (!result.ok) return codeVerifyError(res, result);
+    pendingSignups.delete(email);
+
+    const users = await loadUsers();
+    const now = new Date().toISOString();
+    let user = users.find((u) => u.email === email);
+    const isNewUser = !user;
+    if (!user) {
+      user = newUser({
+        email,
+        name: pending.name,
+        passwordHash: pending.passwordHash,
+        emailVerified: true,
+      });
+      users.push(user);
+    } else {
+      user.passwordHash = pending.passwordHash;
+      user.emailVerified = true;
+      user.updatedAt = now;
+      user.lastSeenAt = now;
+    }
+    await saveUsers();
     return authResponse(res, user, isNewUser);
   } catch (err) {
     return next(err);
   }
 });
 
-// --- GitHub OAuth (authorization-code flow; client obtains the code) ---
+// Verified against when the email is unknown, so signin timing does
+// not reveal whether an account exists. Lazily generated once.
+let dummyPasswordHash: Promise<string> | null = null;
 
-app.post('/api/auth/github', async (req, res, next) => {
+app.post('/api/auth/signin', async (req, res, next) => {
   try {
-    const clientId = process.env.GITHUB_CLIENT_ID;
-    const clientSecret = process.env.GITHUB_CLIENT_SECRET;
-    if (!clientId || !clientSecret) {
-      return fail(res, 503, 'GITHUB_NOT_CONFIGURED', 'GitHub login is not configured.');
-    }
     const body = isPlainObject(req.body) ? req.body : {};
-    const code = typeof body.code === 'string' ? body.code : '';
-    if (!code) return fail(res, 400, 'INVALID_REQUEST', 'code is required.');
+    const email = validateEmail(body.email);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!email) return fail(res, 400, 'INVALID_EMAIL', 'A valid email is required.');
+    if (!password) return fail(res, 400, 'INVALID_PASSWORD', 'password is required.');
 
-    const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        client_id: clientId,
-        client_secret: clientSecret,
-        code,
-        ...(typeof body.redirectUri === 'string' && body.redirectUri
-          ? { redirect_uri: body.redirectUri }
-          : {}),
-      }),
-    });
-    const tokenData: any = await tokenRes.json().catch(() => ({}));
-    if (!tokenRes.ok || !tokenData.access_token) {
-      return fail(res, 401, 'GITHUB_AUTH_FAILED', 'GitHub code exchange failed.');
+    const users = await loadUsers();
+    const user = users.find((u) => u.email === email);
+    if (!user) {
+      dummyPasswordHash ??= hashPassword(randomBytes(24).toString('hex'));
+      await verifyPassword(password, await dummyPasswordHash);
+      return fail(res, 401, 'INVALID_CREDENTIALS', 'Incorrect email or password.');
     }
-    const ghHeaders = {
-      Authorization: `Bearer ${tokenData.access_token}`,
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'YoloDay-API',
-    };
-    const [userRes, emailsRes] = await Promise.all([
-      fetch('https://api.github.com/user', { headers: ghHeaders }),
-      fetch('https://api.github.com/user/emails', { headers: ghHeaders }),
-    ]);
-    const ghUser: any = await userRes.json().catch(() => ({}));
-    const ghEmails: any = await emailsRes.json().catch(() => []);
-    if (!userRes.ok || !ghUser.id) {
-      return fail(res, 401, 'GITHUB_AUTH_FAILED', 'Could not read GitHub profile.');
-    }
-    // Only a verified email may identify/link an account.
-    const verified = Array.isArray(ghEmails)
-      ? ghEmails.filter((e: any) => e && e.verified && validateEmail(e.email))
-      : [];
-    const primary = verified.find((e: any) => e.primary) ?? verified[0];
-    const email = primary ? validateEmail(primary.email) : null;
-    if (!email) {
+    if (!user.passwordHash) {
+      // Legacy email-code / OAuth-only account: no password to check.
       return fail(
         res,
         401,
-        'EMAIL_NOT_VERIFIED',
-        'GitHub account has no verified email (request the user:email scope).',
+        'PASSWORD_NOT_SET',
+        'No password is set for this account. Use "forgot password" to set one.',
       );
     }
-
-    const { user, isNewUser } = await upsertIdentityUser({
-      email,
-      name: ghUser.name ?? ghUser.login ?? null,
-      avatarUrl: ghUser.avatar_url ?? null,
-      githubId: String(ghUser.id),
-    });
-    return authResponse(res, user, isNewUser);
+    if (!(await verifyPassword(password, user.passwordHash))) {
+      return fail(res, 401, 'INVALID_CREDENTIALS', 'Incorrect email or password.');
+    }
+    user.lastSeenAt = new Date().toISOString();
+    await saveUsers();
+    return authResponse(res, user, false);
   } catch (err) {
     return next(err);
   }
+});
+
+app.post('/api/auth/password/forgot', async (req, res, next) => {
+  try {
+    const body = isPlainObject(req.body) ? req.body : {};
+    const email = validateEmail(body.email);
+    if (!email) return fail(res, 400, 'INVALID_EMAIL', 'A valid email is required.');
+
+    // Always ok — never reveal whether the account exists. Rate limits
+    // are consumed either way; a code is only issued/emailed when the
+    // account exists. Also serves legacy passwordless accounts:
+    // resetting is how they set their first password.
+    const users = await loadUsers();
+    const exists = users.some((u) => u.email === email);
+    if (!exists) {
+      if (!emailCodes.consumeRateLimit(email, req.ip ?? 'unknown')) {
+        return fail(res, 429, 'RATE_LIMITED', 'Too many code requests. Try again later.');
+      }
+      return res.json({ ok: true, expiresInSeconds: CODE_TTL_MS / 1000 });
+    }
+    const result = await issueCode(req, email, 'reset');
+    if (result.kind === 'rate_limited') {
+      return fail(res, 429, 'RATE_LIMITED', 'Too many code requests. Try again later.');
+    }
+    if (result.kind === 'send_failed' || result.kind === 'not_configured') {
+      // Still ok (no enumeration / provider-state leak); logged server-side.
+      console.error(`password reset code for ${email} not sent: ${result.kind}`);
+      return res.json({ ok: true, expiresInSeconds: CODE_TTL_MS / 1000 });
+    }
+    return res.json({
+      ok: true,
+      expiresInSeconds: CODE_TTL_MS / 1000,
+      // Dev only: devCode is returned only for an existing account, so
+      // in dev this endpoint does reveal existence. Never in production.
+      ...(result.kind === 'dev' ? { devCode: result.code } : {}),
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.post('/api/auth/password/reset', async (req, res, next) => {
+  try {
+    const body = isPlainObject(req.body) ? req.body : {};
+    const email = validateEmail(body.email);
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    const password = validatePassword(body.password);
+    if (!email) return fail(res, 400, 'INVALID_EMAIL', 'A valid email is required.');
+    if (!/^\d{6}$/.test(code)) {
+      return fail(res, 400, 'INVALID_CODE', 'code must be the 6-digit code from the email.');
+    }
+    if (!password) {
+      return fail(res, 400, 'INVALID_PASSWORD', 'password must be 8-128 characters.');
+    }
+    const result = emailCodes.verify(email, code, 'reset');
+    if (!result.ok) return codeVerifyError(res, result);
+
+    const users = await loadUsers();
+    const user = users.find((u) => u.email === email);
+    if (!user) return fail(res, 401, 'INVALID_CODE', 'Incorrect code.');
+    const now = new Date().toISOString();
+    user.passwordHash = await hashPassword(password);
+    user.emailVerified = true;
+    user.updatedAt = now;
+    user.lastSeenAt = now;
+    await saveUsers();
+    return authResponse(res, user, false);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// --- Google / GitHub OAuth ---
+//
+// Primary flow is the server-side "bounce": clients open
+// GET /api/auth/<provider>/start and the provider redirects back to
+// the single registered callback URI
+//   ${API_PUBLIC_URL}/api/auth/google/callback
+//   ${API_PUBLIC_URL}/api/auth/github/callback
+// Mobile then deep-links to yoloday://auth?token=…; desktop completes
+// an auth session the app polls. The legacy POST code-exchange
+// endpoints stay for clients that obtain a code themselves.
+
+interface OAuthIdentity {
+  email: string;
+  name: string | null;
+  avatarUrl: string | null;
+  googleId?: string;
+  githubId?: string;
+}
+
+function providerConfig(provider: OAuthProvider): { clientId: string; clientSecret: string } | null {
+  const clientId =
+    provider === 'google' ? process.env.GOOGLE_CLIENT_ID : process.env.GITHUB_CLIENT_ID;
+  const clientSecret =
+    provider === 'google' ? process.env.GOOGLE_CLIENT_SECRET : process.env.GITHUB_CLIENT_SECRET;
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+function providerNotConfigured(res: Response, provider: OAuthProvider) {
+  return fail(
+    res,
+    503,
+    provider === 'google' ? 'GOOGLE_NOT_CONFIGURED' : 'GITHUB_NOT_CONFIGURED',
+    `${provider === 'google' ? 'Google' : 'GitHub'} login is not configured.`,
+  );
+}
+
+async function exchangeGoogleCode(code: string, redirectUri: string): Promise<OAuthIdentity> {
+  const config = providerConfig('google');
+  if (!config) throw new AuthFlowError(503, 'GOOGLE_NOT_CONFIGURED', 'Google login is not configured.');
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      code,
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      redirect_uri: redirectUri,
+      grant_type: 'authorization_code',
+    }),
+  });
+  const tokenData: any = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !tokenData.access_token) {
+    throw new AuthFlowError(401, 'GOOGLE_AUTH_FAILED', 'Google code exchange failed.');
+  }
+  const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${tokenData.access_token}` },
+  });
+  const info: any = await infoRes.json().catch(() => ({}));
+  const email = validateEmail(info.email);
+  if (!infoRes.ok || !info.sub || !email) {
+    throw new AuthFlowError(401, 'GOOGLE_AUTH_FAILED', 'Could not read Google profile.');
+  }
+  if (info.email_verified === false) {
+    throw new AuthFlowError(401, 'EMAIL_NOT_VERIFIED', 'Google email is not verified.');
+  }
+  return {
+    email,
+    name: info.name ?? null,
+    avatarUrl: info.picture ?? null,
+    googleId: String(info.sub),
+  };
+}
+
+async function exchangeGithubCode(
+  code: string,
+  redirectUri?: string,
+): Promise<OAuthIdentity> {
+  const config = providerConfig('github');
+  if (!config) throw new AuthFlowError(503, 'GITHUB_NOT_CONFIGURED', 'GitHub login is not configured.');
+  const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      code,
+      ...(redirectUri ? { redirect_uri: redirectUri } : {}),
+    }),
+  });
+  const tokenData: any = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !tokenData.access_token) {
+    throw new AuthFlowError(401, 'GITHUB_AUTH_FAILED', 'GitHub code exchange failed.');
+  }
+  const ghHeaders = {
+    Authorization: `Bearer ${tokenData.access_token}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'YoloDay-API',
+  };
+  const [userRes, emailsRes] = await Promise.all([
+    fetch('https://api.github.com/user', { headers: ghHeaders }),
+    fetch('https://api.github.com/user/emails', { headers: ghHeaders }),
+  ]);
+  const ghUser: any = await userRes.json().catch(() => ({}));
+  const ghEmails: any = await emailsRes.json().catch(() => []);
+  if (!userRes.ok || !ghUser.id) {
+    throw new AuthFlowError(401, 'GITHUB_AUTH_FAILED', 'Could not read GitHub profile.');
+  }
+  // Only a verified email may identify/link an account.
+  const verified = Array.isArray(ghEmails)
+    ? ghEmails.filter((e: any) => e && e.verified && validateEmail(e.email))
+    : [];
+  const primary = verified.find((e: any) => e.primary) ?? verified[0];
+  const email = primary ? validateEmail(primary.email) : null;
+  if (!email) {
+    throw new AuthFlowError(
+      401,
+      'EMAIL_NOT_VERIFIED',
+      'GitHub account has no verified email (request the user:email scope).',
+    );
+  }
+  return {
+    email,
+    name: ghUser.name ?? ghUser.login ?? null,
+    avatarUrl: ghUser.avatar_url ?? null,
+    githubId: String(ghUser.id),
+  };
+}
+
+function exchangeProviderCode(
+  provider: OAuthProvider,
+  code: string,
+  redirectUri: string,
+): Promise<OAuthIdentity> {
+  return provider === 'google'
+    ? exchangeGoogleCode(code, redirectUri)
+    : exchangeGithubCode(code, redirectUri);
+}
+
+// Legacy direct code exchange (client obtained the code itself).
+
+app.post('/api/auth/google', async (req, res, next) => {
+  try {
+    if (!providerConfig('google')) return providerNotConfigured(res, 'google');
+    const body = isPlainObject(req.body) ? req.body : {};
+    const code = typeof body.code === 'string' ? body.code : '';
+    const redirectUri = typeof body.redirectUri === 'string' ? body.redirectUri : '';
+    if (!code || !redirectUri) {
+      return fail(res, 400, 'INVALID_REQUEST', 'code and redirectUri are required.');
+    }
+    const identity = await exchangeGoogleCode(code, redirectUri);
+    const { user, isNewUser } = await upsertIdentityUser(identity);
+    return authResponse(res, user, isNewUser);
+  } catch (err) {
+    if (err instanceof AuthFlowError) return fail(res, err.status, err.code, err.message);
+    return next(err);
+  }
+});
+
+app.post('/api/auth/github', async (req, res, next) => {
+  try {
+    if (!providerConfig('github')) return providerNotConfigured(res, 'github');
+    const body = isPlainObject(req.body) ? req.body : {};
+    const code = typeof body.code === 'string' ? body.code : '';
+    if (!code) return fail(res, 400, 'INVALID_REQUEST', 'code is required.');
+    const redirectUri =
+      typeof body.redirectUri === 'string' && body.redirectUri ? body.redirectUri : undefined;
+    const identity = await exchangeGithubCode(code, redirectUri);
+    const { user, isNewUser } = await upsertIdentityUser(identity);
+    return authResponse(res, user, isNewUser);
+  } catch (err) {
+    if (err instanceof AuthFlowError) return fail(res, err.status, err.code, err.message);
+    return next(err);
+  }
+});
+
+// OAuth bounce: start → provider → callback → deep link / session.
+
+function oauthAuthorizeUrl(
+  req: Request,
+  provider: OAuthProvider,
+  platform: AuthPlatform,
+  sessionId: string | null,
+  secret: string,
+): string {
+  const config = providerConfig(provider) as { clientId: string; clientSecret: string };
+  const state = signOAuthState({ platform, sessionId }, secret);
+  const redirectUri = oauthCallbackUrl(req, provider);
+  if (provider === 'google') {
+    const params = new URLSearchParams({
+      client_id: config.clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      prompt: 'select_account',
+    });
+    return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
+  }
+  const params = new URLSearchParams({
+    client_id: config.clientId,
+    redirect_uri: redirectUri,
+    scope: 'read:user user:email',
+    state,
+    allow_signup: 'true',
+  });
+  return `https://github.com/login/oauth/authorize?${params}`;
+}
+
+function oauthStartHandler(provider: OAuthProvider) {
+  return (req: Request, res: Response) => {
+    const config = providerConfig(provider);
+    if (!config) return providerNotConfigured(res, provider);
+    const secret = getJwtSecret();
+    if (!secret) {
+      return fail(res, 503, 'AUTH_NOT_CONFIGURED', 'JWT_SECRET is not configured.');
+    }
+    const platformParam = typeof req.query.platform === 'string' ? req.query.platform : '';
+    if (platformParam && platformParam !== 'mobile' && platformParam !== 'desktop') {
+      return fail(res, 400, 'INVALID_PLATFORM', "platform must be 'mobile' or 'desktop'.");
+    }
+    let platform: AuthPlatform = platformParam === 'mobile' ? 'mobile' : 'desktop';
+    const sessionId =
+      typeof req.query.sessionId === 'string' && req.query.sessionId
+        ? req.query.sessionId
+        : null;
+    if (sessionId) {
+      const session = authSessions.peek(sessionId);
+      if (!session) {
+        return fail(res, 400, 'INVALID_SESSION', 'Auth session is unknown or expired.');
+      }
+      platform = session.platform; // session is authoritative
+    }
+    return res.redirect(302, oauthAuthorizeUrl(req, provider, platform, sessionId, secret));
+  };
+}
+
+app.get('/api/auth/google/start', oauthStartHandler('google'));
+app.get('/api/auth/github/start', oauthStartHandler('github'));
+
+/** Route an OAuth failure back to the client that started the flow. */
+function oauthFailure(
+  res: Response,
+  platform: AuthPlatform,
+  sessionId: string | null,
+  status: number,
+  code: string,
+  message: string,
+) {
+  if (sessionId) authSessions.fail(sessionId, code);
+  if (platform === 'mobile') {
+    return res.redirect(302, `yoloday://auth?error=${encodeURIComponent(code)}`);
+  }
+  return oauthResultPage(
+    res,
+    status,
+    'Sign-in failed',
+    `${message} You can close this tab and try again in YoloDay.`,
+  );
+}
+
+function oauthCallbackHandler(provider: OAuthProvider) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const secret = getJwtSecret();
+      if (!secret) {
+        return oauthResultPage(res, 503, 'Sign-in unavailable', 'Auth is not configured.');
+      }
+      const stateParam = typeof req.query.state === 'string' ? req.query.state : '';
+      const state = stateParam ? parseOAuthState(stateParam, secret) : null;
+      if (!state) {
+        // Platform unknown (state untrusted) → plain HTML error page.
+        return oauthResultPage(
+          res,
+          400,
+          'Sign-in failed',
+          'This sign-in link is invalid or expired. You can close this tab and try again in YoloDay.',
+        );
+      }
+      const { platform, sessionId } = state;
+
+      const providerError = typeof req.query.error === 'string' ? req.query.error : '';
+      if (providerError) {
+        return oauthFailure(
+          res,
+          platform,
+          sessionId,
+          401,
+          providerError === 'access_denied' ? 'ACCESS_DENIED' : 'OAUTH_FAILED',
+          'Sign-in was cancelled or denied.',
+        );
+      }
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      if (!code) {
+        return oauthFailure(res, platform, sessionId, 400, 'OAUTH_FAILED', 'Missing authorization code.');
+      }
+      if (!providerConfig(provider)) {
+        return oauthFailure(
+          res,
+          platform,
+          sessionId,
+          503,
+          provider === 'google' ? 'GOOGLE_NOT_CONFIGURED' : 'GITHUB_NOT_CONFIGURED',
+          'This sign-in provider is not configured.',
+        );
+      }
+
+      let identity: OAuthIdentity;
+      try {
+        identity = await exchangeProviderCode(provider, code, oauthCallbackUrl(req, provider));
+      } catch (err) {
+        if (err instanceof AuthFlowError) {
+          return oauthFailure(res, platform, sessionId, err.status, err.code, err.message);
+        }
+        throw err;
+      }
+      const { user } = await upsertIdentityUser(identity);
+      const token = signJwt(user, secret);
+
+      if (platform === 'mobile') {
+        return res.redirect(302, `yoloday://auth?token=${encodeURIComponent(token)}`);
+      }
+      if (sessionId && !authSessions.complete(sessionId, token)) {
+        return oauthResultPage(
+          res,
+          410,
+          'Sign-in expired',
+          'This sign-in session expired. You can close this tab and try again in YoloDay.',
+        );
+      }
+      return oauthResultPage(
+        res,
+        200,
+        'Signed in',
+        'Signed in — you can close this tab and return to YoloDay.',
+      );
+    } catch (err) {
+      return next(err);
+    }
+  };
+}
+
+app.get('/api/auth/google/callback', oauthCallbackHandler('google'));
+app.get('/api/auth/github/callback', oauthCallbackHandler('github'));
+
+// Auth sessions: desktop (or mobile fallback) creates one, opens a
+// start URL in the browser, then polls for the token.
+
+app.post('/api/auth/session', (req, res) => {
+  const secret = getJwtSecret();
+  if (!secret) {
+    return fail(res, 503, 'AUTH_NOT_CONFIGURED', 'JWT_SECRET is not configured.');
+  }
+  const body = isPlainObject(req.body) ? req.body : {};
+  if (body.platform !== undefined && body.platform !== 'mobile' && body.platform !== 'desktop') {
+    return fail(res, 400, 'INVALID_PLATFORM', "platform must be 'mobile' or 'desktop'.");
+  }
+  const platform: AuthPlatform = body.platform === 'mobile' ? 'mobile' : 'desktop';
+  const { sessionId, expiresInSeconds } = authSessions.create(platform);
+  const startUrl = (provider: OAuthProvider) =>
+    `${apiPublicUrl(req)}/api/auth/${provider}/start?platform=${platform}` +
+    `&sessionId=${encodeURIComponent(sessionId)}`;
+  return res.json({
+    sessionId,
+    platform,
+    googleUrl: startUrl('google'),
+    githubUrl: startUrl('github'),
+    googleConfigured: Boolean(providerConfig('google')),
+    githubConfigured: Boolean(providerConfig('github')),
+    expiresInSeconds,
+  });
+});
+
+app.get('/api/auth/session/:id', (req, res) => {
+  const result = authSessions.poll(req.params.id);
+  if (!result) {
+    return fail(res, 404, 'SESSION_NOT_FOUND', 'Auth session is unknown or expired.');
+  }
+  // complete/error are consumed by poll(): token is returned once.
+  return res.json(result);
 });
 
 // --- Current account ---

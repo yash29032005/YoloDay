@@ -25,7 +25,7 @@
     ],
     "scheme": "yoloday",
     "slug": "yoloday",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "version": "0.1.0"
   }
 }

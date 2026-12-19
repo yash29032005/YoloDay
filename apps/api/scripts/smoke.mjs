@@ -1,9 +1,13 @@
 /**
  * Dev smoke test: boots the built server (dist/index.js) on a scratch
- * DATA_DIR with test secrets and exercises auth → entitlement → devices
- * → tasks → Razorpay verify/webhook signatures → legacy profile API.
+ * DATA_DIR with test secrets and exercises auth (legacy email code,
+ * password signup/signin/reset, OAuth bounce start/callback/session
+ * polling) → entitlement → devices → tasks → Razorpay verify/webhook
+ * signatures → legacy profile API. A second instance without OAuth
+ * env checks the 503 not-configured guards.
  * No real Brevo/Razorpay/Google/GitHub calls are made (devCode fallback,
- * locally computed HMACs). Run: npm run build && npm run smoke
+ * dummy OAuth client ids + provider-error callbacks, locally computed
+ * HMACs). Run: npm run build && npm run smoke
  */
 import { spawn } from 'child_process';
 import { createHmac } from 'crypto';
@@ -24,16 +28,21 @@ const RZP_SECRET = 'test_razorpay_key_secret';
 const WH_SECRET = 'test_razorpay_webhook_secret';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'yoloday-api-smoke-'));
 
+const API_PUBLIC_URL = 'https://api.yoloday.example';
 const env = { ...process.env };
 for (const k of [
-  'BREVO_API_KEY', 'EMAIL_FROM', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
-  'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'RAZORPAY_KEY_ID', 'WEB_URL',
+  'BREVO_API_KEY', 'EMAIL_FROM', 'RAZORPAY_KEY_ID', 'WEB_URL', 'API_PUBLIC_URL',
 ]) delete env[k];
 Object.assign(env, {
   PORT: String(PORT),
   NODE_ENV: 'development',
   DATA_DIR: dataDir,
   JWT_SECRET: 'test-jwt-secret',
+  API_PUBLIC_URL,
+  GOOGLE_CLIENT_ID: 'dummy-google-client-id',
+  GOOGLE_CLIENT_SECRET: 'dummy-google-client-secret',
+  GITHUB_CLIENT_ID: 'dummy-github-client-id',
+  GITHUB_CLIENT_SECRET: 'dummy-github-client-secret',
   RAZORPAY_KEY_SECRET: RZP_SECRET,
   RAZORPAY_WEBHOOK_SECRET: WH_SECRET,
 });
@@ -50,9 +59,10 @@ function check(name, cond, extra = '') {
   console.log(`  ok ${name}`);
 }
 
-async function call(method, p, { token, body, headers = {}, raw } = {}) {
-  const res = await fetch(BASE + p, {
+async function call(method, p, { token, body, headers = {}, raw, redirect, base = BASE } = {}) {
+  const res = await fetch(base + p, {
     method,
+    ...(redirect ? { redirect } : {}),
     headers: {
       ...(raw !== undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -63,7 +73,7 @@ async function call(method, p, { token, body, headers = {}, raw } = {}) {
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch { /* 204 etc. */ }
-  return { status: res.status, json, text };
+  return { status: res.status, json, text, headers: res.headers };
 }
 
 async function login(email) {
@@ -167,11 +177,168 @@ try {
   const meB = await call('GET', '/api/me', { token: b.token });
   check('user B lifetime via webhook', meB.json.entitlement.lifetime === true);
 
-  // OAuth not-configured guards
-  const g = await call('POST', '/api/auth/google', { body: { code: 'x', redirectUri: 'https://example.com/cb' } });
-  check('google without env 503', g.status === 503 && g.json.code === 'GOOGLE_NOT_CONFIGURED');
-  const gh = await call('POST', '/api/auth/github', { body: { code: 'x' } });
-  check('github without env 503', gh.status === 503 && gh.json.code === 'GITHUB_NOT_CONFIGURED');
+  // Password auth: signup → verify → signin (wrong/right) → reset
+  const shortPw = await call('POST', '/api/auth/signup', {
+    body: { name: 'Pw', email: 'pw@example.com', password: 'short' },
+  });
+  check('signup short password 400 INVALID_PASSWORD', shortPw.status === 400 && shortPw.json.code === 'INVALID_PASSWORD');
+  const signup = await call('POST', '/api/auth/signup', {
+    body: { name: 'Pw User', email: 'pw@example.com', password: 'correct-horse-1' },
+  });
+  check('signup ok + devCode', signup.status === 200 && signup.json.ok === true && signup.json.email === 'pw@example.com' && /^\d{6}$/.test(signup.json.devCode), JSON.stringify(signup.json));
+  const signupWrong = await call('POST', '/api/auth/signup/verify', {
+    body: { email: 'pw@example.com', code: signup.json.devCode === '000000' ? '000001' : '000000' },
+  });
+  check('signup verify wrong code 401', signupWrong.status === 401 && signupWrong.json.code === 'INVALID_CODE');
+  const signupVerify = await call('POST', '/api/auth/signup/verify', {
+    body: { email: 'pw@example.com', code: signup.json.devCode },
+  });
+  check('signup verify returns token + verified user, no passwordHash leaked',
+    signupVerify.status === 200 && typeof signupVerify.json.token === 'string' &&
+    signupVerify.json.isNewUser === true && signupVerify.json.user.emailVerified === true &&
+    signupVerify.json.user.hasPassword === true && !('passwordHash' in signupVerify.json.user),
+    JSON.stringify(signupVerify.json));
+  const signupAgain = await call('POST', '/api/auth/signup', {
+    body: { name: 'Pw User', email: 'pw@example.com', password: 'correct-horse-1' },
+  });
+  check('re-signup verified password account 409 EMAIL_TAKEN', signupAgain.status === 409 && signupAgain.json.code === 'EMAIL_TAKEN');
+  const signinWrong = await call('POST', '/api/auth/signin', {
+    body: { email: 'pw@example.com', password: 'wrong-password' },
+  });
+  check('signin wrong password 401 INVALID_CREDENTIALS', signinWrong.status === 401 && signinWrong.json.code === 'INVALID_CREDENTIALS');
+  const signinUnknown = await call('POST', '/api/auth/signin', {
+    body: { email: 'nobody@example.com', password: 'whatever-123' },
+  });
+  check('signin unknown email generic 401', signinUnknown.status === 401 && signinUnknown.json.code === 'INVALID_CREDENTIALS');
+  const signinLegacy = await call('POST', '/api/auth/signin', {
+    body: { email: 'a@example.com', password: 'whatever-123' },
+  });
+  check('signin legacy passwordless account 401 PASSWORD_NOT_SET', signinLegacy.status === 401 && signinLegacy.json.code === 'PASSWORD_NOT_SET', JSON.stringify(signinLegacy.json));
+  const signin = await call('POST', '/api/auth/signin', {
+    body: { email: 'pw@example.com', password: 'correct-horse-1' },
+  });
+  check('signin correct password returns token', signin.status === 200 && typeof signin.json.token === 'string' && signin.json.isNewUser === false);
+  const mePw = await call('GET', '/api/me', { token: signin.json.token });
+  check('password user /api/me works', mePw.status === 200 && mePw.json.user.email === 'pw@example.com');
+
+  // Forgot/reset: no enumeration, wrong code, then new password works
+  const forgotUnknown = await call('POST', '/api/auth/password/forgot', { body: { email: 'nobody@example.com' } });
+  check('forgot unknown email still ok, no devCode', forgotUnknown.status === 200 && forgotUnknown.json.ok === true && !('devCode' in forgotUnknown.json));
+  const forgot = await call('POST', '/api/auth/password/forgot', { body: { email: 'pw@example.com' } });
+  check('forgot existing email ok + devCode (dev only)', forgot.status === 200 && /^\d{6}$/.test(forgot.json.devCode));
+  const resetWrong = await call('POST', '/api/auth/password/reset', {
+    body: { email: 'pw@example.com', code: forgot.json.devCode === '000000' ? '000001' : '000000', password: 'new-password-2' },
+  });
+  check('reset wrong code 401', resetWrong.status === 401 && resetWrong.json.code === 'INVALID_CODE');
+  const reset = await call('POST', '/api/auth/password/reset', {
+    body: { email: 'pw@example.com', code: forgot.json.devCode, password: 'new-password-2' },
+  });
+  check('reset returns token', reset.status === 200 && typeof reset.json.token === 'string');
+  const signinOld = await call('POST', '/api/auth/signin', {
+    body: { email: 'pw@example.com', password: 'correct-horse-1' },
+  });
+  check('old password rejected after reset', signinOld.status === 401);
+  const signinNew = await call('POST', '/api/auth/signin', {
+    body: { email: 'pw@example.com', password: 'new-password-2' },
+  });
+  check('new password works after reset', signinNew.status === 200 && typeof signinNew.json.token === 'string');
+
+  // Legacy passwordless account sets its first password via reset flow
+  const forgotLegacy = await call('POST', '/api/auth/password/forgot', { body: { email: 'a@example.com' } });
+  const resetLegacy = await call('POST', '/api/auth/password/reset', {
+    body: { email: 'a@example.com', code: forgotLegacy.json.devCode, password: 'legacy-password-1' },
+  });
+  check('legacy account sets password via reset', resetLegacy.status === 200 && resetLegacy.json.user.hasPassword === true && resetLegacy.json.entitlement.lifetime === true);
+  const signinLegacyNow = await call('POST', '/api/auth/signin', {
+    body: { email: 'a@example.com', password: 'legacy-password-1' },
+  });
+  check('legacy account can now sign in with password', signinLegacyNow.status === 200);
+
+  // OAuth bounce: start redirects (dummy client ids, API_PUBLIC_URL)
+  const gStart = await call('GET', '/api/auth/google/start?platform=mobile', { redirect: 'manual' });
+  const gLoc = new URL(gStart.headers.get('location') ?? 'http://invalid');
+  check('google start 302 to accounts.google.com', gStart.status === 302 && gLoc.host === 'accounts.google.com', gStart.headers.get('location'));
+  check('google start redirect_uri is API callback', gLoc.searchParams.get('redirect_uri') === `${API_PUBLIC_URL}/api/auth/google/callback`, gLoc.search);
+  check('google start has client_id, code response, state',
+    gLoc.searchParams.get('client_id') === 'dummy-google-client-id' &&
+    gLoc.searchParams.get('response_type') === 'code' && Boolean(gLoc.searchParams.get('state')));
+  const ghStart = await call('GET', '/api/auth/github/start?platform=desktop', { redirect: 'manual' });
+  const ghLoc = new URL(ghStart.headers.get('location') ?? 'http://invalid');
+  check('github start 302 to github.com/login/oauth/authorize', ghStart.status === 302 && ghLoc.host === 'github.com' && ghLoc.pathname === '/login/oauth/authorize', ghStart.headers.get('location'));
+  check('github start redirect_uri is API callback + state + user:email scope',
+    ghLoc.searchParams.get('redirect_uri') === `${API_PUBLIC_URL}/api/auth/github/callback` &&
+    Boolean(ghLoc.searchParams.get('state')) && (ghLoc.searchParams.get('scope') ?? '').includes('user:email'));
+  const badPlatform = await call('GET', '/api/auth/google/start?platform=watch', { redirect: 'manual' });
+  check('oauth start invalid platform 400', badPlatform.status === 400 && badPlatform.json.code === 'INVALID_PLATFORM');
+
+  // Mobile callback error deep-links back (provider error, no exchange)
+  const mobileErr = await call('GET',
+    `/api/auth/google/callback?error=access_denied&state=${encodeURIComponent(gLoc.searchParams.get('state'))}`,
+    { redirect: 'manual' });
+  check('mobile callback error 302 yoloday://auth?error=ACCESS_DENIED',
+    mobileErr.status === 302 && mobileErr.headers.get('location') === 'yoloday://auth?error=ACCESS_DENIED',
+    mobileErr.headers.get('location'));
+  const badState = await call('GET', '/api/auth/google/callback?code=x&state=tampered.state', { redirect: 'manual' });
+  check('callback invalid state 400 HTML page', badState.status === 400 && badState.text.includes('Sign-in failed'));
+
+  // Auth session: create → poll pending → provider-error completion
+  // (error result returned once, then consumed) → 404. Token-complete
+  // shares the same consume-once path; it needs a real provider code
+  // exchange, so it is not simulated here (no test backdoor).
+  const session = await call('POST', '/api/auth/session', { body: { platform: 'desktop' } });
+  check('session create returns id + start urls',
+    session.status === 200 && typeof session.json.sessionId === 'string' &&
+    session.json.googleUrl === `${API_PUBLIC_URL}/api/auth/google/start?platform=desktop&sessionId=${encodeURIComponent(session.json.sessionId)}` &&
+    session.json.githubUrl.startsWith(`${API_PUBLIC_URL}/api/auth/github/start?`),
+    JSON.stringify(session.json));
+  const pollPending = await call('GET', `/api/auth/session/${session.json.sessionId}`);
+  check('session poll pending', pollPending.status === 200 && pollPending.json.status === 'pending');
+  const sessionStartPath = new URL(session.json.googleUrl).pathname + new URL(session.json.googleUrl).search;
+  const sessionStart = await call('GET', sessionStartPath, { redirect: 'manual' });
+  const sessionState = new URL(sessionStart.headers.get('location')).searchParams.get('state');
+  check('session start redirects to google with state', sessionStart.status === 302 && Boolean(sessionState));
+  const sessionCallback = await call('GET',
+    `/api/auth/google/callback?error=access_denied&state=${encodeURIComponent(sessionState)}`,
+    { redirect: 'manual' });
+  check('desktop callback error returns HTML close-tab page', sessionCallback.status === 401 && sessionCallback.text.includes('close this tab'));
+  const pollError = await call('GET', `/api/auth/session/${session.json.sessionId}`);
+  check('session poll error once', pollError.status === 200 && pollError.json.status === 'error' && pollError.json.error === 'ACCESS_DENIED', JSON.stringify(pollError.json));
+  const pollConsumed = await call('GET', `/api/auth/session/${session.json.sessionId}`);
+  check('session consumed after result 404', pollConsumed.status === 404 && pollConsumed.json.code === 'SESSION_NOT_FOUND');
+  const pollUnknown = await call('GET', '/api/auth/session/does-not-exist');
+  check('session poll unknown 404', pollUnknown.status === 404 && pollUnknown.json.code === 'SESSION_NOT_FOUND');
+  const badSessionStart = await call('GET', '/api/auth/google/start?platform=desktop&sessionId=nope', { redirect: 'manual' });
+  check('oauth start unknown sessionId 400 INVALID_SESSION', badSessionStart.status === 400 && badSessionStart.json.code === 'INVALID_SESSION');
+
+  // OAuth not-configured guards (second instance, no OAuth env)
+  const PORT2 = PORT + 1;
+  const BASE2 = `http://127.0.0.1:${PORT2}`;
+  const dataDir2 = mkdtempSync(path.join(tmpdir(), 'yoloday-api-smoke2-'));
+  const env2 = { ...env, PORT: String(PORT2), DATA_DIR: dataDir2 };
+  for (const k of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'API_PUBLIC_URL']) delete env2[k];
+  const server2 = spawn('node', ['dist/index.js'], { cwd: apiDir, env: env2, stdio: ['ignore', 'pipe', 'pipe'] });
+  server2.stdout.on('data', (d) => (serverLog += d));
+  server2.stderr.on('data', (d) => (serverLog += d));
+  try {
+    for (let i = 0; i < 50; i++) {
+      try {
+        const h = await call('GET', '/health', { base: BASE2 });
+        if (h.json?.ok) break;
+      } catch { /* not up yet */ }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const g = await call('POST', '/api/auth/google', { base: BASE2, body: { code: 'x', redirectUri: 'https://example.com/cb' } });
+    check('google without env 503', g.status === 503 && g.json.code === 'GOOGLE_NOT_CONFIGURED');
+    const gh = await call('POST', '/api/auth/github', { base: BASE2, body: { code: 'x' } });
+    check('github without env 503', gh.status === 503 && gh.json.code === 'GITHUB_NOT_CONFIGURED');
+    const gStart503 = await call('GET', '/api/auth/google/start?platform=mobile', { base: BASE2, redirect: 'manual' });
+    check('google start without env 503 JSON', gStart503.status === 503 && gStart503.json.code === 'GOOGLE_NOT_CONFIGURED');
+    const ghStart503 = await call('GET', '/api/auth/github/start?platform=desktop', { base: BASE2, redirect: 'manual' });
+    check('github start without env 503 JSON', ghStart503.status === 503 && ghStart503.json.code === 'GITHUB_NOT_CONFIGURED');
+  } finally {
+    server2.kill('SIGTERM');
+    rmSync(dataDir2, { recursive: true, force: true });
+  }
 
   // Legacy profile API still works; entitlement not client-settable
   const prof = await call('POST', '/api/profile', { body: { name: 'Legacy', language: 'hi' } });
