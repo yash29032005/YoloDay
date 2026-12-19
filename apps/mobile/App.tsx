@@ -112,7 +112,7 @@ function RunningDuck() {
     return () => clearInterval(id);
   }, []);
 
-  const duckSize = 48;
+  const duckSize = 34;
   const travel = Math.max(trackWidth - duckSize, 0);
   const translateX = progress.interpolate({
     inputRange: [0, 1],
@@ -411,8 +411,8 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: 'rgba(31,26,18,0.18)',
   },
-  runningDuck: { width: 48, height: 55 },
-  runningDuckImage: { width: 48, height: 55 },
+  runningDuck: { width: 34, height: 38 },
+  runningDuckImage: { width: 34, height: 38 },
   addRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
   input: {
     flex: 1,
