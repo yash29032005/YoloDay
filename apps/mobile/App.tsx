@@ -11,10 +11,9 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-type ThemeName = 'cream' | 'ink';
 type Lang = 'en' | 'hi';
 type Box = 'now' | 'important' | 'later' | 'someday';
-type Page = 'today' | 'settings' | 'lock' | 'privacy' | 'help' | 'theme' | 'language';
+type Page = 'today' | 'settings' | 'lock' | 'privacy' | 'help' | 'language';
 
 interface Palette {
   bg: string;
@@ -33,39 +32,22 @@ interface Palette {
   shadow: string;
 }
 
-const PALETTES: Record<ThemeName, Palette> = {
-  cream: {
-    bg: '#FFF8EC',
-    card: '#FFFFFF',
-    input: '#FFF8EC',
-    text: '#1F1A12',
-    muted: 'rgba(31,26,18,0.58)',
-    faint: 'rgba(31,26,18,0.40)',
-    border: 'rgba(31,26,18,0.10)',
-    yellow: '#F5B921',
-    onYellow: '#1F1A12',
-    chipOnBg: '#1F1A12',
-    chipOnText: '#FFF8EC',
-    track: 'rgba(31,26,18,0.10)',
-    toggleOff: 'rgba(31,26,18,0.16)',
-    shadow: '#1F1A12',
-  },
-  ink: {
-    bg: '#1F1A12',
-    card: '#2A2318',
-    input: '#241E14',
-    text: '#FFF8EC',
-    muted: 'rgba(255,248,236,0.62)',
-    faint: 'rgba(255,248,236,0.42)',
-    border: 'rgba(255,248,236,0.14)',
-    yellow: '#F5B921',
-    onYellow: '#1F1A12',
-    chipOnBg: '#F5B921',
-    chipOnText: '#1F1A12',
-    track: 'rgba(255,248,236,0.16)',
-    toggleOff: 'rgba(255,248,236,0.22)',
-    shadow: '#000000',
-  },
+// Fixed theme — only three colours: black, light black, light yellow.
+const COLORS: Palette = {
+  bg: '#0A0A0A',
+  card: '#1C1C1C',
+  input: '#0A0A0A',
+  text: '#F7D774',
+  muted: 'rgba(247,215,116,0.62)',
+  faint: 'rgba(247,215,116,0.42)',
+  border: 'rgba(247,215,116,0.16)',
+  yellow: '#F7D774',
+  onYellow: '#0A0A0A',
+  chipOnBg: '#F7D774',
+  chipOnText: '#0A0A0A',
+  track: 'rgba(247,215,116,0.18)',
+  toggleOff: '#1C1C1C',
+  shadow: '#0A0A0A',
 };
 
 const STRINGS = {
@@ -93,9 +75,6 @@ const STRINGS = {
     morning: 'Daily morning summary',
     reminders: 'Task reminders',
     appearance: 'Appearance',
-    theme: 'Theme',
-    cream: 'Cream',
-    ink: 'Ink',
     language: 'Language',
     english: 'English',
     hindi: 'हिन्दी',
@@ -107,7 +86,7 @@ const STRINGS = {
     hints: { now: 'Focus first', important: 'Today', later: 'When free', someday: 'No rush' } as Record<Box, string>,
     lastUpdated: 'Last updated: 20 December 2026',
     privacySections: [
-      { h: 'What we store', b: 'Your tasks, profile name, theme, language, and settings are stored only on this device. YoloDay works fully offline, and your day never leaves your phone unless you choose to sync it.' },
+      { h: 'What we store', b: 'Your tasks, profile name, language, and settings are stored only on this device. YoloDay works fully offline, and your day never leaves your phone unless you choose to sync it.' },
       { h: "What we don't collect", b: 'We do not collect analytics, advertising identifiers, location, contacts, or usage tracking. There are no ads and no third-party trackers in the app.' },
       { h: 'Sync and integrations', b: 'Sync is optional. If you connect services such as Google Calendar, Slack, Confluence, or Jira from the YoloDay desktop app, access is granted through official OAuth sign-in — we never see or store your password. Only the events and items needed to build your day are read, and you can disconnect a service at any time.' },
       { h: 'Permissions', b: 'Notifications are used only for your morning summary and task reminders. Wallpaper access is used only to set your lock-screen day when auto-update is on. Each permission can be turned off in Settings or in your phone settings.' },
@@ -121,7 +100,7 @@ const STRINGS = {
       { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app, on the widget, or on the screensaver. The wallpaper refreshes automatically when your tasks change.' },
       { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance and tick tasks without opening the app. Long-press your home screen, choose Widgets, and select YoloDay.' },
       { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. It is fully interactive — tick tasks right there. Turn it on in Settings under Lock screen.' },
-      { h: 'Theme and language', b: 'Open Settings, then Appearance. Choose the Cream or Ink theme and English or Hindi language. Changes apply immediately and are remembered.' },
+      { h: 'Language', b: 'Open Settings, then Appearance. Choose English or Hindi language. Changes apply immediately and are remembered.' },
       { h: 'Troubleshooting', b: 'Wallpaper not updating? Check that Auto-update wallpaper is on in Settings and that YoloDay is allowed to set wallpaper in your phone settings. Widget not refreshing? Remove and re-add the widget, and make sure battery optimisation is not restricting YoloDay.' },
       { h: 'Contact', b: 'Still stuck? Reach us from the YoloDay website with your phone model and Android version, and we will help.' },
     ],
@@ -150,9 +129,6 @@ const STRINGS = {
     morning: 'रोज़ सुबह का सारांश',
     reminders: 'कार्य अनुस्मारक',
     appearance: 'रूप',
-    theme: 'थीम',
-    cream: 'क्रीम',
-    ink: 'इंक',
     language: 'भाषा',
     english: 'English',
     hindi: 'हिन्दी',
@@ -164,7 +140,7 @@ const STRINGS = {
     hints: { now: 'पहले यह', important: 'आज', later: 'समय मिलने पर', someday: 'कोई जल्दी नहीं' } as Record<Box, string>,
     lastUpdated: 'अंतिम अपडेट: 20 दिसंबर 2026',
     privacySections: [
-      { h: 'हम क्या संग्रहीत करते हैं', b: 'आपके कार्य, प्रोफ़ाइल नाम, थीम, भाषा और सेटिंग्स केवल इस डिवाइस पर संग्रहीत होते हैं। YoloDay पूरी तरह ऑफ़लाइन काम करता है, और जब तक आप सिंक न चुनें, आपका दिन आपके फ़ोन से बाहर नहीं जाता।' },
+      { h: 'हम क्या संग्रहीत करते हैं', b: 'आपके कार्य, प्रोफ़ाइल नाम, भाषा और सेटिंग्स केवल इस डिवाइस पर संग्रहीत होते हैं। YoloDay पूरी तरह ऑफ़लाइन काम करता है, और जब तक आप सिंक न चुनें, आपका दिन आपके फ़ोन से बाहर नहीं जाता।' },
       { h: 'हम क्या एकत्र नहीं करते', b: 'हम एनालिटिक्स, विज्ञापन पहचानकर्ता, स्थान, संपर्क या उपयोग ट्रैकिंग एकत्र नहीं करते। ऐप में कोई विज्ञापन और कोई थर्ड-पार्टी ट्रैकर नहीं है।' },
       { h: 'सिंक और एकीकरण', b: 'सिंक वैकल्पिक है। यदि आप YoloDay डेस्कटॉप ऐप से Google Calendar, Slack, Confluence या Jira जैसी सेवाएँ जोड़ते हैं, तो पहुँच आधिकारिक OAuth साइन-इन से मिलती है — हम आपका पासवर्ड कभी नहीं देखते या संग्रहीत नहीं करते। केवल आपके दिन के लिए आवश्यक इवेंट और आइटम पढ़े जाते हैं, और आप किसी भी समय सेवा डिस्कनेक्ट कर सकते हैं।' },
       { h: 'अनुमतियाँ', b: 'सूचनाएँ केवल आपके सुबह के सारांश और कार्य अनुस्मारक के लिए उपयोग होती हैं। वॉलपेपर पहुँच केवल तब उपयोग होती है जब ऑटो-अपडेट चालू हो और आपका लॉक-स्क्रीन दिन सेट करना हो। प्रत्येक अनुमति सेटिंग्स या फ़ोन सेटिंग्स में बंद की जा सकती है।' },
@@ -178,7 +154,7 @@ const STRINGS = {
       { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप, विजेट या स्क्रीनसेवर में टिक करें। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
       { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने और ऐप खोले बिना कार्य टिक करने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
       { h: 'स्क्रीनसेवर', b: 'फ़ोन चार्ज होते समय स्क्रीनसेवर आपका दिन पूरी स्क्रीन पर दिखाता है। यह पूरी तरह इंटरैक्टिव है — कार्य वहीं टिक करें। इसे सेटिंग्स में लॉक स्क्रीन के अंतर्गत चालू करें।' },
-      { h: 'थीम और भाषा', b: 'सेटिंग्स खोलें, फिर रूप चुनें। क्रीम या इंक थीम और English या हिन्दी भाषा चुनें। बदलाव तुरंत लागू होते हैं और याद रखे जाते हैं।' },
+      { h: 'भाषा', b: 'सेटिंग्स खोलें, फिर रूप चुनें। English या हिन्दी भाषा चुनें। बदलाव तुरंत लागू होते हैं और याद रखे जाते हैं।' },
       { h: 'समस्या निवारण', b: 'वॉलपेपर अपडेट नहीं हो रहा? जाँचें कि सेटिंग्स में वॉलपेपर अपने आप बदलें चालू है और फ़ोन सेटिंग्स में YoloDay को वॉलपेपर सेट करने की अनुमति है। विजेट ताज़ा नहीं हो रहा? विजेट हटाकर फिर जोड़ें, और सुनिश्चित करें कि बैटरी ऑप्टिमाइज़ेशन YoloDay को सीमित नहीं कर रहा।' },
       { h: 'संपर्क', b: 'फिर भी अटके हैं? अपने फ़ोन मॉडल और Android संस्करण के साथ YoloDay वेबसाइट से संपर्क करें, हम मदद करेंगे।' },
     ],
@@ -289,7 +265,6 @@ function Row({
 
 export default function App() {
   const [page, setPage] = useState<Page>('today');
-  const [theme, setTheme] = useState<ThemeName>('cream');
   const [lang, setLang] = useState<Lang>('en');
   const [name, setName] = useState('Yash');
   const [settings, setSettings] = useState<SettingsState>({
@@ -304,7 +279,7 @@ export default function App() {
   const [box, setBox] = useState<Box>('now');
   const loaded = useRef(false);
 
-  const c = PALETTES[theme];
+  const c = COLORS;
   const t: Strings = STRINGS[lang];
   const styles = useMemo(() => makeStyles(c), [c]);
 
@@ -317,7 +292,7 @@ export default function App() {
           const s = JSON.parse(raw);
           if (Array.isArray(s.tasks)) setTasks(s.tasks);
           if (s.settings) setSettings((v) => ({ ...v, ...s.settings }));
-          if (s.theme === 'cream' || s.theme === 'ink') setTheme(s.theme);
+          // Legacy saved theme is ignored: fixed black/yellow theme now.
           if (s.lang === 'en' || s.lang === 'hi') setLang(s.lang);
           if (typeof s.name === 'string') setName(s.name);
         }
@@ -334,9 +309,9 @@ export default function App() {
     if (!loaded.current) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ tasks, settings, theme, lang, name }),
+      JSON.stringify({ tasks, settings, lang, name }),
     ).catch(() => {});
-  }, [tasks, settings, theme, lang, name]);
+  }, [tasks, settings, lang, name]);
 
   const flip = (key: keyof SettingsState) =>
     setSettings((v) => ({ ...v, [key]: !v[key] }));
@@ -361,7 +336,7 @@ export default function App() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar style={theme === 'ink' ? 'light' : 'dark'} />
+      <StatusBar style="light" />
 
       {page === 'today' && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -512,13 +487,6 @@ export default function App() {
           <Section label={t.appearance} styles={styles}>
             <Row
               styles={styles}
-              title={t.theme}
-              value={theme === 'cream' ? t.cream : t.ink}
-              chevron
-              onPress={() => setPage('theme')}
-            />
-            <Row
-              styles={styles}
               title={t.language}
               value={lang === 'en' ? t.english : t.hindi}
               chevron
@@ -535,45 +503,29 @@ export default function App() {
         </ScrollView>
       )}
 
-      {(page === 'theme' || page === 'language') && (
+      {page === 'language' && (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.settingsHeader}>
             <Pressable onPress={() => setPage('settings')} hitSlop={10} style={styles.backRow}>
               <Text style={styles.backArrow}>←</Text>
-              <Text style={styles.settingsTitle}>{page === 'theme' ? t.theme : t.language}</Text>
+              <Text style={styles.settingsTitle}>{t.language}</Text>
             </Pressable>
           </View>
           <View style={styles.sectionCard}>
-            {page === 'theme'
-              ? (['cream', 'ink'] as ThemeName[]).map((id, i) => (
-                  <Pressable
-                    key={id}
-                    onPress={() => setTheme(id)}
-                    style={[styles.optionRow, i === 0 && styles.rowDivider]}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: theme === id }}
-                  >
-                    <View style={[styles.swatch, id === 'cream' ? styles.swatchCream : styles.swatchInk]} />
-                    <Text style={styles.rowTitle}>{id === 'cream' ? t.cream : t.ink}</Text>
-                    <View style={[styles.radio, theme === id && styles.radioOn]}>
-                      {theme === id ? <Text style={styles.radioTick}>✓</Text> : null}
-                    </View>
-                  </Pressable>
-                ))
-              : (['en', 'hi'] as Lang[]).map((id, i) => (
-                  <Pressable
-                    key={id}
-                    onPress={() => setLang(id)}
-                    style={[styles.optionRow, i === 0 && styles.rowDivider]}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: lang === id }}
-                  >
-                    <Text style={styles.rowTitle}>{id === 'en' ? t.english : t.hindi}</Text>
-                    <View style={[styles.radio, lang === id && styles.radioOn]}>
-                      {lang === id ? <Text style={styles.radioTick}>✓</Text> : null}
-                    </View>
-                  </Pressable>
-                ))}
+            {(['en', 'hi'] as Lang[]).map((id, i) => (
+              <Pressable
+                key={id}
+                onPress={() => setLang(id)}
+                style={[styles.optionRow, i === 0 && styles.rowDivider]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: lang === id }}
+              >
+                <Text style={styles.rowTitle}>{id === 'en' ? t.english : t.hindi}</Text>
+                <View style={[styles.radio, lang === id && styles.radioOn]}>
+                  {lang === id ? <Text style={styles.radioTick}>✓</Text> : null}
+                </View>
+              </Pressable>
+            ))}
           </View>
         </ScrollView>
       )}
@@ -793,9 +745,6 @@ function makeStyles(c: Palette) {
     chevron: { fontSize: 20, color: c.faint },
     bodyText: { fontSize: 16, lineHeight: 24, color: c.text, paddingVertical: 14 },
     optionRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 17 },
-    swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: c.border },
-    swatchCream: { backgroundColor: '#FFF8EC' },
-    swatchInk: { backgroundColor: '#1F1A12' },
     radio: {
       width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.border,
       alignItems: 'center', justifyContent: 'center',
@@ -831,10 +780,11 @@ function makeStyles(c: Palette) {
     toggle: {
       width: 50, height: 30, borderRadius: 15, padding: 3,
       backgroundColor: c.toggleOff, justifyContent: 'center',
+      borderWidth: 1, borderColor: c.border,
     },
     toggleOn: { backgroundColor: c.yellow },
-    toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#FFFFFF' },
-    toggleKnobOn: { alignSelf: 'flex-end' },
+    toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: c.yellow },
+    toggleKnobOn: { alignSelf: 'flex-end', backgroundColor: c.onYellow },
 
     backBtn: {
       marginTop: 24,
