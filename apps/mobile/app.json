@@ -1,30 +1,35 @@
 {
-    "expo": {
-        "android": {
-            "adaptiveIcon": {
-                "backgroundColor": "#FFF8EC",
-                "foregroundImage": "./assets/icon.png"
-            },
-            "package": "com.yoloday.app"
-        },
-        "icon": "./assets/icon.png",
-        "name": "YoloDay",
-        "orientation": "portrait",
-        "plugins": [
-            "expo-status-bar",
-            [
-                "expo-splash-screen",
-                {
-                    "backgroundColor": "#FFF8EC",
-                    "image": "./assets/icon.png",
-                    "imageWidth": 200,
-                    "resizeMode": "contain"
-                }
-            ]
-        ],
-        "scheme": "yoloday",
-        "slug": "yoloday",
-        "userInterfaceStyle": "light",
-        "version": "0.1.0"
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FFF8EC",
+        "foregroundImage": "./assets/icon.png"
+      },
+      "package": "com.yoloday.app"
+    },
+    "icon": "./assets/icon.png",
+    "name": "YoloDay",
+    "orientation": "portrait",
+    "plugins": [
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFF8EC",
+          "image": "./assets/icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ]
+    ],
+    "scheme": "yoloday",
+    "slug": "yoloday",
+    "userInterfaceStyle": "light",
+    "version": "0.1.0",
+    "extra": {
+      "eas": {
+        "projectId": "27c3e91b-b58f-4651-a3e1-e0ba11b4a8ab"
+      }
     }
+  }
 }
