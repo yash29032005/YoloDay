@@ -44,8 +44,77 @@ const seed: Task[] = [
 ];
 
 
+function Toggle({ on, onPress }: { on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      style={[styles.toggle, on && styles.toggleOn]}
+    >
+      <View style={[styles.toggleKnob, on && styles.toggleKnobOn]} />
+    </Pressable>
+  );
+}
+
+function Section({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionLabel}>{label}</Text>
+      <View style={styles.sectionCard}>{children}</View>
+    </View>
+  );
+}
+
+function Row({
+  title,
+  value,
+  chevron,
+  last,
+  onPress,
+  right,
+}: {
+  title: string;
+  value?: string;
+  chevron?: boolean;
+  last?: boolean;
+  onPress?: () => void;
+  right?: React.ReactNode;
+}) {
+  const content = (
+    <>
+      <Text style={styles.rowTitle}>{title}</Text>
+      {right}
+      {value ? <Text style={styles.rowValue}>{value}</Text> : null}
+      {chevron ? <Text style={styles.chevron}>›</Text> : null}
+    </>
+  );
+  if (onPress) {
+    return (
+      <Pressable onPress={onPress} style={[styles.row, !last && styles.rowDivider]}>
+        {content}
+      </Pressable>
+    );
+  }
+  return <View style={[styles.row, !last && styles.rowDivider]}>{content}</View>;
+}
+
+
 export default function App() {
   const [showLock, setShowLock] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [settings, setSettings] = useState({
+    wallpaper: true,
+    widget: true,
+    screensaver: false,
+    morningSummary: true,
+    reminders: true,
+  });
+  const flip = (key: keyof typeof settings) =>
+    setSettings((v) => ({ ...v, [key]: !v[key] }));
+  const soon = (what: string) => setNotice(`${what} — coming soon.`);
   const [tasks, setTasks] = useState<Task[]>(seed);
   const [draft, setDraft] = useState('');
   const [box, setBox] = useState<Box>('now');
@@ -72,10 +141,20 @@ export default function App() {
     <View style={styles.screen}>
       <StatusBar style="dark" />
 
-      {!showLock && (
+      {!showLock && !showSettings && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
-            <Text style={styles.wordmark}>YoloDay</Text>
+            <View style={styles.headerTop}>
+              <Text style={styles.wordmark}>YoloDay</Text>
+              <Pressable
+                onPress={() => setShowSettings(true)}
+                style={({ pressed }) => [styles.gearBtn, pressed && styles.pressed]}
+                hitSlop={6}
+                accessibilityLabel="Settings"
+              >
+                <Text style={styles.gearIcon}>⚙</Text>
+              </Pressable>
+            </View>
             <Text style={styles.date}>{today}</Text>
             <Text style={styles.title}>Today</Text>
             <View style={styles.progressRow}>
@@ -165,6 +244,72 @@ export default function App() {
               </View>
             );
           })}
+        </ScrollView>
+      )}
+
+
+      {showSettings && (
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.settingsHeader}>
+            <Pressable onPress={() => setShowSettings(false)} hitSlop={10} style={styles.backRow}>
+              <Text style={styles.backArrow}>←</Text>
+              <Text style={styles.settingsTitle}>Settings</Text>
+            </Pressable>
+          </View>
+
+          {notice ? (
+            <Pressable onPress={() => setNotice('')} style={styles.notice}>
+              <Text style={styles.noticeText}>{notice}</Text>
+            </Pressable>
+          ) : null}
+
+          <Section label="Profile">
+            <View style={styles.profileRow}>
+              <View style={styles.avatar}>
+                <Image source={require('./assets/duck.png')} style={styles.avatarImg} resizeMode="cover" />
+              </View>
+              <View style={styles.profileText}>
+                <Text style={styles.profileName}>Yash</Text>
+                <Text style={styles.profileSub}>Not signed in</Text>
+              </View>
+              <Pressable onPress={() => soon('Sign in')} style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}>
+                <Text style={styles.smallBtnText}>Sign in</Text>
+              </Pressable>
+            </View>
+          </Section>
+
+          <Section label="Lock screen">
+            <Row title="Auto-update wallpaper" right={<Toggle on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
+            <Row title="Widget" right={<Toggle on={settings.widget} onPress={() => flip('widget')} />} />
+            <Row title="Screensaver while charging" last right={<Toggle on={settings.screensaver} onPress={() => flip('screensaver')} />} />
+          </Section>
+          <Text style={styles.sectionNote}>Wallpaper shows your day. Tick tasks via widget or screensaver.</Text>
+
+          <Section label="Notifications">
+            <Row title="Daily morning summary" right={<Toggle on={settings.morningSummary} onPress={() => flip('morningSummary')} />} />
+            <Row title="Task reminders" last right={<Toggle on={settings.reminders} onPress={() => flip('reminders')} />} />
+          </Section>
+
+          <Section label="Appearance">
+            <Row title="Theme" value="Cream" chevron onPress={() => soon('Themes')} />
+            <Row title="Language" value="English" chevron last onPress={() => soon('Languages')} />
+          </Section>
+
+          <Section label="Plan">
+            <Row title="Free plan" value="Current" />
+            <View style={[styles.row, styles.rowDivider]}>
+              <Text style={styles.rowTitle}>Upgrade — ₹299 lifetime</Text>
+            </View>
+            <Pressable onPress={() => soon('Upgrade')} style={({ pressed }) => [styles.upgradeBtn, pressed && styles.pressed]}>
+              <Text style={styles.upgradeBtnText}>Upgrade to Lifetime</Text>
+            </Pressable>
+          </Section>
+
+          <Section label="About">
+            <Row title="Version" value="0.1.0" />
+            <Row title="Privacy policy" chevron onPress={() => soon('Privacy policy')} />
+            <Row title="Help & feedback" chevron last onPress={() => soon('Help & feedback')} />
+          </Section>
         </ScrollView>
       )}
 
@@ -333,6 +478,66 @@ const styles = StyleSheet.create({
   taskDone: { color: colors.faint, textDecorationLine: 'line-through' },
 
 
+
+
+  headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  gearBtn: {
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  gearIcon: { fontSize: 19, color: colors.ink, lineHeight: 22 },
+
+  settingsHeader: { marginBottom: 4 },
+  backRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  backArrow: { fontSize: 24, fontWeight: '600', color: colors.ink },
+  settingsTitle: { fontSize: 28, fontWeight: '700', letterSpacing: -0.5, color: colors.ink },
+  notice: { backgroundColor: colors.ink, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12 },
+  noticeText: { fontSize: 14, fontWeight: '600', color: colors.cream },
+
+  section: { gap: 8 },
+  sectionLabel: {
+    fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
+    textTransform: 'uppercase', color: colors.muted, marginLeft: 4,
+  },
+  sectionCard: {
+    backgroundColor: colors.white, borderRadius: 20, borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: 18, paddingVertical: 6,
+    shadowColor: colors.ink, shadowOpacity: 0.04, shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 }, elevation: 1,
+  },
+  sectionNote: { fontSize: 13, lineHeight: 18, color: colors.faint, marginHorizontal: 4, marginTop: -6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 15 },
+  rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  rowTitle: { flex: 1, fontSize: 16, color: colors.ink },
+  rowValue: { fontSize: 15, color: colors.muted },
+  chevron: { fontSize: 20, color: colors.faint },
+
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
+  avatar: {
+    width: 52, height: 52, borderRadius: 26, overflow: 'hidden',
+    backgroundColor: colors.cream, borderWidth: 1, borderColor: colors.border,
+  },
+  avatarImg: { width: '100%', height: '100%' },
+  profileText: { flex: 1, gap: 2 },
+  profileName: { fontSize: 17, fontWeight: '700', color: colors.ink },
+  profileSub: { fontSize: 14, color: colors.muted },
+  smallBtn: { backgroundColor: colors.yellow, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
+  smallBtnText: { fontSize: 14, fontWeight: '700', color: colors.ink },
+
+  toggle: {
+    width: 50, height: 30, borderRadius: 15, padding: 3,
+    backgroundColor: 'rgba(31,26,18,0.16)', justifyContent: 'center',
+  },
+  toggleOn: { backgroundColor: colors.yellow },
+  toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.white },
+  toggleKnobOn: { alignSelf: 'flex-end' },
+
+  upgradeBtn: {
+    backgroundColor: colors.yellow, borderRadius: 14,
+    paddingVertical: 14, alignItems: 'center', marginVertical: 14,
+  },
+  upgradeBtnText: { fontSize: 16, fontWeight: '700', color: colors.ink },
 
   previewLink: { alignSelf: 'center', paddingVertical: 4 },
   previewLinkText: { fontSize: 14, fontWeight: '600', color: colors.muted, textDecorationLine: 'underline' },
