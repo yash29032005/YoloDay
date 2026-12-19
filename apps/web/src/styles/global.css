@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #FFF8EC;
+  --color-duck: #F5B921;
+  --color-ink: #1F1A12;
+  --font-sans: ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+body { background: var(--color-cream); color: var(--color-ink); }

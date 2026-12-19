@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "YoloDay",
+    "slug": "yoloday",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/duck.png",
+    "scheme": "yoloday",
+    "userInterfaceStyle": "light",
+    "splash": { "image": "./assets/duck.png", "resizeMode": "contain", "backgroundColor": "#FFF8EC" },
+    "android": {
+      "package": "com.yoloday.app",
+      "adaptiveIcon": { "foregroundImage": "./assets/duck.png", "backgroundColor": "#FFF8EC" }
+    }
+  }
+}
