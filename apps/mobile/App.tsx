@@ -33,6 +33,7 @@ interface Palette {
 }
 
 // Fixed theme: black bg, light-black surfaces, white text, light-yellow accents.
+// Values mirror packages/shared/src/theme.ts (single source of truth).
 const COLORS: Palette = {
   bg: '#0A0A0A',
   card: '#1C1C1C',

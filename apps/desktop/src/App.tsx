@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import duckPeek from './assets/duck-peek3.png';
 
 type View = 'today' | 'sync' | 'settings';
 type Box = 'now' | 'important' | 'later' | 'someday';
@@ -39,13 +40,15 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>(SEED);
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState('');
+  const [box, setBox] = useState<Box>('now');
+  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
 
   const done = tasks.filter((t) => t.done).length;
 
   const add = () => {
     const title = draft.trim();
     if (!title) return;
-    setTasks((prev) => [...prev, { id: Date.now(), title, box: 'now', done: false }]);
+    setTasks((prev) => [...prev, { id: Date.now(), title, box, done: false }]);
     setDraft('');
   };
 
@@ -75,14 +78,17 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <p className="side-note">Your day, on your lock screen.</p>
+        <p className="side-date">{today}</p>
       </aside>
 
       <main className="main">
         {view === 'today' && (
           <>
             <header className="head">
-              <h1>Today</h1>
+              <div>
+                <h1>Today</h1>
+                <p className="muted small">{today}</p>
+              </div>
               <span className="muted">
                 {done}/{tasks.length} done
               </span>
@@ -94,9 +100,23 @@ export default function App() {
                 onKeyDown={(e) => e.key === 'Enter' && add()}
                 placeholder="Add a task…"
               />
-              <button className="add-btn" onClick={add}>
-                Add
-              </button>
+              <span className="add-btn-wrap">
+                <img src={duckPeek} alt="" className="duck-peek" />
+                <button className="add-btn" onClick={add}>
+                  Add
+                </button>
+              </span>
+            </div>
+            <div className="chips">
+              {BOXES.map((b) => (
+                <button
+                  key={b.id}
+                  className={box === b.id ? 'chip chip-on' : 'chip'}
+                  onClick={() => setBox(b.id)}
+                >
+                  {b.label}
+                </button>
+              ))}
             </div>
             <div className="boxes">
               {BOXES.map((b) => {

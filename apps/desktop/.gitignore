@@ -2,3 +2,5 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+
+# Cargo.lock is committed (reproducible Rust builds) — do not ignore it.
