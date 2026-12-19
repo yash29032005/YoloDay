@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
-  Animated,
-  Easing,
   Image,
   Pressable,
   ScrollView,
@@ -78,73 +76,6 @@ const INTEGRATIONS: { group: string; items: Integration[] }[] = [
   },
 ];
 
-const DUCK_WALK_FRAMES = [
-  require('./assets/duck-walk-a.png'),
-  require('./assets/duck-walk-b.png'),
-  require('./assets/duck-walk-c.png'),
-  require('./assets/duck-walk-d.png'),
-];
-
-/** Small duck that walks left → right along a track, legs cycling. Purely decorative. */
-function RunningDuck() {
-  const progress = useRef(new Animated.Value(0)).current;
-  const [trackWidth, setTrackWidth] = useState(0);
-  const [frame, setFrame] = useState(0);
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(progress, {
-        toValue: 1,
-        duration: 7000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [progress]);
-
-  // Walk cycle: advance sprite frame ~7x per second.
-  useEffect(() => {
-    const id = setInterval(() => {
-      setFrame((f) => (f + 1) % DUCK_WALK_FRAMES.length);
-    }, 140);
-    return () => clearInterval(id);
-  }, []);
-
-  const duckSize = 34;
-  const travel = Math.max(trackWidth - duckSize, 0);
-  const translateX = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, travel],
-  });
-  // Very subtle bob; the sprite frames carry the walking motion.
-  const translateY = progress.interpolate({
-    inputRange: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1],
-    outputRange: [0, -1.5, 0, -1.5, 0, -1.5, 0, -1.5, 0, -1.5, 0],
-  });
-  // Fade in at the start, fade out at the end, then loop.
-  const opacity = progress.interpolate({
-    inputRange: [0, 0.06, 0.92, 1],
-    outputRange: [0, 1, 1, 0],
-  });
-
-  return (
-    <View
-      pointerEvents="none"
-      style={styles.duckTrack}
-      onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
-    >
-      <View style={styles.duckTrackLine} />
-      <Animated.View
-        style={[styles.runningDuck, { opacity, transform: [{ translateX }, { translateY }] }]}
-      >
-        <Image source={DUCK_WALK_FRAMES[frame]} style={styles.runningDuckImage} resizeMode="contain" />
-      </Animated.View>
-    </View>
-  );
-}
-
 export default function App() {
   const [tab, setTab] = useState<Tab>('today');
   const [tasks, setTasks] = useState<Task[]>(seed);
@@ -191,7 +122,12 @@ export default function App() {
           </View>
 
           <View style={styles.addCard}>
-            <RunningDuck />
+            <Image
+              source={require('./assets/duck-peek.png')}
+              style={styles.duckPeek}
+              resizeMode="contain"
+              pointerEvents="none"
+            />
             <View style={styles.addRow}>
               <TextInput
                 value={draft}
@@ -393,27 +329,24 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 16,
-    paddingTop: 10,
+    paddingTop: 16,
     paddingBottom: 16,
+    marginTop: 28,
     shadowColor: colors.ink,
     shadowOpacity: 0.05,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
-  duckTrack: { height: 60, justifyContent: 'flex-end' },
-  duckTrackLine: {
+  duckPeek: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 4,
-    borderBottomWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(31,26,18,0.18)',
+    top: -34,
+    right: 18,
+    width: 72,
+    height: 45,
+    zIndex: 2,
   },
-  runningDuck: { width: 34, height: 38 },
-  runningDuckImage: { width: 34, height: 38 },
-  addRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  addRow: { flexDirection: 'row', gap: 10 },
   input: {
     flex: 1,
     backgroundColor: colors.cream,
