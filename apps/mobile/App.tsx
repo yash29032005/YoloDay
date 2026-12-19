@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 type ThemeName = 'cream' | 'ink';
 type Lang = 'en' | 'hi';
 type Box = 'now' | 'important' | 'later' | 'someday';
-type Page = 'today' | 'settings' | 'lock' | 'privacy' | 'help';
+type Page = 'today' | 'settings' | 'lock' | 'privacy' | 'help' | 'theme' | 'language';
 
 interface Palette {
   bg: string;
@@ -105,10 +105,26 @@ const STRINGS = {
     help: 'Help',
     boxes: { now: 'Now', important: 'Important', later: 'Later', someday: 'Someday' } as Record<Box, string>,
     hints: { now: 'Focus first', important: 'Today', later: 'When free', someday: 'No rush' } as Record<Box, string>,
-    privacyBody:
-      'YoloDay stores your tasks and settings only on this device. Nothing is uploaded, tracked, or shared. Deleting the app deletes your data.',
-    helpBody:
-      'Add a task, pick a box — Now, Important, Later, or Someday — and tap a task to tick it off. Preview lock screen shows how your day looks as wallpaper. Theme and language can be changed in Settings.',
+    lastUpdated: 'Last updated: 20 December 2026',
+    privacySections: [
+      { h: 'What we store', b: 'Your tasks, profile name, theme, language, and settings are stored only on this device. YoloDay works fully offline, and your day never leaves your phone unless you choose to sync it.' },
+      { h: "What we don't collect", b: 'We do not collect analytics, advertising identifiers, location, contacts, or usage tracking. There are no ads and no third-party trackers in the app.' },
+      { h: 'Sync and integrations', b: 'Sync is optional. If you connect services such as Google Calendar, Slack, Confluence, or Jira from the YoloDay desktop app, access is granted through official OAuth sign-in — we never see or store your password. Only the events and items needed to build your day are read, and you can disconnect a service at any time.' },
+      { h: 'Permissions', b: 'Notifications are used only for your morning summary and task reminders. Wallpaper access is used only to set your lock-screen day when auto-update is on. Each permission can be turned off in Settings or in your phone settings.' },
+      { h: 'Your control', b: 'You can edit or delete any task at any time. Deleting the app permanently deletes all data stored on this device. If you use sync, disconnecting a service stops all further access to it.' },
+      { h: 'Contact', b: 'Questions about privacy? Reach us from the YoloDay website. We will update this page whenever our practices change.' },
+    ],
+    helpSections: [
+      { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. No account is needed to begin.' },
+      { h: 'Adding tasks', b: 'Type in the Add a task field, choose a box, and tap Add. Tap any task to tick it off; tap again to undo. Your tasks are saved automatically on this device.' },
+      { h: 'The four boxes', b: 'Now — focus first. Important — must happen today. Later — when you are free. Someday — no rush. Keeping Now small is the secret: three tasks maximum is a good rule.' },
+      { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app, on the widget, or on the screensaver. The wallpaper refreshes automatically when your tasks change.' },
+      { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance and tick tasks without opening the app. Long-press your home screen, choose Widgets, and select YoloDay.' },
+      { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. It is fully interactive — tick tasks right there. Turn it on in Settings under Lock screen.' },
+      { h: 'Theme and language', b: 'Open Settings, then Appearance. Choose the Cream or Ink theme and English or Hindi language. Changes apply immediately and are remembered.' },
+      { h: 'Troubleshooting', b: 'Wallpaper not updating? Check that Auto-update wallpaper is on in Settings and that YoloDay is allowed to set wallpaper in your phone settings. Widget not refreshing? Remove and re-add the widget, and make sure battery optimisation is not restricting YoloDay.' },
+      { h: 'Contact', b: 'Still stuck? Reach us from the YoloDay website with your phone model and Android version, and we will help.' },
+    ],
   },
   hi: {
     today: 'आज',
@@ -146,10 +162,26 @@ const STRINGS = {
     help: 'मदद',
     boxes: { now: 'अभी', important: 'महत्वपूर्ण', later: 'बाद में', someday: 'कभी' } as Record<Box, string>,
     hints: { now: 'पहले यह', important: 'आज', later: 'समय मिलने पर', someday: 'कोई जल्दी नहीं' } as Record<Box, string>,
-    privacyBody:
-      'YoloDay आपके कार्य और सेटिंग्स केवल इस डिवाइस पर रखता है। कुछ भी अपलोड, ट्रैक या साझा नहीं होता। ऐप हटाने से आपका डेटा हट जाता है।',
-    helpBody:
-      'कार्य जोड़ें, बॉक्स चुनें — अभी, महत्वपूर्ण, बाद में या कभी — और कार्य पर टैप करके टिक करें। लॉक स्क्रीन देखें से पता चलता है कि आपका दिन वॉलपेपर पर कैसा दिखेगा। थीम और भाषा सेटिंग्स में बदल सकते हैं।',
+    lastUpdated: 'अंतिम अपडेट: 20 दिसंबर 2026',
+    privacySections: [
+      { h: 'हम क्या संग्रहीत करते हैं', b: 'आपके कार्य, प्रोफ़ाइल नाम, थीम, भाषा और सेटिंग्स केवल इस डिवाइस पर संग्रहीत होते हैं। YoloDay पूरी तरह ऑफ़लाइन काम करता है, और जब तक आप सिंक न चुनें, आपका दिन आपके फ़ोन से बाहर नहीं जाता।' },
+      { h: 'हम क्या एकत्र नहीं करते', b: 'हम एनालिटिक्स, विज्ञापन पहचानकर्ता, स्थान, संपर्क या उपयोग ट्रैकिंग एकत्र नहीं करते। ऐप में कोई विज्ञापन और कोई थर्ड-पार्टी ट्रैकर नहीं है।' },
+      { h: 'सिंक और एकीकरण', b: 'सिंक वैकल्पिक है। यदि आप YoloDay डेस्कटॉप ऐप से Google Calendar, Slack, Confluence या Jira जैसी सेवाएँ जोड़ते हैं, तो पहुँच आधिकारिक OAuth साइन-इन से मिलती है — हम आपका पासवर्ड कभी नहीं देखते या संग्रहीत नहीं करते। केवल आपके दिन के लिए आवश्यक इवेंट और आइटम पढ़े जाते हैं, और आप किसी भी समय सेवा डिस्कनेक्ट कर सकते हैं।' },
+      { h: 'अनुमतियाँ', b: 'सूचनाएँ केवल आपके सुबह के सारांश और कार्य अनुस्मारक के लिए उपयोग होती हैं। वॉलपेपर पहुँच केवल तब उपयोग होती है जब ऑटो-अपडेट चालू हो और आपका लॉक-स्क्रीन दिन सेट करना हो। प्रत्येक अनुमति सेटिंग्स या फ़ोन सेटिंग्स में बंद की जा सकती है।' },
+      { h: 'आपका नियंत्रण', b: 'आप किसी भी कार्य को कभी भी बदल या हटा सकते हैं। ऐप हटाने से इस डिवाइस पर संग्रहीत सारा डेटा स्थायी रूप से हट जाता है। यदि आप सिंक उपयोग करते हैं, तो सेवा डिस्कनेक्ट करने से उसकी आगे की पहुँच बंद हो जाती है।' },
+      { h: 'संपर्क', b: 'गोपनीयता पर प्रश्न हैं? YoloDay वेबसाइट से हमसे संपर्क करें। हमारी प्रथाएँ बदलने पर हम यह पृष्ठ अपडेट करेंगे।' },
+    ],
+    helpSections: [
+      { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। शुरू करने के लिए खाता आवश्यक नहीं है।' },
+      { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें, बॉक्स चुनें और जोड़ें पर टैप करें। किसी कार्य को टिक करने के लिए उस पर टैप करें; वापस करने के लिए फिर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं।' },
+      { h: 'चार बॉक्स', b: 'अभी — पहले ध्यान दें। महत्वपूर्ण — आज होना ही चाहिए। बाद में — समय मिलने पर। कभी — कोई जल्दी नहीं। अभी बॉक्स छोटा रखना ही रहस्य है: अधिकतम तीन कार्य अच्छा नियम है।' },
+      { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप, विजेट या स्क्रीनसेवर में टिक करें। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
+      { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने और ऐप खोले बिना कार्य टिक करने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
+      { h: 'स्क्रीनसेवर', b: 'फ़ोन चार्ज होते समय स्क्रीनसेवर आपका दिन पूरी स्क्रीन पर दिखाता है। यह पूरी तरह इंटरैक्टिव है — कार्य वहीं टिक करें। इसे सेटिंग्स में लॉक स्क्रीन के अंतर्गत चालू करें।' },
+      { h: 'थीम और भाषा', b: 'सेटिंग्स खोलें, फिर रूप चुनें। क्रीम या इंक थीम और English या हिन्दी भाषा चुनें। बदलाव तुरंत लागू होते हैं और याद रखे जाते हैं।' },
+      { h: 'समस्या निवारण', b: 'वॉलपेपर अपडेट नहीं हो रहा? जाँचें कि सेटिंग्स में वॉलपेपर अपने आप बदलें चालू है और फ़ोन सेटिंग्स में YoloDay को वॉलपेपर सेट करने की अनुमति है। विजेट ताज़ा नहीं हो रहा? विजेट हटाकर फिर जोड़ें, और सुनिश्चित करें कि बैटरी ऑप्टिमाइज़ेशन YoloDay को सीमित नहीं कर रहा।' },
+      { h: 'संपर्क', b: 'फिर भी अटके हैं? अपने फ़ोन मॉडल और Android संस्करण के साथ YoloDay वेबसाइट से संपर्क करें, हम मदद करेंगे।' },
+    ],
   },
 };
 
@@ -483,7 +515,7 @@ export default function App() {
               title={t.theme}
               value={theme === 'cream' ? t.cream : t.ink}
               chevron
-              onPress={() => setTheme((v) => (v === 'cream' ? 'ink' : 'cream'))}
+              onPress={() => setPage('theme')}
             />
             <Row
               styles={styles}
@@ -491,7 +523,7 @@ export default function App() {
               value={lang === 'en' ? t.english : t.hindi}
               chevron
               last
-              onPress={() => setLang((v) => (v === 'en' ? 'hi' : 'en'))}
+              onPress={() => setPage('language')}
             />
           </Section>
 
@@ -503,6 +535,49 @@ export default function App() {
         </ScrollView>
       )}
 
+      {(page === 'theme' || page === 'language') && (
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.settingsHeader}>
+            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={styles.backRow}>
+              <Text style={styles.backArrow}>←</Text>
+              <Text style={styles.settingsTitle}>{page === 'theme' ? t.theme : t.language}</Text>
+            </Pressable>
+          </View>
+          <View style={styles.sectionCard}>
+            {page === 'theme'
+              ? (['cream', 'ink'] as ThemeName[]).map((id, i) => (
+                  <Pressable
+                    key={id}
+                    onPress={() => setTheme(id)}
+                    style={[styles.optionRow, i === 0 && styles.rowDivider]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: theme === id }}
+                  >
+                    <View style={[styles.swatch, id === 'cream' ? styles.swatchCream : styles.swatchInk]} />
+                    <Text style={styles.rowTitle}>{id === 'cream' ? t.cream : t.ink}</Text>
+                    <View style={[styles.radio, theme === id && styles.radioOn]}>
+                      {theme === id ? <Text style={styles.radioTick}>✓</Text> : null}
+                    </View>
+                  </Pressable>
+                ))
+              : (['en', 'hi'] as Lang[]).map((id, i) => (
+                  <Pressable
+                    key={id}
+                    onPress={() => setLang(id)}
+                    style={[styles.optionRow, i === 0 && styles.rowDivider]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: lang === id }}
+                  >
+                    <Text style={styles.rowTitle}>{id === 'en' ? t.english : t.hindi}</Text>
+                    <View style={[styles.radio, lang === id && styles.radioOn]}>
+                      {lang === id ? <Text style={styles.radioTick}>✓</Text> : null}
+                    </View>
+                  </Pressable>
+                ))}
+          </View>
+        </ScrollView>
+      )}
+
       {(page === 'privacy' || page === 'help') && (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.settingsHeader}>
@@ -511,9 +586,16 @@ export default function App() {
               <Text style={styles.settingsTitle}>{page === 'privacy' ? t.privacy : t.help}</Text>
             </Pressable>
           </View>
-          <View style={styles.sectionCard}>
-            <Text style={styles.bodyText}>{page === 'privacy' ? t.privacyBody : t.helpBody}</Text>
+          {page === 'privacy' ? <Text style={styles.docUpdated}>{t.lastUpdated}</Text> : null}
+          <View style={styles.docCard}>
+            {(page === 'privacy' ? t.privacySections : t.helpSections).map((sec, i) => (
+              <View key={sec.h} style={[styles.docSection, i > 0 && styles.docDivider]}>
+                <Text style={styles.docHeading}>{sec.h}</Text>
+                <Text style={styles.docBody}>{sec.b}</Text>
+              </View>
+            ))}
           </View>
+          <Text style={styles.docBrand}>YoloDay · {t.version} 0.1.0</Text>
         </ScrollView>
       )}
 
@@ -710,6 +792,31 @@ function makeStyles(c: Palette) {
     rowValue: { fontSize: 15, color: c.muted },
     chevron: { fontSize: 20, color: c.faint },
     bodyText: { fontSize: 16, lineHeight: 24, color: c.text, paddingVertical: 14 },
+    optionRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 17 },
+    swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: c.border },
+    swatchCream: { backgroundColor: '#FFF8EC' },
+    swatchInk: { backgroundColor: '#1F1A12' },
+    radio: {
+      width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.border,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    radioOn: { backgroundColor: c.yellow, borderColor: c.yellow },
+    radioTick: { fontSize: 14, fontWeight: '800', color: c.onYellow },
+    docUpdated: { fontSize: 13, color: c.faint, marginHorizontal: 4 },
+    docCard: {
+      backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border,
+      paddingHorizontal: 20, paddingVertical: 8,
+      shadowColor: c.shadow, shadowOpacity: 0.04, shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 }, elevation: 1,
+    },
+    docSection: { paddingVertical: 16, gap: 8 },
+    docDivider: { borderTopWidth: 1, borderTopColor: c.border },
+    docHeading: { fontSize: 17, fontWeight: '700', color: c.text },
+    docBody: { fontSize: 15, lineHeight: 23, color: c.muted },
+    docBrand: {
+      textAlign: 'center', fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
+      textTransform: 'uppercase', color: c.faint, marginTop: 4,
+    },
 
     profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
     avatar: {
