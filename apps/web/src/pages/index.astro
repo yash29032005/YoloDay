@@ -12,7 +12,7 @@ const features = [
       <img src="/duck.webp" alt="" class="h-9 w-9 rounded-full object-cover" />
       YoloDay
     </a>
-    <a href="#pricing" class="rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-cream">Pricing</a>
+    <a href="#pricing" class="rounded-full bg-yellow px-5 py-2.5 text-sm font-semibold text-black">Pricing</a>
   </header>
 
   <main class="mx-auto max-w-5xl px-6">
@@ -21,29 +21,29 @@ const features = [
       <h1 class="mx-auto mt-10 max-w-2xl text-4xl font-bold tracking-tight sm:text-6xl">Your day, on your lock screen.</h1>
       <p class="mx-auto mt-5 max-w-md text-lg opacity-70">Tasks you actually see. No app-opening needed.</p>
       <div id="download" class="mt-9">
-        <span class="inline-block rounded-full bg-duck px-8 py-4 font-semibold text-ink">Coming soon on Google Play</span>
+        <span class="inline-block rounded-full bg-yellow px-8 py-4 font-semibold text-black">Coming soon on Google Play</span>
         <p class="mt-3 text-sm opacity-60">Android · Free core</p>
       </div>
     </section>
 
     <section class="grid gap-4 pb-20 sm:grid-cols-3">
       {features.map((f) => (
-        <div class="rounded-3xl bg-white p-7">
+        <div class="rounded-3xl bg-surface p-7">
           <h2 class="font-bold text-lg">{f.title}</h2>
           <p class="mt-2 opacity-70">{f.text}</p>
         </div>
       ))}
     </section>
 
-    <section id="pricing" class="mb-20 rounded-[2rem] bg-ink px-8 py-14 text-center text-cream">
-      <p class="text-sm font-semibold uppercase tracking-widest text-duck">Pricing</p>
+    <section id="pricing" class="mb-20 rounded-[2rem] bg-surface px-8 py-14 text-center text-yellow">
+      <p class="text-sm font-semibold uppercase tracking-widest text-yellow">Pricing</p>
       <p class="mt-4 text-5xl font-bold">₹299 <span class="text-xl font-medium opacity-70">once</span></p>
-      <p class="mx-auto mt-4 max-w-sm opacity-70">Lifetime unlock. Themes, screensaver styles, share cards.</p>
-      <span class="mt-8 inline-block rounded-full bg-duck px-8 py-3.5 font-semibold text-ink">Coming soon on Google Play</span>
+      <p class="mx-auto mt-4 max-w-sm opacity-70">Lifetime unlock. Screensaver styles and share cards.</p>
+      <span class="mt-8 inline-block rounded-full bg-yellow px-8 py-3.5 font-semibold text-black">Coming soon on Google Play</span>
     </section>
   </main>
 
-  <footer class="border-t border-ink/10 py-8 text-center text-sm opacity-60">
+  <footer class="border-t border-yellow/15 py-8 text-center text-sm opacity-60">
     YoloDay · Made in India
   </footer>
 </Layout>
