@@ -78,10 +78,18 @@ const INTEGRATIONS: { group: string; items: Integration[] }[] = [
   },
 ];
 
-/** Small duck that runs left → right along a track. Purely decorative. */
+const DUCK_WALK_FRAMES = [
+  require('./assets/duck-walk-1.png'),
+  require('./assets/duck-walk-2.png'),
+  require('./assets/duck-walk-3.png'),
+  require('./assets/duck-walk-4.png'),
+];
+
+/** Small duck that walks left → right along a track, legs cycling. Purely decorative. */
 function RunningDuck() {
   const progress = useRef(new Animated.Value(0)).current;
   const [trackWidth, setTrackWidth] = useState(0);
+  const [frame, setFrame] = useState(0);
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -96,16 +104,24 @@ function RunningDuck() {
     return () => loop.stop();
   }, [progress]);
 
-  const duckSize = 38;
+  // Walk cycle: advance sprite frame ~7x per second.
+  useEffect(() => {
+    const id = setInterval(() => {
+      setFrame((f) => (f + 1) % DUCK_WALK_FRAMES.length);
+    }, 140);
+    return () => clearInterval(id);
+  }, []);
+
+  const duckSize = 48;
   const travel = Math.max(trackWidth - duckSize, 0);
   const translateX = progress.interpolate({
     inputRange: [0, 1],
     outputRange: [0, travel],
   });
-  // Gentle bobbing while it runs.
+  // Very subtle bob; the sprite frames carry the walking motion.
   const translateY = progress.interpolate({
     inputRange: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1],
-    outputRange: [0, -4, 0, -4, 0, -4, 0, -4, 0, -4, 0],
+    outputRange: [0, -1.5, 0, -1.5, 0, -1.5, 0, -1.5, 0, -1.5, 0],
   });
   // Fade in at the start, fade out at the end, then loop.
   const opacity = progress.interpolate({
@@ -123,7 +139,7 @@ function RunningDuck() {
       <Animated.View
         style={[styles.runningDuck, { opacity, transform: [{ translateX }, { translateY }] }]}
       >
-        <Image source={require('./assets/duck.png')} style={styles.runningDuckImage} />
+        <Image source={DUCK_WALK_FRAMES[frame]} style={styles.runningDuckImage} resizeMode="contain" />
       </Animated.View>
     </View>
   );
@@ -385,7 +401,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
-  duckTrack: { height: 44, justifyContent: 'flex-end' },
+  duckTrack: { height: 60, justifyContent: 'flex-end' },
   duckTrackLine: {
     position: 'absolute',
     left: 0,
@@ -395,8 +411,8 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: 'rgba(31,26,18,0.18)',
   },
-  runningDuck: { width: 38, height: 38 },
-  runningDuckImage: { width: 38, height: 38, borderRadius: 12 },
+  runningDuck: { width: 48, height: 55 },
+  runningDuckImage: { width: 48, height: 55 },
   addRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
   input: {
     flex: 1,
