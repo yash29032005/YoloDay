@@ -32,20 +32,20 @@ interface Palette {
   shadow: string;
 }
 
-// Fixed theme — only three colours: black, light black, light yellow.
+// Fixed theme: black bg, light-black surfaces, white text, light-yellow accents.
 const COLORS: Palette = {
   bg: '#0A0A0A',
   card: '#1C1C1C',
   input: '#0A0A0A',
-  text: '#F7D774',
-  muted: 'rgba(247,215,116,0.62)',
-  faint: 'rgba(247,215,116,0.42)',
-  border: 'rgba(247,215,116,0.16)',
+  text: '#FFFFFF',
+  muted: 'rgba(255,255,255,0.62)',
+  faint: 'rgba(255,255,255,0.42)',
+  border: 'rgba(255,255,255,0.14)',
   yellow: '#F7D774',
   onYellow: '#0A0A0A',
   chipOnBg: '#F7D774',
   chipOnText: '#0A0A0A',
-  track: 'rgba(247,215,116,0.18)',
+  track: 'rgba(255,255,255,0.18)',
   toggleOff: '#1C1C1C',
   shadow: '#0A0A0A',
 };
@@ -377,7 +377,7 @@ export default function App() {
               />
               <View style={styles.addBtnWrap}>
                 <Image
-                  source={require('./assets/duck-peek2.png')}
+                  source={require('./assets/duck-peek3.png')}
                   style={styles.duckPeek}
                   resizeMode="contain"
                   pointerEvents="none"
@@ -636,10 +636,11 @@ function makeStyles(c: Palette) {
     duckPeek: {
       position: 'absolute',
       top: -24,
-      right: -4,
+      left: '50%',
       width: 44,
       height: 28,
       zIndex: 2,
+      transform: [{ translateX: -22 }],
     },
     addRow: { flexDirection: 'row', gap: 10 },
     input: {
