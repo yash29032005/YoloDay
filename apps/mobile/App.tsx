@@ -122,12 +122,6 @@ export default function App() {
           </View>
 
           <View style={styles.addCard}>
-            <Image
-              source={require('./assets/duck-peek.png')}
-              style={styles.duckPeek}
-              resizeMode="contain"
-              pointerEvents="none"
-            />
             <View style={styles.addRow}>
               <TextInput
                 value={draft}
@@ -138,12 +132,20 @@ export default function App() {
                 returnKeyType="done"
                 style={styles.input}
               />
-              <Pressable
-                onPress={add}
-                style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
-              >
-                <Text style={styles.addBtnText}>Add</Text>
-              </Pressable>
+              <View style={styles.addBtnWrap}>
+                <Image
+                  source={require('./assets/duck-peek2.png')}
+                  style={styles.duckPeek}
+                  resizeMode="contain"
+                  pointerEvents="none"
+                />
+                <Pressable
+                  onPress={add}
+                  style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.addBtnText}>Add</Text>
+                </Pressable>
+              </View>
             </View>
             <View style={styles.chips}>
               {BOXES.map((b) => (
@@ -331,19 +333,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 16,
-    marginTop: 28,
+    marginTop: 20,
     shadowColor: colors.ink,
     shadowOpacity: 0.05,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
+  addBtnWrap: { position: 'relative' },
   duckPeek: {
     position: 'absolute',
-    top: -34,
-    right: 18,
-    width: 72,
-    height: 45,
+    top: -24,
+    right: -4,
+    width: 44,
+    height: 28,
     zIndex: 2,
   },
   addRow: { flexDirection: 'row', gap: 10 },
