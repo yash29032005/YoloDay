@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -9,18 +9,151 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const colors = {
-  cream: '#FFF8EC',
-  yellow: '#F5B921',
-  ink: '#1F1A12',
-  white: '#FFFFFF',
-  border: 'rgba(31,26,18,0.10)',
-  muted: 'rgba(31,26,18,0.58)',
-  faint: 'rgba(31,26,18,0.40)',
+type ThemeName = 'cream' | 'ink';
+type Lang = 'en' | 'hi';
+type Box = 'now' | 'important' | 'later' | 'someday';
+type Page = 'today' | 'settings' | 'lock' | 'privacy' | 'help';
+
+interface Palette {
+  bg: string;
+  card: string;
+  input: string;
+  text: string;
+  muted: string;
+  faint: string;
+  border: string;
+  yellow: string;
+  onYellow: string;
+  chipOnBg: string;
+  chipOnText: string;
+  track: string;
+  toggleOff: string;
+  shadow: string;
+}
+
+const PALETTES: Record<ThemeName, Palette> = {
+  cream: {
+    bg: '#FFF8EC',
+    card: '#FFFFFF',
+    input: '#FFF8EC',
+    text: '#1F1A12',
+    muted: 'rgba(31,26,18,0.58)',
+    faint: 'rgba(31,26,18,0.40)',
+    border: 'rgba(31,26,18,0.10)',
+    yellow: '#F5B921',
+    onYellow: '#1F1A12',
+    chipOnBg: '#1F1A12',
+    chipOnText: '#FFF8EC',
+    track: 'rgba(31,26,18,0.10)',
+    toggleOff: 'rgba(31,26,18,0.16)',
+    shadow: '#1F1A12',
+  },
+  ink: {
+    bg: '#1F1A12',
+    card: '#2A2318',
+    input: '#241E14',
+    text: '#FFF8EC',
+    muted: 'rgba(255,248,236,0.62)',
+    faint: 'rgba(255,248,236,0.42)',
+    border: 'rgba(255,248,236,0.14)',
+    yellow: '#F5B921',
+    onYellow: '#1F1A12',
+    chipOnBg: '#F5B921',
+    chipOnText: '#1F1A12',
+    track: 'rgba(255,248,236,0.16)',
+    toggleOff: 'rgba(255,248,236,0.22)',
+    shadow: '#000000',
+  },
 };
 
-type Box = 'now' | 'important' | 'later' | 'someday';
+const STRINGS = {
+  en: {
+    today: 'Today',
+    addTask: 'Add a task…',
+    add: 'Add',
+    done: 'done',
+    open: 'open',
+    nothing: 'Nothing here yet.',
+    previewLock: 'Preview lock screen',
+    backToTasks: 'Back to tasks',
+    allDone: 'All done. Enjoy your day.',
+    lockNote: 'Preview of your lock-screen wallpaper. Tick tasks in the app or widget.',
+    settings: 'Settings',
+    profile: 'Profile',
+    localProfile: 'Local profile',
+    yourName: 'Your name',
+    lockScreen: 'Lock screen',
+    wallpaper: 'Auto-update wallpaper',
+    widget: 'Widget',
+    screensaver: 'Screensaver while charging',
+    lockNoteSettings: 'Wallpaper shows your day. Tick tasks via widget or screensaver.',
+    notifications: 'Notifications',
+    morning: 'Daily morning summary',
+    reminders: 'Task reminders',
+    appearance: 'Appearance',
+    theme: 'Theme',
+    cream: 'Cream',
+    ink: 'Ink',
+    language: 'Language',
+    english: 'English',
+    hindi: 'हिन्दी',
+    about: 'About',
+    version: 'Version',
+    privacy: 'Privacy policy',
+    help: 'Help',
+    boxes: { now: 'Now', important: 'Important', later: 'Later', someday: 'Someday' } as Record<Box, string>,
+    hints: { now: 'Focus first', important: 'Today', later: 'When free', someday: 'No rush' } as Record<Box, string>,
+    privacyBody:
+      'YoloDay stores your tasks and settings only on this device. Nothing is uploaded, tracked, or shared. Deleting the app deletes your data.',
+    helpBody:
+      'Add a task, pick a box — Now, Important, Later, or Someday — and tap a task to tick it off. Preview lock screen shows how your day looks as wallpaper. Theme and language can be changed in Settings.',
+  },
+  hi: {
+    today: 'आज',
+    addTask: 'कार्य जोड़ें…',
+    add: 'जोड़ें',
+    done: 'पूर्ण',
+    open: 'बाकी',
+    nothing: 'यहाँ अभी कुछ नहीं है।',
+    previewLock: 'लॉक स्क्रीन देखें',
+    backToTasks: 'कार्यों पर वापस',
+    allDone: 'सब हो गया। दिन का आनंद लें।',
+    lockNote: 'आपके लॉक-स्क्रीन वॉलपेपर का पूर्वावलोकन। कार्य ऐप या विजेट में टिक करें।',
+    settings: 'सेटिंग्स',
+    profile: 'प्रोफ़ाइल',
+    localProfile: 'स्थानीय प्रोफ़ाइल',
+    yourName: 'आपका नाम',
+    lockScreen: 'लॉक स्क्रीन',
+    wallpaper: 'वॉलपेपर अपने आप बदलें',
+    widget: 'विजेट',
+    screensaver: 'चार्जिंग पर स्क्रीनसेवर',
+    lockNoteSettings: 'वॉलपेपर आपका दिन दिखाता है। कार्य विजेट या स्क्रीनसेवर से टिक करें।',
+    notifications: 'सूचनाएँ',
+    morning: 'रोज़ सुबह का सारांश',
+    reminders: 'कार्य अनुस्मारक',
+    appearance: 'रूप',
+    theme: 'थीम',
+    cream: 'क्रीम',
+    ink: 'इंक',
+    language: 'भाषा',
+    english: 'English',
+    hindi: 'हिन्दी',
+    about: 'जानकारी',
+    version: 'संस्करण',
+    privacy: 'गोपनीयता नीति',
+    help: 'मदद',
+    boxes: { now: 'अभी', important: 'महत्वपूर्ण', later: 'बाद में', someday: 'कभी' } as Record<Box, string>,
+    hints: { now: 'पहले यह', important: 'आज', later: 'समय मिलने पर', someday: 'कोई जल्दी नहीं' } as Record<Box, string>,
+    privacyBody:
+      'YoloDay आपके कार्य और सेटिंग्स केवल इस डिवाइस पर रखता है। कुछ भी अपलोड, ट्रैक या साझा नहीं होता। ऐप हटाने से आपका डेटा हट जाता है।',
+    helpBody:
+      'कार्य जोड़ें, बॉक्स चुनें — अभी, महत्वपूर्ण, बाद में या कभी — और कार्य पर टैप करके टिक करें। लॉक स्क्रीन देखें से पता चलता है कि आपका दिन वॉलपेपर पर कैसा दिखेगा। थीम और भाषा सेटिंग्स में बदल सकते हैं।',
+  },
+};
+
+type Strings = (typeof STRINGS)['en'];
 
 interface Task {
   id: string;
@@ -29,12 +162,7 @@ interface Task {
   done: boolean;
 }
 
-const BOXES: { id: Box; label: string; hint: string }[] = [
-  { id: 'now', label: 'Now', hint: 'Focus first' },
-  { id: 'important', label: 'Important', hint: 'Today' },
-  { id: 'later', label: 'Later', hint: 'When free' },
-  { id: 'someday', label: 'Someday', hint: 'No rush' },
-];
+const BOX_IDS: Box[] = ['now', 'important', 'later', 'someday'];
 
 const seed: Task[] = [
   { id: '1', title: 'Review pull requests', box: 'now', done: false },
@@ -43,8 +171,25 @@ const seed: Task[] = [
   { id: '4', title: 'Learn a new framework', box: 'someday', done: true },
 ];
 
+const STORAGE_KEY = 'yoloday-state-v1';
 
-function Toggle({ on, onPress }: { on: boolean; onPress: () => void }) {
+interface SettingsState {
+  wallpaper: boolean;
+  widget: boolean;
+  screensaver: boolean;
+  morningSummary: boolean;
+  reminders: boolean;
+}
+
+function Toggle({
+  on,
+  onPress,
+  styles,
+}: {
+  on: boolean;
+  onPress: () => void;
+  styles: ReturnType<typeof makeStyles>;
+}) {
   return (
     <Pressable
       onPress={onPress}
@@ -58,7 +203,15 @@ function Toggle({ on, onPress }: { on: boolean; onPress: () => void }) {
   );
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function Section({
+  label,
+  styles,
+  children,
+}: {
+  label: string;
+  styles: ReturnType<typeof makeStyles>;
+  children: React.ReactNode;
+}) {
   return (
     <View style={styles.section}>
       <Text style={styles.sectionLabel}>{label}</Text>
@@ -74,6 +227,7 @@ function Row({
   last,
   onPress,
   right,
+  styles,
 }: {
   title: string;
   value?: string;
@@ -81,6 +235,7 @@ function Row({
   last?: boolean;
   onPress?: () => void;
   right?: React.ReactNode;
+  styles: ReturnType<typeof makeStyles>;
 }) {
   const content = (
     <>
@@ -100,38 +255,73 @@ function Row({
   return <View style={[styles.row, !last && styles.rowDivider]}>{content}</View>;
 }
 
-
 export default function App() {
-  const [showLock, setShowLock] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [settings, setSettings] = useState({
+  const [page, setPage] = useState<Page>('today');
+  const [theme, setTheme] = useState<ThemeName>('cream');
+  const [lang, setLang] = useState<Lang>('en');
+  const [name, setName] = useState('Yash');
+  const [settings, setSettings] = useState<SettingsState>({
     wallpaper: true,
     widget: true,
     screensaver: false,
     morningSummary: true,
     reminders: true,
   });
-  const flip = (key: keyof typeof settings) =>
-    setSettings((v) => ({ ...v, [key]: !v[key] }));
-  const soon = (what: string) => setNotice(`${what} — coming soon.`);
   const [tasks, setTasks] = useState<Task[]>(seed);
   const [draft, setDraft] = useState('');
   const [box, setBox] = useState<Box>('now');
+  const loaded = useRef(false);
+
+  const c = PALETTES[theme];
+  const t: Strings = STRINGS[lang];
+  const styles = useMemo(() => makeStyles(c), [c]);
+
+  // Load persisted state once.
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const s = JSON.parse(raw);
+          if (Array.isArray(s.tasks)) setTasks(s.tasks);
+          if (s.settings) setSettings((v) => ({ ...v, ...s.settings }));
+          if (s.theme === 'cream' || s.theme === 'ink') setTheme(s.theme);
+          if (s.lang === 'en' || s.lang === 'hi') setLang(s.lang);
+          if (typeof s.name === 'string') setName(s.name);
+        }
+      } catch {
+        // Corrupt storage: keep defaults.
+      } finally {
+        loaded.current = true;
+      }
+    })();
+  }, []);
+
+  // Persist on every change after initial load.
+  useEffect(() => {
+    if (!loaded.current) return;
+    AsyncStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ tasks, settings, theme, lang, name }),
+    ).catch(() => {});
+  }, [tasks, settings, theme, lang, name]);
+
+  const flip = (key: keyof SettingsState) =>
+    setSettings((v) => ({ ...v, [key]: !v[key] }));
 
   const add = () => {
     const title = draft.trim();
     if (!title) return;
-    setTasks((t) => [{ id: Date.now().toString(), title, box, done: false }, ...t]);
+    setTasks((v) => [{ id: Date.now().toString(), title, box, done: false }, ...v]);
     setDraft('');
   };
 
-  const toggle = (id: string) =>
-    setTasks((t) => t.map((task) => (task.id === id ? { ...task, done: !task.done } : task)));
+  const toggleTask = (id: string) =>
+    setTasks((v) => v.map((task) => (task.id === id ? { ...task, done: !task.done } : task)));
 
-  const done = tasks.filter((t) => t.done).length;
+  const done = tasks.filter((task) => task.done).length;
   const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
-  const today = new Date().toLocaleDateString('en-IN', {
+  const today = new Date().toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -139,30 +329,30 @@ export default function App() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar style="dark" />
+      <StatusBar style={theme === 'ink' ? 'light' : 'dark'} />
 
-      {!showLock && !showSettings && (
+      {page === 'today' && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
             <View style={styles.headerTop}>
               <Text style={styles.wordmark}>YoloDay</Text>
               <Pressable
-                onPress={() => setShowSettings(true)}
+                onPress={() => setPage('settings')}
                 style={({ pressed }) => [styles.gearBtn, pressed && styles.pressed]}
                 hitSlop={6}
-                accessibilityLabel="Settings"
+                accessibilityLabel={t.settings}
               >
                 <Text style={styles.gearIcon}>⚙</Text>
               </Pressable>
             </View>
             <Text style={styles.date}>{today}</Text>
-            <Text style={styles.title}>Today</Text>
+            <Text style={styles.title}>{t.today}</Text>
             <View style={styles.progressRow}>
               <View style={styles.progressTrack}>
                 <View style={[styles.progressFill, { width: `${pct}%` }]} />
               </View>
               <Text style={styles.progressText}>
-                {done}/{tasks.length} done
+                {done}/{tasks.length} {t.done}
               </Text>
             </View>
           </View>
@@ -173,8 +363,8 @@ export default function App() {
                 value={draft}
                 onChangeText={setDraft}
                 onSubmitEditing={add}
-                placeholder="Add a task…"
-                placeholderTextColor={colors.faint}
+                placeholder={t.addTask}
+                placeholderTextColor={c.faint}
                 returnKeyType="done"
                 style={styles.input}
               />
@@ -189,47 +379,47 @@ export default function App() {
                   onPress={add}
                   style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.addBtnText}>Add</Text>
+                  <Text style={styles.addBtnText}>{t.add}</Text>
                 </Pressable>
               </View>
             </View>
             <View style={styles.chips}>
-              {BOXES.map((b) => (
+              {BOX_IDS.map((id) => (
                 <Pressable
-                  key={b.id}
-                  onPress={() => setBox(b.id)}
-                  style={[styles.chip, box === b.id && styles.chipOn]}
+                  key={id}
+                  onPress={() => setBox(id)}
+                  style={[styles.chip, box === id && styles.chipOn]}
                 >
-                  <Text style={[styles.chipText, box === b.id && styles.chipTextOn]}>
-                    {b.label}
+                  <Text style={[styles.chipText, box === id && styles.chipTextOn]}>
+                    {t.boxes[id]}
                   </Text>
                 </Pressable>
               ))}
             </View>
           </View>
 
-          <Pressable onPress={() => setShowLock(true)} style={styles.previewLink} hitSlop={8}>
-            <Text style={styles.previewLinkText}>Preview lock screen</Text>
+          <Pressable onPress={() => setPage('lock')} style={styles.previewLink} hitSlop={8}>
+            <Text style={styles.previewLinkText}>{t.previewLock}</Text>
           </Pressable>
 
-          {BOXES.map((b) => {
-            const items = tasks.filter((t) => t.box === b.id);
-            const open = items.filter((t) => !t.done).length;
+          {BOX_IDS.map((id) => {
+            const items = tasks.filter((task) => task.box === id);
+            const open = items.filter((task) => !task.done).length;
             return (
-              <View key={b.id} style={styles.box}>
+              <View key={id} style={styles.box}>
                 <View style={styles.boxHeader}>
-                  <Text style={styles.boxLabel}>{b.label}</Text>
+                  <Text style={styles.boxLabel}>{t.boxes[id]}</Text>
                   <Text style={styles.boxHint}>
-                    {items.length ? `${open} open` : b.hint}
+                    {items.length ? `${open} ${t.open}` : t.hints[id]}
                   </Text>
                 </View>
                 {items.length === 0 ? (
-                  <Text style={styles.empty}>Nothing here yet.</Text>
+                  <Text style={styles.empty}>{t.nothing}</Text>
                 ) : (
                   items.map((task, i) => (
                     <Pressable
                       key={task.id}
-                      onPress={() => toggle(task.id)}
+                      onPress={() => toggleTask(task.id)}
                       style={[styles.task, i > 0 && styles.taskDivider]}
                     >
                       <View style={[styles.check, task.done && styles.checkOn]}>
@@ -247,84 +437,98 @@ export default function App() {
         </ScrollView>
       )}
 
-
-      {showSettings && (
+      {page === 'settings' && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.settingsHeader}>
-            <Pressable onPress={() => setShowSettings(false)} hitSlop={10} style={styles.backRow}>
+            <Pressable onPress={() => setPage('today')} hitSlop={10} style={styles.backRow}>
               <Text style={styles.backArrow}>←</Text>
-              <Text style={styles.settingsTitle}>Settings</Text>
+              <Text style={styles.settingsTitle}>{t.settings}</Text>
             </Pressable>
           </View>
 
-          {notice ? (
-            <Pressable onPress={() => setNotice('')} style={styles.notice}>
-              <Text style={styles.noticeText}>{notice}</Text>
-            </Pressable>
-          ) : null}
-
-          <Section label="Profile">
+          <Section label={t.profile} styles={styles}>
             <View style={styles.profileRow}>
               <View style={styles.avatar}>
                 <Image source={require('./assets/duck.png')} style={styles.avatarImg} resizeMode="cover" />
               </View>
               <View style={styles.profileText}>
-                <Text style={styles.profileName}>Yash</Text>
-                <Text style={styles.profileSub}>Not signed in</Text>
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder={t.yourName}
+                  placeholderTextColor={c.faint}
+                  style={styles.profileNameInput}
+                  returnKeyType="done"
+                />
+                <Text style={styles.profileSub}>{t.localProfile}</Text>
               </View>
-              <Pressable onPress={() => soon('Sign in')} style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}>
-                <Text style={styles.smallBtnText}>Sign in</Text>
-              </Pressable>
             </View>
           </Section>
 
-          <Section label="Lock screen">
-            <Row title="Auto-update wallpaper" right={<Toggle on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
-            <Row title="Widget" right={<Toggle on={settings.widget} onPress={() => flip('widget')} />} />
-            <Row title="Screensaver while charging" last right={<Toggle on={settings.screensaver} onPress={() => flip('screensaver')} />} />
+          <Section label={t.lockScreen} styles={styles}>
+            <Row styles={styles} title={t.wallpaper} right={<Toggle styles={styles} on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
+            <Row styles={styles} title={t.widget} right={<Toggle styles={styles} on={settings.widget} onPress={() => flip('widget')} />} />
+            <Row styles={styles} title={t.screensaver} last right={<Toggle styles={styles} on={settings.screensaver} onPress={() => flip('screensaver')} />} />
           </Section>
-          <Text style={styles.sectionNote}>Wallpaper shows your day. Tick tasks via widget or screensaver.</Text>
+          <Text style={styles.sectionNote}>{t.lockNoteSettings}</Text>
 
-          <Section label="Notifications">
-            <Row title="Daily morning summary" right={<Toggle on={settings.morningSummary} onPress={() => flip('morningSummary')} />} />
-            <Row title="Task reminders" last right={<Toggle on={settings.reminders} onPress={() => flip('reminders')} />} />
-          </Section>
-
-          <Section label="Appearance">
-            <Row title="Theme" value="Cream" chevron onPress={() => soon('Themes')} />
-            <Row title="Language" value="English" chevron last onPress={() => soon('Languages')} />
+          <Section label={t.notifications} styles={styles}>
+            <Row styles={styles} title={t.morning} right={<Toggle styles={styles} on={settings.morningSummary} onPress={() => flip('morningSummary')} />} />
+            <Row styles={styles} title={t.reminders} last right={<Toggle styles={styles} on={settings.reminders} onPress={() => flip('reminders')} />} />
           </Section>
 
-          <Section label="Plan">
-            <Row title="Free plan" value="Current" />
-            <View style={[styles.row, styles.rowDivider]}>
-              <Text style={styles.rowTitle}>Upgrade — ₹299 lifetime</Text>
-            </View>
-            <Pressable onPress={() => soon('Upgrade')} style={({ pressed }) => [styles.upgradeBtn, pressed && styles.pressed]}>
-              <Text style={styles.upgradeBtnText}>Upgrade to Lifetime</Text>
-            </Pressable>
+          <Section label={t.appearance} styles={styles}>
+            <Row
+              styles={styles}
+              title={t.theme}
+              value={theme === 'cream' ? t.cream : t.ink}
+              chevron
+              onPress={() => setTheme((v) => (v === 'cream' ? 'ink' : 'cream'))}
+            />
+            <Row
+              styles={styles}
+              title={t.language}
+              value={lang === 'en' ? t.english : t.hindi}
+              chevron
+              last
+              onPress={() => setLang((v) => (v === 'en' ? 'hi' : 'en'))}
+            />
           </Section>
 
-          <Section label="About">
-            <Row title="Version" value="0.1.0" />
-            <Row title="Privacy policy" chevron onPress={() => soon('Privacy policy')} />
-            <Row title="Help & feedback" chevron last onPress={() => soon('Help & feedback')} />
+          <Section label={t.about} styles={styles}>
+            <Row styles={styles} title={t.version} value="0.1.0" />
+            <Row styles={styles} title={t.privacy} chevron onPress={() => setPage('privacy')} />
+            <Row styles={styles} title={t.help} chevron last onPress={() => setPage('help')} />
           </Section>
         </ScrollView>
       )}
 
-      {showLock && (
+      {(page === 'privacy' || page === 'help') && (
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.settingsHeader}>
+            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={styles.backRow}>
+              <Text style={styles.backArrow}>←</Text>
+              <Text style={styles.settingsTitle}>{page === 'privacy' ? t.privacy : t.help}</Text>
+            </Pressable>
+          </View>
+          <View style={styles.sectionCard}>
+            <Text style={styles.bodyText}>{page === 'privacy' ? t.privacyBody : t.helpBody}</Text>
+          </View>
+        </ScrollView>
+      )}
+
+      {page === 'lock' && (
         <View style={styles.wallpaper}>
           {/* Top space stays empty: Android draws the lock-screen clock there. */}
           <View style={styles.wallpaperClockSpace} />
           <Text style={styles.wallpaperDate}>{today}</Text>
           <View style={styles.wallpaperCard}>
-            {BOXES.map((b) => {
-              const items = tasks.filter((t) => t.box === b.id && !t.done);
+            {BOX_IDS.map((id) => {
+              const items = tasks.filter((task) => task.box === id && !task.done);
               if (!items.length) return null;
               return (
-                <View key={b.id} style={styles.wallpaperGroup}>
-                  <Text style={styles.boxLabel}>{b.label}</Text>
+                <View key={id} style={styles.wallpaperGroup}>
+                  <Text style={styles.boxLabel}>{t.boxes[id]}</Text>
                   {items.map((task) => (
                     <Text key={task.id} style={styles.wallpaperTask}>
                       ○&nbsp;&nbsp;{task.title}
@@ -333,258 +537,242 @@ export default function App() {
                 </View>
               );
             })}
-            {tasks.every((t) => t.done) ? (
-              <Text style={styles.wallpaperTask}>All done. Enjoy your day.</Text>
+            {tasks.every((task) => task.done) ? (
+              <Text style={styles.wallpaperTask}>{t.allDone}</Text>
             ) : null}
           </View>
           <Text style={styles.wallpaperBrand}>YoloDay</Text>
-          <Pressable onPress={() => setShowLock(false)} style={styles.backBtn} hitSlop={8}>
-            <Text style={styles.backBtnText}>Back to tasks</Text>
+          <Pressable onPress={() => setPage('today')} style={styles.backBtn} hitSlop={8}>
+            <Text style={styles.backBtnText}>{t.backToTasks}</Text>
           </Pressable>
-          <Text style={styles.wallpaperNote}>
-            Preview only — wallpaper, widget and screensaver arrive with the full build.
-          </Text>
+          <Text style={styles.wallpaperNote}>{t.lockNote}</Text>
         </View>
       )}
-
-
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.cream },
-  content: { paddingHorizontal: 20, paddingTop: 60, paddingBottom: 28, gap: 14 },
-  pressed: { opacity: 0.75 },
+function makeStyles(c: Palette) {
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: c.bg },
+    content: { paddingHorizontal: 20, paddingTop: 60, paddingBottom: 28, gap: 14 },
+    pressed: { opacity: 0.75 },
 
-  header: { gap: 4, marginBottom: 4 },
-  wordmark: {
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 2,
-    textTransform: 'uppercase',
-    color: colors.ink,
-  },
-  date: { fontSize: 14, color: colors.muted },
-  title: { fontSize: 32, fontWeight: '700', letterSpacing: -0.5, color: colors.ink },
-  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10 },
-  progressTrack: {
-    flex: 1,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(31,26,18,0.10)',
-    overflow: 'hidden',
-  },
-  progressFill: { height: '100%', borderRadius: 3, backgroundColor: colors.yellow },
-  progressText: { fontSize: 13, fontWeight: '600', color: colors.muted },
+    header: { gap: 4, marginBottom: 4 },
+    headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    wordmark: {
+      fontSize: 13,
+      fontWeight: '800',
+      letterSpacing: 2,
+      textTransform: 'uppercase',
+      color: c.text,
+    },
+    gearBtn: {
+      width: 40, height: 40, borderRadius: 20,
+      backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    gearIcon: { fontSize: 19, color: c.text, lineHeight: 22 },
+    date: { fontSize: 14, color: c.muted },
+    title: { fontSize: 32, fontWeight: '700', letterSpacing: -0.5, color: c.text },
+    progressRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10 },
+    progressTrack: {
+      flex: 1, height: 6, borderRadius: 3,
+      backgroundColor: c.track, overflow: 'hidden',
+    },
+    progressFill: { height: '100%', borderRadius: 3, backgroundColor: c.yellow },
+    progressText: { fontSize: 13, fontWeight: '600', color: c.muted },
 
-  addCard: {
-    backgroundColor: colors.white,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 16,
-    marginTop: 20,
-    shadowColor: colors.ink,
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
-  },
-  addBtnWrap: { position: 'relative', flexShrink: 0 },
-  duckPeek: {
-    position: 'absolute',
-    top: -24,
-    right: -4,
-    width: 44,
-    height: 28,
-    zIndex: 2,
-  },
-  addRow: { flexDirection: 'row', gap: 10 },
-  input: {
-    flex: 1,
-    backgroundColor: colors.cream,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    fontSize: 16,
-    color: colors.ink,
-  },
-  addBtn: {
-    backgroundColor: colors.yellow,
-    borderRadius: 14,
-    paddingHorizontal: 22,
-    paddingVertical: 14,
-    minWidth: 76,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addBtnText: { fontSize: 16, fontWeight: '600', color: colors.ink },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
-  chip: {
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-  },
-  chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipText: { fontSize: 13, fontWeight: '600', color: colors.ink },
-  chipTextOn: { color: colors.cream },
+    addCard: {
+      backgroundColor: c.card,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: c.border,
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 16,
+      marginTop: 20,
+      shadowColor: c.shadow,
+      shadowOpacity: 0.05,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 2,
+    },
+    addBtnWrap: { position: 'relative', flexShrink: 0 },
+    duckPeek: {
+      position: 'absolute',
+      top: -24,
+      right: -4,
+      width: 44,
+      height: 28,
+      zIndex: 2,
+    },
+    addRow: { flexDirection: 'row', gap: 10 },
+    input: {
+      flex: 1,
+      backgroundColor: c.input,
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 14,
+      paddingHorizontal: 16,
+      paddingVertical: 13,
+      fontSize: 16,
+      color: c.text,
+    },
+    addBtn: {
+      backgroundColor: c.yellow,
+      borderRadius: 14,
+      paddingHorizontal: 22,
+      paddingVertical: 14,
+      minWidth: 76,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    addBtnText: { fontSize: 16, fontWeight: '600', color: c.onYellow },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+    chip: {
+      borderRadius: 999,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.card,
+    },
+    chipOn: { backgroundColor: c.chipOnBg, borderColor: c.chipOnBg },
+    chipText: { fontSize: 13, fontWeight: '600', color: c.text },
+    chipTextOn: { color: c.chipOnText },
 
-  box: {
-    backgroundColor: colors.white,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    gap: 6,
-    shadowColor: colors.ink,
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 1,
-  },
-  boxHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  boxLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    color: colors.muted,
-  },
-  boxHint: { fontSize: 12, fontWeight: '600', color: colors.faint },
-  empty: { fontSize: 15, color: colors.faint, paddingVertical: 8 },
-  task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
-  taskDivider: { borderTopWidth: 1, borderTopColor: colors.border },
-  check: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: colors.yellow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkOn: { backgroundColor: colors.yellow },
-  tick: { fontSize: 13, fontWeight: '800', color: colors.ink },
-  taskText: { flex: 1, fontSize: 16, color: colors.ink },
-  taskDone: { color: colors.faint, textDecorationLine: 'line-through' },
+    previewLink: { alignSelf: 'center', paddingVertical: 4 },
+    previewLinkText: {
+      fontSize: 14, fontWeight: '600', color: c.muted, textDecorationLine: 'underline',
+    },
 
+    box: {
+      backgroundColor: c.card,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: c.border,
+      paddingHorizontal: 18,
+      paddingVertical: 16,
+      gap: 6,
+      shadowColor: c.shadow,
+      shadowOpacity: 0.04,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 1,
+    },
+    boxHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    boxLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      letterSpacing: 1.2,
+      textTransform: 'uppercase',
+      color: c.muted,
+    },
+    boxHint: { fontSize: 12, fontWeight: '600', color: c.faint },
+    empty: { fontSize: 15, color: c.faint, paddingVertical: 8 },
+    task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
+    taskDivider: { borderTopWidth: 1, borderTopColor: c.border },
+    check: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      borderWidth: 2,
+      borderColor: c.yellow,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkOn: { backgroundColor: c.yellow },
+    tick: { fontSize: 13, fontWeight: '800', color: c.onYellow },
+    taskText: { flex: 1, fontSize: 16, color: c.text },
+    taskDone: { color: c.faint, textDecorationLine: 'line-through' },
 
+    settingsHeader: { marginBottom: 4 },
+    backRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    backArrow: { fontSize: 24, fontWeight: '600', color: c.text },
+    settingsTitle: { fontSize: 28, fontWeight: '700', letterSpacing: -0.5, color: c.text },
 
+    section: { gap: 8 },
+    sectionLabel: {
+      fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
+      textTransform: 'uppercase', color: c.muted, marginLeft: 4,
+    },
+    sectionCard: {
+      backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border,
+      paddingHorizontal: 18, paddingVertical: 6,
+      shadowColor: c.shadow, shadowOpacity: 0.04, shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 }, elevation: 1,
+    },
+    sectionNote: { fontSize: 13, lineHeight: 18, color: c.faint, marginHorizontal: 4, marginTop: -6 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 15 },
+    rowDivider: { borderBottomWidth: 1, borderBottomColor: c.border },
+    rowTitle: { flex: 1, fontSize: 16, color: c.text },
+    rowValue: { fontSize: 15, color: c.muted },
+    chevron: { fontSize: 20, color: c.faint },
+    bodyText: { fontSize: 16, lineHeight: 24, color: c.text, paddingVertical: 14 },
 
-  headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  gearBtn: {
-    width: 40, height: 40, borderRadius: 20,
-    backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  gearIcon: { fontSize: 19, color: colors.ink, lineHeight: 22 },
+    profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
+    avatar: {
+      width: 52, height: 52, borderRadius: 26, overflow: 'hidden',
+      backgroundColor: c.input, borderWidth: 1, borderColor: c.border,
+    },
+    avatarImg: { width: '100%', height: '100%' },
+    profileText: { flex: 1, gap: 2 },
+    profileNameInput: { fontSize: 17, fontWeight: '700', color: c.text, padding: 0 },
+    profileSub: { fontSize: 14, color: c.muted },
 
-  settingsHeader: { marginBottom: 4 },
-  backRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  backArrow: { fontSize: 24, fontWeight: '600', color: colors.ink },
-  settingsTitle: { fontSize: 28, fontWeight: '700', letterSpacing: -0.5, color: colors.ink },
-  notice: { backgroundColor: colors.ink, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12 },
-  noticeText: { fontSize: 14, fontWeight: '600', color: colors.cream },
+    toggle: {
+      width: 50, height: 30, borderRadius: 15, padding: 3,
+      backgroundColor: c.toggleOff, justifyContent: 'center',
+    },
+    toggleOn: { backgroundColor: c.yellow },
+    toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#FFFFFF' },
+    toggleKnobOn: { alignSelf: 'flex-end' },
 
-  section: { gap: 8 },
-  sectionLabel: {
-    fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
-    textTransform: 'uppercase', color: colors.muted, marginLeft: 4,
-  },
-  sectionCard: {
-    backgroundColor: colors.white, borderRadius: 20, borderWidth: 1, borderColor: colors.border,
-    paddingHorizontal: 18, paddingVertical: 6,
-    shadowColor: colors.ink, shadowOpacity: 0.04, shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 }, elevation: 1,
-  },
-  sectionNote: { fontSize: 13, lineHeight: 18, color: colors.faint, marginHorizontal: 4, marginTop: -6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 15 },
-  rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.border },
-  rowTitle: { flex: 1, fontSize: 16, color: colors.ink },
-  rowValue: { fontSize: 15, color: colors.muted },
-  chevron: { fontSize: 20, color: colors.faint },
+    backBtn: {
+      marginTop: 24,
+      backgroundColor: c.yellow,
+      borderRadius: 999,
+      paddingHorizontal: 22,
+      paddingVertical: 12,
+    },
+    backBtnText: { fontSize: 15, fontWeight: '600', color: c.onYellow },
 
-  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
-  avatar: {
-    width: 52, height: 52, borderRadius: 26, overflow: 'hidden',
-    backgroundColor: colors.cream, borderWidth: 1, borderColor: colors.border,
-  },
-  avatarImg: { width: '100%', height: '100%' },
-  profileText: { flex: 1, gap: 2 },
-  profileName: { fontSize: 17, fontWeight: '700', color: colors.ink },
-  profileSub: { fontSize: 14, color: colors.muted },
-  smallBtn: { backgroundColor: colors.yellow, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
-  smallBtnText: { fontSize: 14, fontWeight: '700', color: colors.ink },
-
-  toggle: {
-    width: 50, height: 30, borderRadius: 15, padding: 3,
-    backgroundColor: 'rgba(31,26,18,0.16)', justifyContent: 'center',
-  },
-  toggleOn: { backgroundColor: colors.yellow },
-  toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.white },
-  toggleKnobOn: { alignSelf: 'flex-end' },
-
-  upgradeBtn: {
-    backgroundColor: colors.yellow, borderRadius: 14,
-    paddingVertical: 14, alignItems: 'center', marginVertical: 14,
-  },
-  upgradeBtnText: { fontSize: 16, fontWeight: '700', color: colors.ink },
-
-  previewLink: { alignSelf: 'center', paddingVertical: 4 },
-  previewLinkText: { fontSize: 14, fontWeight: '600', color: colors.muted, textDecorationLine: 'underline' },
-  backBtn: {
-    marginTop: 24,
-    backgroundColor: colors.yellow,
-    borderRadius: 999,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-  },
-  backBtnText: { fontSize: 15, fontWeight: '600', color: colors.ink },
-
-  wallpaper: {
-    flex: 1,
-    backgroundColor: colors.cream,
-    paddingHorizontal: 24,
-    paddingBottom: 24,
-    alignItems: 'center',
-  },
-  wallpaperClockSpace: { height: '24%' },
-  wallpaperDate: { fontSize: 20, fontWeight: '700', color: colors.ink },
-  wallpaperCard: {
-    alignSelf: 'stretch',
-    marginTop: 20,
-    backgroundColor: colors.white,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 22,
-    gap: 16,
-  },
-  wallpaperGroup: { gap: 8 },
-  wallpaperTask: { fontSize: 17, color: colors.ink },
-  wallpaperBrand: {
-    marginTop: 20,
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 2,
-    textTransform: 'uppercase',
-    color: colors.muted,
-  },
-  wallpaperNote: {
-    marginTop: 'auto',
-    textAlign: 'center',
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.faint,
-  },
-
-});
+    wallpaper: {
+      flex: 1,
+      backgroundColor: c.bg,
+      paddingHorizontal: 24,
+      paddingBottom: 24,
+      alignItems: 'center',
+    },
+    wallpaperClockSpace: { height: '24%' },
+    wallpaperDate: { fontSize: 20, fontWeight: '700', color: c.text },
+    wallpaperCard: {
+      alignSelf: 'stretch',
+      marginTop: 20,
+      backgroundColor: c.card,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: c.border,
+      padding: 22,
+      gap: 16,
+    },
+    wallpaperGroup: { gap: 8 },
+    wallpaperTask: { fontSize: 17, color: c.text },
+    wallpaperBrand: {
+      marginTop: 20,
+      fontSize: 13,
+      fontWeight: '800',
+      letterSpacing: 2,
+      textTransform: 'uppercase',
+      color: c.muted,
+    },
+    wallpaperNote: {
+      marginTop: 'auto',
+      textAlign: 'center',
+      fontSize: 13,
+      lineHeight: 19,
+      color: c.faint,
+    },
+  });
+}
