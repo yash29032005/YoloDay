@@ -79,10 +79,10 @@ const INTEGRATIONS: { group: string; items: Integration[] }[] = [
 ];
 
 const DUCK_WALK_FRAMES = [
-  require('./assets/duck-walk-1.png'),
-  require('./assets/duck-walk-2.png'),
-  require('./assets/duck-walk-3.png'),
-  require('./assets/duck-walk-4.png'),
+  require('./assets/duck-walk-a.png'),
+  require('./assets/duck-walk-b.png'),
+  require('./assets/duck-walk-c.png'),
+  require('./assets/duck-walk-d.png'),
 ];
 
 /** Small duck that walks left → right along a track, legs cycling. Purely decorative. */
