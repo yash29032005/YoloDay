@@ -38,7 +38,28 @@ Mac/Windows installers build on those OSes or via GitHub Actions runners.
 
 Before a release bundle, add icons — see `src-tauri/icons/README.md`.
 
+## Configuration
+
+Copy `.env.example` to `.env` and set `VITE_API_URL`, `VITE_WEB_URL`,
+`VITE_GOOGLE_CLIENT_ID`, `VITE_GITHUB_CLIENT_ID`, and
+`VITE_OAUTH_REDIRECT_URI` (must match the redirect URI registered with
+Google/GitHub; dev default `http://localhost:1420/`).
+
 ## Status
 
-Scaffold: Today (4 boxes), Sync (integrations grid, OAuth coming soon),
-Settings. No accounts are linked yet; Connect buttons are honest placeholders.
+Auth-gated like mobile: login first (Google / GitHub via system browser +
+`?code` callback exchange, or email 6-digit code), then a ₹99 lifetime
+paywall (opens `$VITE_WEB_URL/pricing`, with refresh) for accounts without
+the entitlement. Token/user/tasks persist in localStorage; `GET /api/me`
+runs on start (401 logs out, offline keeps the cached session). The desktop
+registers itself via `POST /api/devices` (platform `desktop`; a 409 prompts
+to replace the other laptop). Tasks pull on login and push debounced
+(`GET`/`PUT /api/tasks`), with localStorage as the offline fallback.
+Today (4 boxes), Sync (integrations grid, OAuth coming soon), Settings
+(account email + logout).
+
+Known limitation: in a packaged Tauri build there is no opener/deep-link
+plugin yet, so OAuth relies on `window.open` and a reachable
+`VITE_OAUTH_REDIRECT_URI` callback (works in dev at localhost:1420). A
+production build needs `@tauri-apps/plugin-opener` + a deep-link or hosted
+callback page to return the code to the app.

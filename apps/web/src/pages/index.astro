@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 const features = [
   { title: 'Lock screen day', text: 'Today’s tasks, always visible.' },
   { title: 'Widget & screensaver', text: 'Glance. Tick. Done.' },
-  { title: '₹299 lifetime', text: 'Pay once. No subscription.' },
+  { title: '₹99 lifetime', text: 'Pay once. 1 mobile + 1 laptop.' },
 ];
 ---
 <Layout>
@@ -12,7 +12,7 @@ const features = [
       <img src="/duck.webp" alt="" class="h-9 w-9 rounded-full object-cover" />
       YoloDay
     </a>
-    <a href="#pricing" class="rounded-full bg-yellow px-5 py-2.5 text-sm font-semibold text-black">Pricing</a>
+    <a href="/pricing" class="rounded-full bg-yellow px-5 py-2.5 text-sm font-semibold text-black">Pricing</a>
   </header>
 
   <main class="mx-auto max-w-5xl px-6">
@@ -21,8 +21,8 @@ const features = [
       <h1 class="mx-auto mt-10 max-w-2xl text-4xl font-bold tracking-tight sm:text-6xl">Your day, on your lock screen.</h1>
       <p class="mx-auto mt-5 max-w-md text-lg opacity-70">Tasks you actually see. No app-opening needed.</p>
       <div id="download" class="mt-9">
-        <span class="inline-block rounded-full bg-yellow px-8 py-4 font-semibold text-black">Coming soon on Google Play</span>
-        <p class="mt-3 text-sm opacity-60">Android · Free core</p>
+        <a href="/pricing" class="inline-block rounded-full bg-yellow px-8 py-4 font-semibold text-black">Get lifetime — ₹99</a>
+        <p class="mt-3 text-sm opacity-60">Android app coming soon · Pay once, no trial</p>
       </div>
     </section>
 
@@ -37,9 +37,9 @@ const features = [
 
     <section id="pricing" class="mb-20 rounded-[2rem] bg-surface px-8 py-14 text-center text-white">
       <p class="text-sm font-semibold uppercase tracking-widest text-yellow">Pricing</p>
-      <p class="mt-4 text-5xl font-bold">₹299 <span class="text-xl font-medium opacity-70">once</span></p>
-      <p class="mx-auto mt-4 max-w-sm opacity-70">Lifetime unlock. Screensaver styles and share cards.</p>
-      <span class="mt-8 inline-block rounded-full bg-yellow px-8 py-3.5 font-semibold text-black">Coming soon on Google Play</span>
+      <p class="mt-4 text-5xl font-bold">₹99 <span class="text-xl font-medium opacity-70">once</span></p>
+      <p class="mx-auto mt-4 max-w-sm opacity-70">Lifetime on your account. 1 mobile + 1 laptop. Pay first — no trial, no subscription.</p>
+      <a href="/pricing" class="mt-8 inline-block rounded-full bg-yellow px-8 py-3.5 font-semibold text-black">Unlock lifetime</a>
     </section>
   </main>
 

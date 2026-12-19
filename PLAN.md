@@ -18,7 +18,7 @@ Android-first lock-screen day planner for India. Tasks/calendar/notes in app; to
 4. Screensaver mode (DreamService) showing today's plan
 5. Calendar strip + notes attached to day
 6. Share-my-day image/card for WhatsApp/Instagram (viral loop)
-7. Pricing: free core; ₹299 lifetime unlock (themes, share, screensaver styles) via Play Billing/UPI
+7. Pricing: ₹99 lifetime once, account-wise (1 mobile + 1 laptop), pay-first no trial, via Razorpay on web pricing page
 
 ## Order of work
 1. Clickable prototype (Muse Space: yoloday) — validate look/feel

@@ -20,16 +20,12 @@
           "imageWidth": 200,
           "resizeMode": "contain"
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "scheme": "yoloday",
     "slug": "yoloday",
     "userInterfaceStyle": "light",
-    "version": "0.1.0",
-    "extra": {
-      "eas": {
-        "projectId": "27c3e91b-b58f-4651-a3e1-e0ba11b4a8ab"
-      }
-    }
+    "version": "0.1.0"
   }
 }

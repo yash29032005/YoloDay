@@ -89,3 +89,46 @@ body {
 }
 
 .add-row input::placeholder { color: var(--muted); }
+
+/* Auth / paywall gates */
+.gate {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  padding: 32px 20px; background: var(--black);
+}
+.gate-card {
+  width: 100%; max-width: 380px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 22px; padding: 36px 32px;
+  display: flex; flex-direction: column; gap: 14px; text-align: center;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.gate-duck { width: 84px; height: 53px; object-fit: contain; margin: 0 auto; }
+.gate-card h1 { font-size: 26px; }
+.gate-btn {
+  padding: 13px 20px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--black); color: var(--white); font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.gate-btn:hover { border-color: var(--yellow); }
+.gate-btn:disabled { opacity: 0.55; cursor: default; }
+.gate-btn-primary { background: var(--yellow); border-color: var(--yellow); color: var(--black); }
+.gate-input {
+  padding: 13px 16px; font-size: 16px; color: var(--white); text-align: center;
+  background: var(--black); border: 1px solid var(--border); border-radius: 14px; outline: none;
+}
+.gate-input:focus { border-color: var(--yellow); }
+.gate-input::placeholder { color: var(--muted); }
+.gate-code { letter-spacing: 6px; font-weight: 700; }
+.gate-divider { color: var(--muted); font-size: 13px; }
+.gate-link {
+  background: none; border: 0; color: var(--yellow); font-size: 14px;
+  font-weight: 600; cursor: pointer; padding: 2px;
+}
+.gate-error { color: var(--yellow); font-size: 14px; }
+
+.side-sync { margin-top: auto; font-size: 12px; color: var(--muted); }
+.side-sync + .side-date { margin-top: 0; }
+
+.device-conflict { border-color: var(--yellow); }
+.conflict-actions { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
+
+.settings-card { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-bottom: 16px; }
+.settings-card h2 { margin-bottom: 0; }

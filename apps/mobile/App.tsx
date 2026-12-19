@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
+  Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +13,17 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as AuthSession from 'expo-auth-session';
+import * as Crypto from 'expo-crypto';
+import * as WebBrowser from 'expo-web-browser';
+
+// Required so the OAuth browser tab can hand the redirect back to the app.
+WebBrowser.maybeCompleteAuthSession();
+
+const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL ?? 'https://yoloday.onrender.com').replace(/\/+$/, '');
+const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ?? '';
+const GITHUB_CLIENT_ID = process.env.EXPO_PUBLIC_GITHUB_CLIENT_ID ?? '';
 
 type Lang = 'en' | 'hi';
 type Box = 'now' | 'important' | 'later' | 'someday';
@@ -67,6 +81,34 @@ const STRINGS = {
     profile: 'Profile',
     localProfile: 'Local profile',
     yourName: 'Your name',
+    loginTagline: 'Your day, at a glance.',
+    continueGoogle: 'Continue with Google',
+    continueGitHub: 'Continue with GitHub',
+    or: 'or',
+    email: 'Email',
+    sendCode: 'Send code',
+    code: '6-digit code',
+    verify: 'Verify',
+    codeSent: 'Code sent. Check your email.',
+    devCode: 'Dev code',
+    notConfigured: 'sign-in is not configured yet.',
+    apiNotConfigured: 'Server is not configured yet (EXPO_PUBLIC_API_URL).',
+    signInFailed: 'Sign-in failed. Try again.',
+    networkError: 'No connection. Try again.',
+    enterEmail: 'Enter a valid email.',
+    enterCode: 'Enter the 6-digit code.',
+    checking: 'Checking…',
+    pleaseWait: 'Please wait…',
+    paywallTitle: 'YoloDay Lifetime',
+    paywallBody: '₹99 once. Yours forever — 1 mobile + 1 laptop. No trial, no subscription.',
+    payOnWebsite: 'Pay on website',
+    paidRefresh: 'I paid — refresh',
+    stillUnpaid: 'No payment found yet for this account.',
+    logout: 'Log out',
+    lifetime: 'Lifetime',
+    deviceLimitTitle: 'Another mobile is linked',
+    deviceLimitBody: 'Your account allows 1 mobile. Replace the other mobile with this one?',
+    replaceDevice: 'Replace other mobile',
     lockScreen: 'Lock screen',
     wallpaper: 'Auto-update wallpaper',
     widget: 'Widget',
@@ -87,16 +129,16 @@ const STRINGS = {
     hints: { now: 'Focus first', important: 'Today', later: 'When free', someday: 'No rush' } as Record<Box, string>,
     lastUpdated: 'Last updated: 20 December 2026',
     privacySections: [
-      { h: 'What we store', b: 'Your tasks, profile name, language, and settings are stored only on this device. YoloDay works fully offline, and your day never leaves your phone unless you choose to sync it.' },
+      { h: 'What we store', b: 'Your tasks, profile, language, and settings are stored on this device and synced to your YoloDay account so your mobile and laptop stay in step. YoloDay also works offline; changes sync when you are back online.' },
       { h: "What we don't collect", b: 'We do not collect analytics, advertising identifiers, location, contacts, or usage tracking. There are no ads and no third-party trackers in the app.' },
-      { h: 'Sync and integrations', b: 'Sync is optional. If you connect services such as Google Calendar, Slack, Confluence, or Jira from the YoloDay desktop app, access is granted through official OAuth sign-in — we never see or store your password. Only the events and items needed to build your day are read, and you can disconnect a service at any time.' },
+      { h: 'Sync and integrations', b: 'If you connect services such as Google Calendar, Slack, Confluence, or Jira from the YoloDay desktop app, access is granted through official OAuth sign-in — we never see or store your password. Only the events and items needed to build your day are read, and you can disconnect a service at any time.' },
       { h: 'Permissions', b: 'Notifications are used only for your morning summary and task reminders. Wallpaper access is used only to set your lock-screen day when auto-update is on. Each permission can be turned off in Settings or in your phone settings.' },
       { h: 'Your control', b: 'You can edit or delete any task at any time. Deleting the app permanently deletes all data stored on this device. If you use sync, disconnecting a service stops all further access to it.' },
       { h: 'Contact', b: 'Questions about privacy? Reach us from the YoloDay website. We will update this page whenever our practices change.' },
     ],
     helpSections: [
-      { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. No account is needed to begin.' },
-      { h: 'Adding tasks', b: 'Type in the Add a task field, choose a box, and tap Add. Tap any task to tick it off; tap again to undo. Your tasks are saved automatically on this device.' },
+      { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. Sign in, unlock Lifetime once (₹99), and your day syncs across 1 mobile + 1 laptop.' },
+      { h: 'Adding tasks', b: 'Type in the Add a task field, choose a box, and tap Add. Tap any task to tick it off; tap again to undo. Your tasks are saved automatically on this device and synced to your account.' },
       { h: 'The four boxes', b: 'Now — focus first. Important — must happen today. Later — when you are free. Someday — no rush. Keeping Now small is the secret: three tasks maximum is a good rule.' },
       { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app, on the widget, or on the screensaver. The wallpaper refreshes automatically when your tasks change.' },
       { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance and tick tasks without opening the app. Long-press your home screen, choose Widgets, and select YoloDay.' },
@@ -121,6 +163,34 @@ const STRINGS = {
     profile: 'प्रोफ़ाइल',
     localProfile: 'स्थानीय प्रोफ़ाइल',
     yourName: 'आपका नाम',
+    loginTagline: 'आपका दिन, एक नज़र में।',
+    continueGoogle: 'Google से जारी रखें',
+    continueGitHub: 'GitHub से जारी रखें',
+    or: 'या',
+    email: 'ईमेल',
+    sendCode: 'कोड भेजें',
+    code: '6-अंकों का कोड',
+    verify: 'सत्यापित करें',
+    codeSent: 'कोड भेजा गया। अपना ईमेल देखें।',
+    devCode: 'Dev कोड',
+    notConfigured: 'साइन-इन अभी कॉन्फ़िगर नहीं है।',
+    apiNotConfigured: 'सर्वर अभी कॉन्फ़िगर नहीं है (EXPO_PUBLIC_API_URL)।',
+    signInFailed: 'साइन-इन विफल रहा। फिर प्रयास करें।',
+    networkError: 'कनेक्शन नहीं है। फिर प्रयास करें।',
+    enterEmail: 'सही ईमेल डालें।',
+    enterCode: '6-अंकों का कोड डालें।',
+    checking: 'जाँच हो रही है…',
+    pleaseWait: 'कृपया प्रतीक्षा करें…',
+    paywallTitle: 'YoloDay Lifetime',
+    paywallBody: '₹99 एक बार। हमेशा आपका — 1 मोबाइल + 1 लैपटॉप। कोई ट्रायल नहीं, कोई सब्सक्रिप्शन नहीं।',
+    payOnWebsite: 'वेबसाइट पर भुगतान करें',
+    paidRefresh: 'भुगतान किया — रिफ़्रेश करें',
+    stillUnpaid: 'इस खाते के लिए अभी भुगतान नहीं मिला।',
+    logout: 'लॉग आउट',
+    lifetime: 'Lifetime',
+    deviceLimitTitle: 'एक अन्य मोबाइल जुड़ा है',
+    deviceLimitBody: 'आपके खाते में 1 मोबाइल अनुमत है। अन्य मोबाइल को इससे बदलें?',
+    replaceDevice: 'अन्य मोबाइल बदलें',
     lockScreen: 'लॉक स्क्रीन',
     wallpaper: 'वॉलपेपर अपने आप बदलें',
     widget: 'विजेट',
@@ -141,16 +211,16 @@ const STRINGS = {
     hints: { now: 'पहले यह', important: 'आज', later: 'समय मिलने पर', someday: 'कोई जल्दी नहीं' } as Record<Box, string>,
     lastUpdated: 'अंतिम अपडेट: 20 दिसंबर 2026',
     privacySections: [
-      { h: 'हम क्या संग्रहीत करते हैं', b: 'आपके कार्य, प्रोफ़ाइल नाम, भाषा और सेटिंग्स केवल इस डिवाइस पर संग्रहीत होते हैं। YoloDay पूरी तरह ऑफ़लाइन काम करता है, और जब तक आप सिंक न चुनें, आपका दिन आपके फ़ोन से बाहर नहीं जाता।' },
+      { h: 'हम क्या संग्रहीत करते हैं', b: 'आपके कार्य, प्रोफ़ाइल, भाषा और सेटिंग्स इस डिवाइस पर संग्रहीत होते हैं और आपके YoloDay खाते से सिंक होते हैं ताकि मोबाइल और लैपटॉप एक साथ रहें। YoloDay ऑफ़लाइन भी काम करता है; बदलाव ऑनलाइन होने पर सिंक होते हैं।' },
       { h: 'हम क्या एकत्र नहीं करते', b: 'हम एनालिटिक्स, विज्ञापन पहचानकर्ता, स्थान, संपर्क या उपयोग ट्रैकिंग एकत्र नहीं करते। ऐप में कोई विज्ञापन और कोई थर्ड-पार्टी ट्रैकर नहीं है।' },
-      { h: 'सिंक और एकीकरण', b: 'सिंक वैकल्पिक है। यदि आप YoloDay डेस्कटॉप ऐप से Google Calendar, Slack, Confluence या Jira जैसी सेवाएँ जोड़ते हैं, तो पहुँच आधिकारिक OAuth साइन-इन से मिलती है — हम आपका पासवर्ड कभी नहीं देखते या संग्रहीत नहीं करते। केवल आपके दिन के लिए आवश्यक इवेंट और आइटम पढ़े जाते हैं, और आप किसी भी समय सेवा डिस्कनेक्ट कर सकते हैं।' },
+      { h: 'सिंक और एकीकरण', b: 'यदि आप YoloDay डेस्कटॉप ऐप से Google Calendar, Slack, Confluence या Jira जैसी सेवाएँ जोड़ते हैं, तो पहुँच आधिकारिक OAuth साइन-इन से मिलती है — हम आपका पासवर्ड कभी नहीं देखते या संग्रहीत नहीं करते। केवल आपके दिन के लिए आवश्यक इवेंट और आइटम पढ़े जाते हैं, और आप किसी भी समय सेवा डिस्कनेक्ट कर सकते हैं।' },
       { h: 'अनुमतियाँ', b: 'सूचनाएँ केवल आपके सुबह के सारांश और कार्य अनुस्मारक के लिए उपयोग होती हैं। वॉलपेपर पहुँच केवल तब उपयोग होती है जब ऑटो-अपडेट चालू हो और आपका लॉक-स्क्रीन दिन सेट करना हो। प्रत्येक अनुमति सेटिंग्स या फ़ोन सेटिंग्स में बंद की जा सकती है।' },
       { h: 'आपका नियंत्रण', b: 'आप किसी भी कार्य को कभी भी बदल या हटा सकते हैं। ऐप हटाने से इस डिवाइस पर संग्रहीत सारा डेटा स्थायी रूप से हट जाता है। यदि आप सिंक उपयोग करते हैं, तो सेवा डिस्कनेक्ट करने से उसकी आगे की पहुँच बंद हो जाती है।' },
       { h: 'संपर्क', b: 'गोपनीयता पर प्रश्न हैं? YoloDay वेबसाइट से हमसे संपर्क करें। हमारी प्रथाएँ बदलने पर हम यह पृष्ठ अपडेट करेंगे।' },
     ],
     helpSections: [
-      { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। शुरू करने के लिए खाता आवश्यक नहीं है।' },
-      { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें, बॉक्स चुनें और जोड़ें पर टैप करें। किसी कार्य को टिक करने के लिए उस पर टैप करें; वापस करने के लिए फिर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं।' },
+      { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। साइन इन करें, एक बार Lifetime (₹99) अनलॉक करें, और आपका दिन 1 मोबाइल + 1 लैपटॉप पर सिंक रहेगा।' },
+      { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें, बॉक्स चुनें और जोड़ें पर टैप करें। किसी कार्य को टिक करने के लिए उस पर टैप करें; वापस करने के लिए फिर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
       { h: 'चार बॉक्स', b: 'अभी — पहले ध्यान दें। महत्वपूर्ण — आज होना ही चाहिए। बाद में — समय मिलने पर। कभी — कोई जल्दी नहीं। अभी बॉक्स छोटा रखना ही रहस्य है: अधिकतम तीन कार्य अच्छा नियम है।' },
       { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप, विजेट या स्क्रीनसेवर में टिक करें। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
       { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने और ऐप खोले बिना कार्य टिक करने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
@@ -169,18 +239,135 @@ interface Task {
   title: string;
   box: Box;
   done: boolean;
+  /** Epoch ms of last edit; 0 = untouched local seed (never pushed). */
+  updatedAt: number;
 }
 
 const BOX_IDS: Box[] = ['now', 'important', 'later', 'someday'];
 
 const seed: Task[] = [
-  { id: '1', title: 'Review pull requests', box: 'now', done: false },
-  { id: '2', title: 'Team standup — 11:00', box: 'important', done: false },
-  { id: '3', title: 'Update project docs', box: 'later', done: false },
-  { id: '4', title: 'Learn a new framework', box: 'someday', done: true },
+  { id: '1', title: 'Review pull requests', box: 'now', done: false, updatedAt: 0 },
+  { id: '2', title: 'Team standup — 11:00', box: 'important', done: false, updatedAt: 0 },
+  { id: '3', title: 'Update project docs', box: 'later', done: false, updatedAt: 0 },
+  { id: '4', title: 'Learn a new framework', box: 'someday', done: true, updatedAt: 0 },
 ];
 
 const STORAGE_KEY = 'yoloday-state-v1';
+const AUTH_KEY = 'yoloday-auth-v1';
+const DEVICE_KEY = 'yoloday-device-id';
+
+type AuthState = 'loading' | 'login' | 'paywall' | 'device-limit' | 'ready';
+
+interface User {
+  id?: string;
+  email?: string;
+  name?: string;
+  entitlement?: { lifetime?: boolean };
+  lifetime?: boolean;
+}
+
+function isLifetime(user: User | null): boolean {
+  return Boolean(user?.entitlement?.lifetime ?? user?.lifetime);
+}
+
+/** Accepts `{ user }` or a bare user object, per backend response shape. */
+function normalizeUser(raw: unknown): User | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const inner = (obj.user && typeof obj.user === 'object' ? obj.user : obj) as Record<string, unknown>;
+  const entitlement =
+    inner.entitlement && typeof inner.entitlement === 'object'
+      ? (inner.entitlement as Record<string, unknown>)
+      : null;
+  return {
+    id: typeof inner.id === 'string' ? inner.id : typeof inner._id === 'string' ? inner._id : undefined,
+    email: typeof inner.email === 'string' ? inner.email : undefined,
+    name:
+      typeof inner.name === 'string'
+        ? inner.name
+        : typeof inner.displayName === 'string'
+          ? inner.displayName
+          : undefined,
+    entitlement: { lifetime: Boolean(entitlement?.lifetime ?? inner.lifetime) },
+  };
+}
+
+function extractToken(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  for (const key of ['token', 'accessToken', 'jwt']) {
+    if (typeof obj[key] === 'string' && obj[key]) return obj[key] as string;
+  }
+  return null;
+}
+
+interface ApiResult {
+  status: number;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any;
+}
+
+/** Throws only on network failure / timeout; HTTP errors come back as status. */
+async function apiFetch(
+  path: string,
+  opts: { method?: string; body?: unknown; token?: string | null } = {},
+): Promise<ApiResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(`${API_URL}${path}`, {
+      method: opts.method ?? 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+      },
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      signal: controller.signal,
+    });
+    let data: unknown = null;
+    try {
+      data = await res.json();
+    } catch {
+      // Empty / non-JSON body is fine; status carries the meaning.
+    }
+    return { status: res.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function apiErrorMessage(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const obj = data as Record<string, unknown>;
+  if (typeof obj.error === 'string') return obj.error;
+  if (typeof obj.message === 'string') return obj.message;
+  return null;
+}
+
+function normalizeTask(raw: unknown): Task | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || typeof obj.title !== 'string') return null;
+  const box = BOX_IDS.includes(obj.box as Box) ? (obj.box as Box) : 'now';
+  let updatedAt = 0;
+  if (typeof obj.updatedAt === 'number') updatedAt = obj.updatedAt;
+  else if (typeof obj.updatedAt === 'string') updatedAt = Date.parse(obj.updatedAt) || 0;
+  return { id: obj.id, title: obj.title, box, done: Boolean(obj.done), updatedAt };
+}
+
+/** Union merge, last-write-wins per task id by updatedAt. */
+function mergeTasks(local: Task[], remote: Task[]): Task[] {
+  // Untouched seed + real account tasks: drop the seed, keep the account's day.
+  const localIsSeed = local.length > 0 && local.every((task) => task.updatedAt === 0);
+  if (localIsSeed && remote.length > 0) return remote;
+  const byId = new Map<string, Task>();
+  for (const task of local) byId.set(task.id, task);
+  for (const task of remote) {
+    const existing = byId.get(task.id);
+    if (!existing || task.updatedAt >= existing.updatedAt) byId.set(task.id, task);
+  }
+  return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+}
 
 interface SettingsState {
   wallpaper: boolean;
@@ -280,33 +467,291 @@ export default function App() {
   const [box, setBox] = useState<Box>('now');
   const loaded = useRef(false);
 
+  const [authState, setAuthState] = useState<AuthState>('loading');
+  const [user, setUser] = useState<User | null>(null);
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [devCode, setDevCode] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authInfo, setAuthInfo] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const tokenRef = useRef<string | null>(null);
+  const userRef = useRef<User | null>(null);
+  const deviceIdRef = useRef<string | null>(null);
+  const tasksRef = useRef<Task[]>(seed);
+  const authStateRef = useRef<AuthState>('loading');
+  /** True once a pull succeeded this session; pushes wait for it so a stale
+   *  local list can never overwrite newer tasks from the laptop. */
+  const syncReadyRef = useRef(false);
+  const pullPromiseRef = useRef<Promise<boolean> | null>(null);
+  const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const c = COLORS;
   const t: Strings = STRINGS[lang];
   const styles = useMemo(() => makeStyles(c), [c]);
 
-  // Load persisted state once.
+  const setAuth = (next: AuthState) => {
+    authStateRef.current = next;
+    setAuthState(next);
+  };
+
+  const persistAuth = async (token: string, nextUser: User | null) => {
+    tokenRef.current = token;
+    userRef.current = nextUser;
+    setUser(nextUser);
+    if (nextUser?.name) setName(nextUser.name);
+    await AsyncStorage.setItem(AUTH_KEY, JSON.stringify({ token, user: nextUser })).catch(() => {});
+  };
+
+  const clearAuth = async () => {
+    tokenRef.current = null;
+    userRef.current = null;
+    syncReadyRef.current = false;
+    setUser(null);
+    await AsyncStorage.removeItem(AUTH_KEY).catch(() => {});
+  };
+
+  /** Manual logout flushes pending task edits first; local tasks are then
+   *  cleared so the next account on this phone never sees/merges them. */
+  const logout = async () => {
+    const token = tokenRef.current;
+    if (token && isLifetime(userRef.current) && syncReadyRef.current) {
+      try {
+        await apiFetch('/api/tasks', {
+          method: 'PUT',
+          token,
+          body: { tasks: tasksRef.current.filter((task) => task.updatedAt > 0) },
+        });
+      } catch {
+        // Offline logout still proceeds; server copy remains.
+      }
+    }
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    await clearAuth();
+    setTasks([]);
+    tasksRef.current = [];
+    setCode('');
+    setDevCode(null);
+    setAuthError(null);
+    setAuthInfo(null);
+    setPage('today');
+    setAuth('login');
+  };
+
+  const pullTasks = (token: string): Promise<boolean> => {
+    if (pullPromiseRef.current) return pullPromiseRef.current;
+    const promise = (async (): Promise<boolean> => {
+      try {
+        const { status, data } = await apiFetch('/api/tasks', { token });
+        if (status === 401) {
+          await logout();
+          return false;
+        }
+        if (status < 200 || status >= 300) return false;
+        const rawList = Array.isArray(data) ? data : Array.isArray(data?.tasks) ? data.tasks : [];
+        const remote = rawList
+          .map(normalizeTask)
+          .filter((task: Task | null): task is Task => task !== null);
+        const merged = mergeTasks(tasksRef.current, remote);
+        tasksRef.current = merged;
+        setTasks(merged);
+        syncReadyRef.current = true;
+        return true;
+      } catch {
+        return false; // Offline: keep local tasks, retry next start/edit.
+      } finally {
+        pullPromiseRef.current = null;
+      }
+    })();
+    pullPromiseRef.current = promise;
+    return promise;
+  };
+
+  const pushTasks = async () => {
+    const token = tokenRef.current;
+    if (!token || !isLifetime(userRef.current) || authStateRef.current !== 'ready') return;
+    if (!syncReadyRef.current) {
+      const pulled = await pullTasks(token);
+      if (!pulled) return;
+    }
+    try {
+      const { status } = await apiFetch('/api/tasks', {
+        method: 'PUT',
+        token,
+        body: { tasks: tasksRef.current.filter((task) => task.updatedAt > 0) },
+      });
+      if (status === 401) await logout();
+    } catch {
+      // Offline: local AsyncStorage copy is the fallback; next edit/start retries.
+    }
+  };
+
+  const registerDevice = async (
+    token: string,
+    replace = false,
+  ): Promise<'ok' | 'limit' | 'unauthorized' | 'error'> => {
+    try {
+      const { status, data } = await apiFetch('/api/devices', {
+        method: 'POST',
+        token,
+        body: {
+          id: deviceIdRef.current,
+          platform: 'mobile',
+          name: Platform.OS,
+          ...(replace ? { replace: true } : {}),
+        },
+      });
+      if (status === 401) return 'unauthorized';
+      if (status === 409 || data?.code === 'DEVICE_LIMIT' || data?.error === 'DEVICE_LIMIT') {
+        return 'limit';
+      }
+      return status >= 200 && status < 300 ? 'ok' : 'error';
+    } catch {
+      return 'error'; // Offline: don't block the app; retried next start.
+    }
+  };
+
+  /** Gate after any successful login / session restore. */
+  const enterSession = async (token: string, nextUser: User | null) => {
+    await persistAuth(token, nextUser);
+    setAuthError(null);
+    if (!isLifetime(nextUser)) {
+      setAuth('paywall');
+      return;
+    }
+    const device = await registerDevice(token);
+    if (device === 'unauthorized') {
+      await logout();
+      return;
+    }
+    if (device === 'limit') {
+      setAuth('device-limit');
+      return;
+    }
+    setAuth('ready');
+    void pullTasks(token);
+  };
+
+  const refreshMe = async (fromPaywall = false) => {
+    const token = tokenRef.current;
+    if (!token) return;
+    setBusy('refresh');
+    setAuthError(null);
+    setAuthInfo(null);
+    try {
+      const { status, data } = await apiFetch('/api/me', { token });
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        setAuthError(apiErrorMessage(data) ?? t.signInFailed);
+        return;
+      }
+      const fresh = normalizeUser(data);
+      if (fromPaywall && !isLifetime(fresh)) {
+        await persistAuth(token, fresh);
+        setAuthInfo(t.stillUnpaid);
+        return;
+      }
+      await enterSession(token, fresh);
+    } catch {
+      setAuthError(t.networkError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Load persisted state + restore session once.
   useEffect(() => {
     (async () => {
+      let storedToken: string | null = null;
+      let storedUser: User | null = null;
       try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        const [raw, rawAuth, rawDevice] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY),
+          AsyncStorage.getItem(AUTH_KEY),
+          AsyncStorage.getItem(DEVICE_KEY),
+        ]);
         if (raw) {
           const s = JSON.parse(raw);
-          if (Array.isArray(s.tasks)) setTasks(s.tasks);
+          if (Array.isArray(s.tasks)) {
+            const restored: Task[] = s.tasks
+              .map(normalizeTask)
+              .filter((task: Task | null): task is Task => task !== null);
+            // Legacy tasks have no updatedAt; treat them as real local edits.
+            const legacy = s.tasks.some(
+              (task: { updatedAt?: unknown }) => task && task.updatedAt === undefined,
+            );
+            const withStamps = legacy
+              ? restored.map((task) => ({ ...task, updatedAt: task.updatedAt || 1 }))
+              : restored;
+            tasksRef.current = withStamps;
+            setTasks(withStamps);
+          }
           if (s.settings) setSettings((v) => ({ ...v, ...s.settings }));
           // Legacy saved theme is ignored: fixed black/yellow theme now.
           if (s.lang === 'en' || s.lang === 'hi') setLang(s.lang);
           if (typeof s.name === 'string') setName(s.name);
         }
+        if (rawAuth) {
+          const parsed = JSON.parse(rawAuth);
+          if (typeof parsed?.token === 'string') storedToken = parsed.token;
+          storedUser = normalizeUser(parsed?.user);
+        }
+        deviceIdRef.current = rawDevice || Crypto.randomUUID();
+        if (!rawDevice) {
+          await AsyncStorage.setItem(DEVICE_KEY, deviceIdRef.current).catch(() => {});
+        }
       } catch {
         // Corrupt storage: keep defaults.
+        if (!deviceIdRef.current) deviceIdRef.current = Crypto.randomUUID();
       } finally {
         loaded.current = true;
       }
+
+      if (!storedToken) {
+        setAuth('login');
+        return;
+      }
+      tokenRef.current = storedToken;
+      userRef.current = storedUser;
+      setUser(storedUser);
+      if (!API_URL) {
+        // Can't verify; fall back to cached entitlement.
+        if (storedUser) await enterSession(storedToken, storedUser);
+        else setAuth('login');
+        return;
+      }
+      try {
+        const { status, data } = await apiFetch('/api/me', { token: storedToken });
+        if (status === 401) {
+          await logout();
+          return;
+        }
+        if (status >= 200 && status < 300) {
+          await enterSession(storedToken, normalizeUser(data) ?? storedUser);
+          return;
+        }
+        throw new Error(`me ${status}`);
+      } catch {
+        // Offline / server error: cached user decides the gate.
+        if (storedUser) await enterSession(storedToken, storedUser);
+        else {
+          setAuthError(t.networkError);
+          setAuth('login');
+        }
+      }
     })();
+    // Session restore runs once; helpers read refs, not stale state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Persist on every change after initial load.
+  // Persist locally on every change after initial load (offline fallback),
+  // and push to the account debounced while signed in with Lifetime.
   useEffect(() => {
+    tasksRef.current = tasks;
     if (!loaded.current) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
@@ -314,18 +759,195 @@ export default function App() {
     ).catch(() => {});
   }, [tasks, settings, lang, name]);
 
+  useEffect(() => {
+    if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = setTimeout(() => {
+      void pushTasks();
+    }, 1000);
+    return () => {
+      if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    };
+    // pushTasks reads refs; re-arm only on task/auth changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, authState, user]);
+
+  const handleAuthResponse = async (status: number, data: unknown): Promise<boolean> => {
+    const token = extractToken(data);
+    if (status < 200 || status >= 300 || !token) {
+      setAuthError(apiErrorMessage(data) ?? t.signInFailed);
+      return false;
+    }
+    // Login responses may omit entitlement; /api/me is the source of truth.
+    let nextUser = normalizeUser(data);
+    try {
+      const me = await apiFetch('/api/me', { token });
+      if (me.status >= 200 && me.status < 300) nextUser = normalizeUser(me.data) ?? nextUser;
+    } catch {
+      // Keep the login response user; gate rechecks on refresh/restart.
+    }
+    await enterSession(token, nextUser);
+    return true;
+  };
+
+  const oauthLogin = async (provider: 'google' | 'github') => {
+    const label = provider === 'google' ? 'Google' : 'GitHub';
+    const clientId = provider === 'google' ? GOOGLE_CLIENT_ID : GITHUB_CLIENT_ID;
+    setAuthError(null);
+    setAuthInfo(null);
+    if (!clientId) {
+      setAuthError(`${label} ${t.notConfigured}`);
+      return;
+    }
+    if (!API_URL) {
+      setAuthError(t.apiNotConfigured);
+      return;
+    }
+    setBusy(provider);
+    try {
+      const redirectUri = AuthSession.makeRedirectUri({ scheme: 'yoloday', path: 'auth' });
+      const request = new AuthSession.AuthRequest({
+        clientId,
+        redirectUri,
+        responseType: AuthSession.ResponseType.Code,
+        // Backend exchanges the code with the client secret, so no PKCE
+        // challenge (the verifier would never reach the backend).
+        usePKCE: false,
+        scopes:
+          provider === 'google'
+            ? ['openid', 'profile', 'email']
+            : ['read:user', 'user:email'],
+        extraParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
+      });
+      const result = await request.promptAsync({
+        authorizationEndpoint:
+          provider === 'google'
+            ? 'https://accounts.google.com/o/oauth2/v2/auth'
+            : 'https://github.com/login/oauth/authorize',
+      });
+      if (result.type === 'cancel' || result.type === 'dismiss') return;
+      if (result.type !== 'success' || !result.params.code) {
+        setAuthError(t.signInFailed);
+        return;
+      }
+      const { status, data } = await apiFetch(`/api/auth/${provider}`, {
+        method: 'POST',
+        body: { code: result.params.code, redirectUri },
+      });
+      await handleAuthResponse(status, data);
+    } catch {
+      setAuthError(t.networkError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const requestEmailCode = async () => {
+    const trimmed = email.trim().toLowerCase();
+    setAuthError(null);
+    setAuthInfo(null);
+    setDevCode(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setAuthError(t.enterEmail);
+      return;
+    }
+    if (!API_URL) {
+      setAuthError(t.apiNotConfigured);
+      return;
+    }
+    setBusy('send-code');
+    try {
+      const { status, data } = await apiFetch('/api/auth/email/request', {
+        method: 'POST',
+        body: { email: trimmed },
+      });
+      if (status < 200 || status >= 300) {
+        setAuthError(apiErrorMessage(data) ?? t.signInFailed);
+        return;
+      }
+      setAuthInfo(t.codeSent);
+      if (typeof data?.devCode === 'string' && data.devCode) {
+        setDevCode(data.devCode);
+        setCode(data.devCode);
+      }
+    } catch {
+      setAuthError(t.networkError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const verifyEmailCode = async () => {
+    const trimmed = email.trim().toLowerCase();
+    setAuthError(null);
+    setAuthInfo(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setAuthError(t.enterEmail);
+      return;
+    }
+    if (!/^\d{6}$/.test(code.trim())) {
+      setAuthError(t.enterCode);
+      return;
+    }
+    if (!API_URL) {
+      setAuthError(t.apiNotConfigured);
+      return;
+    }
+    setBusy('verify');
+    try {
+      const { status, data } = await apiFetch('/api/auth/email/verify', {
+        method: 'POST',
+        body: { email: trimmed, code: code.trim() },
+      });
+      await handleAuthResponse(status, data);
+    } catch {
+      setAuthError(t.networkError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const replaceDevice = async () => {
+    const token = tokenRef.current;
+    if (!token) return;
+    setBusy('replace-device');
+    setAuthError(null);
+    try {
+      const result = await registerDevice(token, true);
+      if (result === 'unauthorized') {
+        await logout();
+        return;
+      }
+      if (result === 'limit') {
+        setAuthError(t.signInFailed);
+        return;
+      }
+      setAuth('ready');
+      void pullTasks(token);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const flip = (key: keyof SettingsState) =>
     setSettings((v) => ({ ...v, [key]: !v[key] }));
 
   const add = () => {
     const title = draft.trim();
     if (!title) return;
-    setTasks((v) => [{ id: Date.now().toString(), title, box, done: false }, ...v]);
+    setTasks((v) => [
+      { id: Crypto.randomUUID(), title, box, done: false, updatedAt: Date.now() },
+      ...v,
+    ]);
     setDraft('');
   };
 
   const toggleTask = (id: string) =>
-    setTasks((v) => v.map((task) => (task.id === id ? { ...task, done: !task.done } : task)));
+    setTasks((v) =>
+      v.map((task) =>
+        task.id === id ? { ...task, done: !task.done, updatedAt: Date.now() } : task,
+      ),
+    );
 
   const done = tasks.filter((task) => task.done).length;
   const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
@@ -334,6 +956,194 @@ export default function App() {
     day: 'numeric',
     month: 'long',
   });
+
+  if (authState !== 'ready') {
+    const authMessages = (
+      <>
+        {authError ? <Text style={styles.authError}>{authError}</Text> : null}
+        {authInfo ? <Text style={styles.authInfo}>{authInfo}</Text> : null}
+        {devCode ? (
+          <Text style={styles.authInfo}>
+            {t.devCode}: {devCode}
+          </Text>
+        ) : null}
+      </>
+    );
+    return (
+      <View style={styles.screen}>
+        <StatusBar style="light" />
+        <ScrollView contentContainerStyle={styles.authContent} keyboardShouldPersistTaps="handled">
+          <Pressable
+            onPress={() => setLang(lang === 'en' ? 'hi' : 'en')}
+            style={styles.langToggle}
+            hitSlop={8}
+            accessibilityLabel={t.language}
+          >
+            <Text style={styles.langToggleText}>{lang === 'en' ? 'हिन्दी' : 'English'}</Text>
+          </Pressable>
+          <Image
+            source={require('./assets/duck.png')}
+            style={styles.authDuck}
+            resizeMode="contain"
+          />
+          <Text style={styles.authTitle}>YoloDay</Text>
+
+          {authState === 'loading' && (
+            <View style={styles.authLoading}>
+              <ActivityIndicator color={c.yellow} />
+              <Text style={styles.authTagline}>{t.checking}</Text>
+            </View>
+          )}
+
+          {authState === 'login' && (
+            <>
+              <Text style={styles.authTagline}>{t.loginTagline}</Text>
+              <View style={styles.authCard}>
+                <Pressable
+                  onPress={() => void oauthLogin('google')}
+                  disabled={busy !== null}
+                  style={({ pressed }) => [
+                    styles.oauthBtn,
+                    (pressed || busy !== null) && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.oauthBtnText}>
+                    {busy === 'google' ? t.pleaseWait : t.continueGoogle}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void oauthLogin('github')}
+                  disabled={busy !== null}
+                  style={({ pressed }) => [
+                    styles.oauthBtn,
+                    (pressed || busy !== null) && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.oauthBtnText}>
+                    {busy === 'github' ? t.pleaseWait : t.continueGitHub}
+                  </Text>
+                </Pressable>
+                <View style={styles.dividerRow}>
+                  <View style={styles.dividerLine} />
+                  <Text style={styles.dividerText}>{t.or}</Text>
+                  <View style={styles.dividerLine} />
+                </View>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder={t.email}
+                  placeholderTextColor={c.faint}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  style={styles.authInput}
+                />
+                <Pressable
+                  onPress={() => void requestEmailCode()}
+                  disabled={busy !== null}
+                  style={({ pressed }) => [
+                    styles.secondaryBtn,
+                    (pressed || busy !== null) && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.secondaryBtnText}>
+                    {busy === 'send-code' ? t.pleaseWait : t.sendCode}
+                  </Text>
+                </Pressable>
+                <TextInput
+                  value={code}
+                  onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder={t.code}
+                  placeholderTextColor={c.faint}
+                  keyboardType="number-pad"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  style={styles.authInput}
+                />
+                <Pressable
+                  onPress={() => void verifyEmailCode()}
+                  disabled={busy !== null}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    (pressed || busy !== null) && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {busy === 'verify' ? t.pleaseWait : t.verify}
+                  </Text>
+                </Pressable>
+                {authMessages}
+              </View>
+            </>
+          )}
+
+          {authState === 'paywall' && (
+            <>
+              <Text style={styles.authTagline}>{t.paywallTitle}</Text>
+              <Text style={styles.paywallPrice}>₹99</Text>
+              <Text style={styles.paywallBody}>{t.paywallBody}</Text>
+              {user?.email ? <Text style={styles.authInfo}>{user.email}</Text> : null}
+              <View style={styles.authCard}>
+                <Pressable
+                  onPress={() => {
+                    Linking.openURL(`${WEB_URL}/pricing`).catch(() =>
+                      setAuthError(t.networkError),
+                    );
+                  }}
+                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.primaryBtnText}>{t.payOnWebsite}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void refreshMe(true)}
+                  disabled={busy !== null}
+                  style={({ pressed }) => [
+                    styles.secondaryBtn,
+                    (pressed || busy !== null) && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.secondaryBtnText}>
+                    {busy === 'refresh' ? t.pleaseWait : t.paidRefresh}
+                  </Text>
+                </Pressable>
+                {authMessages}
+              </View>
+              <Pressable onPress={() => void logout()} hitSlop={8} style={styles.logoutLink}>
+                <Text style={styles.logoutLinkText}>{t.logout}</Text>
+              </Pressable>
+            </>
+          )}
+
+          {authState === 'device-limit' && (
+            <>
+              <Text style={styles.authTagline}>{t.deviceLimitTitle}</Text>
+              <Text style={styles.paywallBody}>{t.deviceLimitBody}</Text>
+              {user?.email ? <Text style={styles.authInfo}>{user.email}</Text> : null}
+              <View style={styles.authCard}>
+                <Pressable
+                  onPress={() => void replaceDevice()}
+                  disabled={busy !== null}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    (pressed || busy !== null) && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {busy === 'replace-device' ? t.pleaseWait : t.replaceDevice}
+                  </Text>
+                </Pressable>
+                {authMessages}
+              </View>
+              <Pressable onPress={() => void logout()} hitSlop={8} style={styles.logoutLink}>
+                <Text style={styles.logoutLinkText}>{t.logout}</Text>
+              </Pressable>
+            </>
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.screen}>
@@ -468,9 +1278,18 @@ export default function App() {
                   style={styles.profileNameInput}
                   returnKeyType="done"
                 />
-                <Text style={styles.profileSub}>{t.localProfile}</Text>
+                <Text style={styles.profileSub}>
+                  {user?.email ?? t.localProfile}
+                  {isLifetime(user) ? ` · ${t.lifetime}` : ''}
+                </Text>
               </View>
             </View>
+            <Pressable
+              onPress={() => void logout()}
+              style={({ pressed }) => [styles.logoutRow, pressed && styles.pressed]}
+            >
+              <Text style={styles.logoutRowText}>{t.logout}</Text>
+            </Pressable>
           </Section>
 
           <Section label={t.lockScreen} styles={styles}>
@@ -778,6 +1597,57 @@ function makeStyles(c: Palette) {
     profileText: { flex: 1, gap: 2 },
     profileNameInput: { fontSize: 17, fontWeight: '700', color: c.text, padding: 0 },
     profileSub: { fontSize: 14, color: c.muted },
+    logoutRow: {
+      borderTopWidth: 1, borderTopColor: c.border,
+      paddingVertical: 15, alignItems: 'center',
+    },
+    logoutRowText: { fontSize: 16, fontWeight: '600', color: c.yellow },
+
+    authContent: {
+      flexGrow: 1, paddingHorizontal: 24, paddingTop: 56, paddingBottom: 32,
+      alignItems: 'center', gap: 12,
+    },
+    langToggle: { alignSelf: 'flex-end', paddingVertical: 4, paddingHorizontal: 8 },
+    langToggleText: { fontSize: 14, fontWeight: '600', color: c.muted },
+    authDuck: { width: 132, height: 132, marginTop: 8 },
+    authTitle: { fontSize: 36, fontWeight: '800', letterSpacing: -0.5, color: c.text },
+    authTagline: { fontSize: 16, color: c.muted, textAlign: 'center' },
+    authLoading: { alignItems: 'center', gap: 12, marginTop: 24 },
+    authCard: {
+      alignSelf: 'stretch', marginTop: 16, gap: 12,
+      backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border,
+      padding: 18,
+    },
+    oauthBtn: {
+      backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 14,
+      paddingVertical: 14, alignItems: 'center',
+    },
+    oauthBtnText: { fontSize: 16, fontWeight: '600', color: c.text },
+    dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 2 },
+    dividerLine: { flex: 1, height: 1, backgroundColor: c.border },
+    dividerText: { fontSize: 13, fontWeight: '600', color: c.faint },
+    authInput: {
+      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 14,
+      paddingHorizontal: 16, paddingVertical: 13, fontSize: 16, color: c.text,
+    },
+    primaryBtn: {
+      backgroundColor: c.yellow, borderRadius: 14,
+      paddingVertical: 14, alignItems: 'center',
+    },
+    primaryBtnText: { fontSize: 16, fontWeight: '700', color: c.onYellow },
+    secondaryBtn: {
+      backgroundColor: c.bg, borderWidth: 1, borderColor: c.yellow, borderRadius: 14,
+      paddingVertical: 14, alignItems: 'center',
+    },
+    secondaryBtnText: { fontSize: 16, fontWeight: '600', color: c.yellow },
+    authError: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: c.yellow, textAlign: 'center' },
+    authInfo: { fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center' },
+    paywallPrice: { fontSize: 52, fontWeight: '800', letterSpacing: -1, color: c.yellow, marginTop: 8 },
+    paywallBody: {
+      fontSize: 16, lineHeight: 24, color: c.muted, textAlign: 'center', paddingHorizontal: 8,
+    },
+    logoutLink: { marginTop: 8, paddingVertical: 8 },
+    logoutLinkText: { fontSize: 15, fontWeight: '600', color: c.muted, textDecorationLine: 'underline' },
 
     toggle: {
       width: 50, height: 30, borderRadius: 15, padding: 3,
