@@ -528,9 +528,18 @@ const webOrigins = (process.env.WEB_URL ?? '')
 app.use(
   cors({
     origin(origin, callback) {
-      // No Origin = native app / curl. With WEB_URL set, browsers are
-      // restricted to it; without it (dev) any origin is allowed.
-      if (!origin || webOrigins.length === 0 || webOrigins.includes(origin)) {
+      // No Origin = native app / curl. Allowed: WEB_URL origins, the
+      // production website, Tauri desktop origins, and localhost dev.
+      const allowed =
+        !origin ||
+        webOrigins.length === 0 ||
+        webOrigins.includes(origin) ||
+        origin === 'https://yoloday.onrender.com' ||
+        origin === 'tauri://localhost' ||
+        origin === 'https://tauri.localhost' ||
+        origin === 'http://tauri.localhost' ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+      if (allowed) {
         callback(null, true);
       } else {
         callback(new Error('Origin not allowed by CORS.'));
