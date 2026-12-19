@@ -1,16 +1,30 @@
 {
-  "expo": {
-    "name": "YoloDay",
-    "slug": "yoloday",
-    "version": "0.1.0",
-    "orientation": "portrait",
-    "icon": "./assets/duck.png",
-    "scheme": "yoloday",
-    "userInterfaceStyle": "light",
-    "splash": { "image": "./assets/duck.png", "resizeMode": "contain", "backgroundColor": "#FFF8EC" },
-    "android": {
-      "package": "com.yoloday.app",
-      "adaptiveIcon": { "foregroundImage": "./assets/duck.png", "backgroundColor": "#FFF8EC" }
+    "expo": {
+        "android": {
+            "adaptiveIcon": {
+                "backgroundColor": "#FFF8EC",
+                "foregroundImage": "./assets/duck.png"
+            },
+            "package": "com.yoloday.app"
+        },
+        "icon": "./assets/duck.png",
+        "name": "YoloDay",
+        "orientation": "portrait",
+        "plugins": [
+            "expo-status-bar",
+            [
+                "expo-splash-screen",
+                {
+                    "backgroundColor": "#FFF8EC",
+                    "image": "./assets/duck.png",
+                    "imageWidth": 200,
+                    "resizeMode": "contain"
+                }
+            ]
+        ],
+        "scheme": "yoloday",
+        "slug": "yoloday",
+        "userInterfaceStyle": "light",
+        "version": "0.1.0"
     }
-  }
 }
