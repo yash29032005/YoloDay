@@ -1,0 +1,195 @@
+---
+import AuthShell from '../components/AuthShell.astro';
+import OAuthButtons from '../components/OAuthButtons.astro';
+---
+
+<AuthShell title="Create account — YoloDay">
+  <!-- Step 1: name + email + password -->
+  <div id="step-form">
+    <form id="create-form" novalidate>
+      <label class="block text-sm font-medium" for="name">Name</label>
+      <input
+        id="name"
+        type="text"
+        autocomplete="name"
+        placeholder="Name"
+        class="mt-2 w-full rounded-2xl bg-black px-4 py-3 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+      />
+      <label class="mt-4 block text-sm font-medium" for="email">Email</label>
+      <input
+        id="email"
+        type="email"
+        autocomplete="email"
+        placeholder="Email"
+        class="mt-2 w-full rounded-2xl bg-black px-4 py-3 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+      />
+      <label class="mt-4 block text-sm font-medium" for="password">Password</label>
+      <input
+        id="password"
+        type="password"
+        autocomplete="new-password"
+        placeholder="Password (8+ characters)"
+        class="mt-2 w-full rounded-2xl bg-black px-4 py-3 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+      />
+      <button
+        id="create-button"
+        type="submit"
+        class="mt-5 w-full rounded-full bg-yellow px-6 py-3.5 font-semibold text-black disabled:cursor-not-allowed"
+      >
+        Create account
+      </button>
+      <p class="mt-3 text-center text-sm opacity-60">We'll email you a 6-digit code to verify.</p>
+    </form>
+
+    <OAuthButtons />
+  </div>
+
+  <!-- Step 2: verification code -->
+  <div id="step-code" class="hidden">
+    <p class="text-center text-sm opacity-70">
+      Enter the 6-digit code sent to <span id="code-email" class="text-white"></span>.
+    </p>
+    <form id="verify-form" novalidate>
+      <label class="mt-5 block text-sm font-medium" for="code">6-digit code</label>
+      <input
+        id="code"
+        type="text"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        maxlength="6"
+        placeholder="123456"
+        class="mt-2 w-full rounded-2xl bg-black px-4 py-3 tracking-[0.3em] text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+      />
+      <button
+        id="verify-button"
+        type="submit"
+        class="mt-5 w-full rounded-full bg-yellow px-6 py-3.5 font-semibold text-black disabled:cursor-not-allowed"
+      >
+        Verify &amp; continue
+      </button>
+    </form>
+    <p class="mt-4 text-center text-sm opacity-60">
+      <button id="resend-code" type="button" class="underline underline-offset-4">Resend code</button>
+      <span aria-hidden="true"> · </span>
+      <button id="back-to-form" type="button" class="underline underline-offset-4">Back</button>
+    </p>
+  </div>
+
+  <p id="auth-status" role="status" aria-live="polite" class="mt-5 hidden rounded-2xl bg-black p-4 text-sm"></p>
+
+  <p class="mt-6 text-center text-sm opacity-70">
+    Already have an account? <a href="/signin" data-preserve-next class="font-semibold text-yellow underline underline-offset-4">Sign in</a>
+  </p>
+</AuthShell>
+
+<script>
+  import {
+    api,
+    createStatus,
+    finishAuth,
+    initOAuth,
+    isValidEmail,
+    nextUrl,
+    preserveNextInLinks,
+    setBusy,
+    storeToken,
+  } from '../lib/auth-client.ts';
+
+  const $ = (id) => document.getElementById(id);
+  const setStatus = createStatus($('auth-status'));
+  preserveNextInLinks();
+
+  let signup = { name: '', email: '', password: '' };
+
+  function showStep(id) {
+    ['step-form', 'step-code'].forEach((s) => $(s)?.classList.toggle('hidden', s !== id));
+  }
+
+  async function requestCode() {
+    await api('/api/auth/signup', { body: signup });
+  }
+
+  $('create-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = $('create-button');
+    signup = {
+      name: $('name').value.trim(),
+      email: $('email').value.trim().toLowerCase(),
+      password: $('password').value,
+    };
+    if (!signup.name) {
+      setStatus('Enter your name.');
+      return;
+    }
+    if (!isValidEmail(signup.email)) {
+      setStatus('Enter a valid email address.');
+      return;
+    }
+    if (signup.password.length < 8) {
+      setStatus('Password must be at least 8 characters.');
+      return;
+    }
+    setStatus('');
+    setBusy(button, true, 'Creating account…');
+    try {
+      await requestCode();
+      $('code-email').textContent = signup.email;
+      showStep('step-code');
+      $('code').focus();
+    } catch (err) {
+      setStatus(
+        err.code === 'EMAIL_TAKEN'
+          ? 'An account with this email already exists. Sign in instead.'
+          : err.message,
+      );
+    } finally {
+      setBusy(button, false, 'Create account');
+    }
+  });
+
+  $('verify-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = $('verify-button');
+    const code = $('code').value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setStatus('Enter the 6-digit code from your email.');
+      return;
+    }
+    setStatus('');
+    setBusy(button, true, 'Verifying…');
+    try {
+      const data = await api('/api/auth/signup/verify', { body: { email: signup.email, code } });
+      finishAuth(data);
+    } catch (err) {
+      setStatus(err.message);
+      setBusy(button, false, 'Verify & continue');
+    }
+  });
+
+  $('code')?.addEventListener('input', (event) => {
+    event.target.value = event.target.value.replace(/\D/g, '');
+  });
+
+  $('resend-code')?.addEventListener('click', async () => {
+    setStatus('');
+    try {
+      await requestCode();
+      setStatus('New code sent.', false);
+    } catch (err) {
+      setStatus(err.message);
+    }
+  });
+
+  $('back-to-form')?.addEventListener('click', () => {
+    setStatus('');
+    showStep('step-form');
+  });
+
+  initOAuth({
+    onSuccess: (token) => {
+      storeToken(token);
+      window.location.assign(nextUrl());
+    },
+    onError: (message) => setStatus(message),
+  });
+</script>

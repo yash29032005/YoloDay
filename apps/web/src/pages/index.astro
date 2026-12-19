@@ -1,5 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
 const features = [
   { title: 'Lock screen day', text: 'Today’s tasks, always visible.' },
   { title: 'Widget & screensaver', text: 'Glance. Tick. Done.' },
@@ -7,13 +8,7 @@ const features = [
 ];
 ---
 <Layout>
-  <header class="mx-auto flex max-w-5xl items-center justify-between px-6 py-6">
-    <a href="/" class="flex items-center gap-2 font-bold text-lg">
-      <img src="/duck.webp" alt="" class="h-9 w-9 rounded-full object-cover" />
-      YoloDay
-    </a>
-    <a href="/pricing" class="rounded-full bg-yellow px-5 py-2.5 text-sm font-semibold text-black">Pricing</a>
-  </header>
+  <SiteHeader />
 
   <main class="mx-auto max-w-5xl px-6">
     <section class="py-16 text-center sm:py-24">

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import duckPeek from './assets/duck-peek3.png';
 import {
+  API_URL,
   ApiError,
   Provider,
   Task,
@@ -49,11 +50,11 @@ export default function App() {
   const [deviceConflict, setDeviceConflict] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Login form state
-  const [authTab, setAuthTab] = useState<'signin' | 'create'>('signin');
-  const [emailStep, setEmailStep] = useState<'form' | 'signup-code' | 'forgot' | 'reset-code'>(
-    'form',
-  );
+  // Login form state: sign-in, create-account, verification-code, and
+  // forgot-password are separate screens linked to each other (no tabs).
+  const [authScreen, setAuthScreen] = useState<
+    'signin' | 'create' | 'signup-code' | 'forgot' | 'forgot-sent'
+  >('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -85,7 +86,7 @@ export default function App() {
     setWaitingUrl('');
     setPassword('');
     setCode('');
-    setEmailStep('form');
+    setAuthScreen('signin');
     storage.clearSession();
     setToken(null);
     setUser(null);
@@ -152,7 +153,9 @@ export default function App() {
           enterWithUser(cached);
         } else {
           setPhase('login');
-          setAuthError('Could not reach the server. Check your connection and log in again.');
+          setAuthError(
+            `Could not reach the YoloDay server (${API_URL}). Check your connection and log in again.`,
+          );
         }
       }
     })();
@@ -315,10 +318,10 @@ export default function App() {
 
   const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-  const switchTab = (tab: 'signin' | 'create') => {
-    setAuthTab(tab);
-    setEmailStep('form');
+  const switchScreen = (screen: 'signin' | 'create' | 'forgot') => {
+    setAuthScreen(screen);
     setCode('');
+    setPassword('');
     setAuthError('');
     setAuthNotice('');
   };
@@ -349,8 +352,7 @@ export default function App() {
     try {
       await api.signup(name.trim(), value, password);
       setCode('');
-      setEmailStep('signup-code');
-      setAuthNotice(`We sent a 6-digit code to ${value}.`);
+      setAuthScreen('signup-code');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Could not create your account.');
     } finally {
@@ -366,7 +368,7 @@ export default function App() {
       await handleAuthResult(await api.verifySignup(email.trim(), code));
       setCode('');
       setPassword('');
-      setEmailStep('form');
+      setAuthScreen('signin');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'That code did not work.');
     } finally {
@@ -379,31 +381,16 @@ export default function App() {
     if (!validEmail(value)) return setAuthError('Enter a valid email address.');
     setBusy(true);
     setAuthError('');
+    setAuthNotice('');
     try {
+      // Generic success either way (no account enumeration): show the sent
+      // screen on any 2xx, whatever the body says.
       await api.forgotPassword(value);
       setCode('');
       setPassword('');
-      setEmailStep('reset-code');
-      setAuthNotice(`We sent a 6-digit code to ${value}.`);
+      setAuthScreen('forgot-sent');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Could not send the code.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitReset = async () => {
-    if (code.length !== 6) return setAuthError('Enter the 6-digit code from your email.');
-    if (password.length < 8) return setAuthError('Password must be at least 8 characters.');
-    setBusy(true);
-    setAuthError('');
-    try {
-      await handleAuthResult(await api.resetPassword(email.trim(), code, password));
-      setCode('');
-      setPassword('');
-      setEmailStep('form');
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Could not reset your password.');
+      setAuthError(err instanceof Error ? err.message : 'Could not send the reset link.');
     } finally {
       setBusy(false);
     }
@@ -413,9 +400,8 @@ export default function App() {
     setBusy(true);
     setAuthError('');
     try {
-      if (emailStep === 'signup-code') await api.signup(name.trim(), email.trim(), password);
-      else await api.forgotPassword(email.trim());
-      setAuthNotice(`New code sent to ${email.trim()}.`);
+      await api.signup(name.trim(), email.trim(), password);
+      setAuthNotice('Code sent. Check your email.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Could not resend the code.');
     } finally {
@@ -506,6 +492,28 @@ export default function App() {
   }
 
   if (phase === 'login') {
+    // Shared by the sign-in and create-account screens, below the divider.
+    // Text-only provider buttons — no letter badges/icons.
+    const dividerAndProviders = (
+      <>
+        <div className="gate-divider">or</div>
+        <button
+          className="gate-btn"
+          onClick={() => startBrowserSignIn('google')}
+          disabled={busy}
+        >
+          Continue with Google
+        </button>
+        <button
+          className="gate-btn"
+          onClick={() => startBrowserSignIn('github')}
+          disabled={busy}
+        >
+          Continue with GitHub
+        </button>
+      </>
+    );
+
     return (
       <div className="gate">
         <div className="gate-card">
@@ -532,46 +540,9 @@ export default function App() {
             </div>
           ) : (
             <>
-              <button
-                className="gate-btn gate-btn-provider"
-                onClick={() => startBrowserSignIn('google')}
-                disabled={busy}
-              >
-                <span className="provider-badge">G</span> Continue with Google
-              </button>
-              <button
-                className="gate-btn gate-btn-provider"
-                onClick={() => startBrowserSignIn('github')}
-                disabled={busy}
-              >
-                <span className="provider-badge">GH</span> Continue with GitHub
-              </button>
-
-              <div className="gate-divider">or with email</div>
-
-              <div className="auth-tabs" role="tablist">
-                <button
-                  role="tab"
-                  aria-selected={authTab === 'signin'}
-                  className={authTab === 'signin' ? 'auth-tab auth-tab-on' : 'auth-tab'}
-                  onClick={() => switchTab('signin')}
-                  disabled={busy}
-                >
-                  Sign in
-                </button>
-                <button
-                  role="tab"
-                  aria-selected={authTab === 'create'}
-                  className={authTab === 'create' ? 'auth-tab auth-tab-on' : 'auth-tab'}
-                  onClick={() => switchTab('create')}
-                  disabled={busy}
-                >
-                  Create account
-                </button>
-              </div>
-
-              {emailStep === 'form' && authTab === 'signin' && (
+              {authScreen === 'signin' && (
                 <>
+                  <h2>Sign in</h2>
                   <input
                     className="gate-input"
                     type="email"
@@ -599,20 +570,25 @@ export default function App() {
                   </button>
                   <button
                     className="gate-link"
-                    onClick={() => {
-                      setEmailStep('forgot');
-                      setAuthError('');
-                      setAuthNotice('');
-                    }}
+                    onClick={() => switchScreen('forgot')}
                     disabled={busy}
                   >
                     Forgot password?
                   </button>
+                  {dividerAndProviders}
+                  <button
+                    className="gate-link"
+                    onClick={() => switchScreen('create')}
+                    disabled={busy}
+                  >
+                    New here? Create account
+                  </button>
                 </>
               )}
 
-              {emailStep === 'form' && authTab === 'create' && (
+              {authScreen === 'create' && (
                 <>
+                  <h2>Create account</h2>
                   <input
                     className="gate-input"
                     type="text"
@@ -636,8 +612,9 @@ export default function App() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && submitSignup()}
-                    placeholder="Password (8+ characters)"
+                    placeholder="Password"
                   />
+                  <p className="muted small gate-hint">At least 8 characters.</p>
                   <button
                     className="gate-btn gate-btn-primary"
                     onClick={submitSignup}
@@ -646,12 +623,23 @@ export default function App() {
                     {busy ? 'Creating account…' : 'Create account'}
                   </button>
                   <p className="muted small">We'll email you a 6-digit code to verify.</p>
+                  {dividerAndProviders}
+                  <button
+                    className="gate-link"
+                    onClick={() => switchScreen('signin')}
+                    disabled={busy}
+                  >
+                    Already have an account? Sign in
+                  </button>
                 </>
               )}
 
-              {emailStep === 'signup-code' && (
+              {authScreen === 'signup-code' && (
                 <>
-                  <p className="muted small">Enter the 6-digit code sent to {email.trim()}.</p>
+                  <h2>Check your email</h2>
+                  <p className="muted small">
+                    Enter the 6-digit code sent to {email.trim()}.
+                  </p>
                   <input
                     className="gate-input gate-code"
                     inputMode="numeric"
@@ -674,7 +662,7 @@ export default function App() {
                   </button>
                   <button
                     className="gate-link"
-                    onClick={() => switchTab('create')}
+                    onClick={() => switchScreen('create')}
                     disabled={busy}
                   >
                     Back
@@ -682,10 +670,11 @@ export default function App() {
                 </>
               )}
 
-              {emailStep === 'forgot' && (
+              {authScreen === 'forgot' && (
                 <>
+                  <h2>Forgot password</h2>
                   <p className="muted small">
-                    Enter your account email and we'll send a reset code.
+                    Enter your email and we'll send you a reset link.
                   </p>
                   <input
                     className="gate-input"
@@ -701,11 +690,11 @@ export default function App() {
                     onClick={submitForgot}
                     disabled={busy}
                   >
-                    {busy ? 'Sending…' : 'Email me a reset code'}
+                    {busy ? 'Sending…' : 'Send reset link'}
                   </button>
                   <button
                     className="gate-link"
-                    onClick={() => switchTab('signin')}
+                    onClick={() => switchScreen('signin')}
                     disabled={busy}
                   >
                     Back to sign in
@@ -713,40 +702,13 @@ export default function App() {
                 </>
               )}
 
-              {emailStep === 'reset-code' && (
+              {authScreen === 'forgot-sent' && (
                 <>
-                  <p className="muted small">Enter the 6-digit code sent to {email.trim()}.</p>
-                  <input
-                    className="gate-input gate-code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="123456"
-                  />
-                  <input
-                    className="gate-input"
-                    type="password"
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && submitReset()}
-                    placeholder="New password (8+ characters)"
-                  />
-                  <button
-                    className="gate-btn gate-btn-primary"
-                    onClick={submitReset}
-                    disabled={busy}
-                  >
-                    {busy ? 'Resetting…' : 'Reset password & sign in'}
-                  </button>
-                  <button className="gate-link" onClick={resendCode} disabled={busy}>
-                    Resend code
-                  </button>
+                  <h2>Check your email</h2>
+                  <p className="muted small">Reset link sent. Check your email.</p>
                   <button
                     className="gate-link"
-                    onClick={() => switchTab('signin')}
+                    onClick={() => switchScreen('signin')}
                     disabled={busy}
                   >
                     Back to sign in

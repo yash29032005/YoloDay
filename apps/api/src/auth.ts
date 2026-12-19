@@ -11,7 +11,9 @@ import { promisify } from 'util';
 /**
  * Auth primitives: HS256 JWT (manual, no dependency), scrypt password
  * hashing, email 6-digit codes (hashed, expiring, rate-limited,
- * in-memory), signed OAuth state, desktop auth sessions, Brevo sending.
+ * in-memory), password-reset link tokens (SHA-256 hash + expiry stored
+ * on the user), signed OAuth state, desktop auth sessions, Brevo
+ * sending.
  */
 
 export const isProduction = () => process.env.NODE_ENV === 'production';
@@ -271,6 +273,33 @@ export class EmailCodeStore {
   }
 }
 
+// --- Password-reset link tokens ---
+
+export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+/** SHA-256 hex hash of a reset token — the only form ever stored. */
+export function hashResetToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+/**
+ * Mint a reset-link token: 256-bit random, base64url. Only its hash
+ * and expiry are persisted on the user; the raw token goes in the
+ * emailed link. A new request replaces any previous token.
+ */
+export function createResetToken(): {
+  token: string;
+  tokenHash: string;
+  expiresAt: string;
+} {
+  const token = randomBytes(32).toString('base64url');
+  return {
+    token,
+    tokenHash: hashResetToken(token),
+    expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS).toISOString(),
+  };
+}
+
 // --- OAuth bounce state (signed, stateless) ---
 
 export type AuthPlatform = 'mobile' | 'desktop';
@@ -440,6 +469,7 @@ export function parseEmailFrom(
 }
 
 export type SendCodeResult = 'sent' | 'dev' | 'not_configured';
+export type SendEmailResult = SendCodeResult;
 
 const CODE_EMAIL_COPY: Record<CodePurpose, { subject: string; intro: string }> = {
   login: { subject: 'is your YoloDay login code', intro: 'Your YoloDay login code is' },
@@ -454,16 +484,17 @@ const CODE_EMAIL_COPY: Record<CodePurpose, { subject: string; intro: string }> =
 };
 
 /**
- * Send a 6-digit code via Brevo's HTTPS API (Render blocks SMTP ports).
- * Without BREVO_API_KEY: production → 'not_configured'; otherwise dev
- * fallback (caller logs/returns the code, never in production).
- * Throws on Brevo API/network failure.
+ * Send one transactional email via Brevo's HTTPS API (Render blocks
+ * SMTP ports). Without BREVO_API_KEY: production → 'not_configured';
+ * otherwise dev fallback (caller logs/returns the secret, never in
+ * production). Throws on Brevo API/network failure.
  */
-export async function sendEmailCode(
+async function sendBrevoEmail(
   email: string,
-  code: string,
-  purpose: CodePurpose = 'login',
-): Promise<SendCodeResult> {
+  subject: string,
+  textContent: string,
+  htmlContent: string,
+): Promise<SendEmailResult> {
   const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) {
     return isProduction() ? 'not_configured' : 'dev';
@@ -483,13 +514,9 @@ export async function sendEmailCode(
     body: JSON.stringify({
       sender,
       to: [{ email }],
-      subject: `${code} ${CODE_EMAIL_COPY[purpose].subject}`,
-      textContent:
-        `${CODE_EMAIL_COPY[purpose].intro} ${code}. It expires in 10 minutes.\n\n` +
-        `If you didn't request this, you can ignore this email.`,
-      htmlContent:
-        `<p>${CODE_EMAIL_COPY[purpose].intro} <strong style="font-size:24px;letter-spacing:4px">${code}</strong></p>` +
-        `<p>It expires in 10 minutes. If you didn't request this, you can ignore this email.</p>`,
+      subject,
+      textContent,
+      htmlContent,
     }),
   });
   if (!res.ok) {
@@ -497,4 +524,50 @@ export async function sendEmailCode(
     throw new Error(`Brevo send failed (${res.status}): ${detail.slice(0, 300)}`);
   }
   return 'sent';
+}
+
+/** Send a 6-digit code. See sendBrevoEmail for the dev fallback. */
+export async function sendEmailCode(
+  email: string,
+  code: string,
+  purpose: CodePurpose = 'login',
+): Promise<SendCodeResult> {
+  return sendBrevoEmail(
+    email,
+    `${code} ${CODE_EMAIL_COPY[purpose].subject}`,
+    `${CODE_EMAIL_COPY[purpose].intro} ${code}. It expires in 10 minutes.\n\n` +
+      `If you didn't request this, you can ignore this email.`,
+    `<p>${CODE_EMAIL_COPY[purpose].intro} <strong style="font-size:24px;letter-spacing:4px">${code}</strong></p>` +
+      `<p>It expires in 10 minutes. If you didn't request this, you can ignore this email.</p>`,
+  );
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
+  );
+}
+
+/**
+ * Send the password-reset link email. The link is
+ * `${WEB_URL}/reset-password?token=…` (built by the caller) and
+ * expires in 1 hour. See sendBrevoEmail for the dev fallback — in dev
+ * the caller returns the token as devResetToken instead.
+ */
+export async function sendPasswordResetEmail(
+  email: string,
+  resetLink: string,
+): Promise<SendEmailResult> {
+  const safeLink = escapeHtml(resetLink);
+  return sendBrevoEmail(
+    email,
+    'Reset your YoloDay password',
+    `We received a request to reset your YoloDay password.\n\n` +
+      `Open this link to choose a new password (it expires in 1 hour):\n${resetLink}\n\n` +
+      `If you didn't request this, you can ignore this email — your password won't change.`,
+    `<p>We received a request to reset your YoloDay password.</p>` +
+      `<p><a href="${safeLink}">Choose a new password</a> — this link expires in 1 hour.</p>` +
+      `<p>If you didn't request this, you can ignore this email — your password won't change.</p>`,
+  );
 }

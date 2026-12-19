@@ -1,12 +1,14 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
 
 // Build-time public config (Astro exposes PUBLIC_* to the browser).
-// PUBLIC_API_URL e.g. https://yoloday-api.onrender.com
-// PUBLIC_RAZORPAY_KEY_ID is the publishable key id only — never the secret.
-const apiUrl = (import.meta.env.PUBLIC_API_URL ?? '').replace(/\/$/, '');
+// PUBLIC_API_URL overrides the production API default in
+// src/lib/auth-client.ts (https://yoloday-api.onrender.com), so checkout
+// works with no env set. PUBLIC_RAZORPAY_KEY_ID is the publishable key
+// id only — never the secret; if it (and the key returned with the
+// order) is missing, checkout shows an honest not-configured message.
 const razorpayKeyId = import.meta.env.PUBLIC_RAZORPAY_KEY_ID ?? '';
-const checkoutConfigured = Boolean(apiUrl);
 
 const features = [
   'Today’s tasks on your lock screen, widget & screensaver',
@@ -15,14 +17,9 @@ const features = [
   'English / Hindi',
 ];
 ---
+
 <Layout title="YoloDay pricing — ₹99 lifetime">
-  <header class="mx-auto flex max-w-5xl items-center justify-between px-6 py-6">
-    <a href="/" class="flex items-center gap-2 font-bold text-lg">
-      <img src="/duck.webp" alt="" class="h-9 w-9 rounded-full object-cover" />
-      YoloDay
-    </a>
-    <a href="/pricing" class="rounded-full bg-yellow px-5 py-2.5 text-sm font-semibold text-black">Pricing</a>
-  </header>
+  <SiteHeader />
 
   <main class="mx-auto max-w-5xl px-6 pb-20">
     <section class="mx-auto max-w-xl pt-10 text-center sm:pt-16">
@@ -42,71 +39,34 @@ const features = [
         </ul>
       </div>
 
-      <div
-        id="checkout"
-        class="rounded-3xl bg-surface p-7"
-        data-api-url={apiUrl}
-        data-razorpay-key-id={razorpayKeyId}
-      >
-        {!checkoutConfigured && (
-          <p class="rounded-2xl bg-black p-4 text-sm opacity-80">
-            Checkout isn’t live yet — the payment service still needs to be
-            configured. No payment can be taken on this page right now.
-          </p>
-        )}
-
-        <!-- Step 1: email -->
-        <div id="step-email" class={checkoutConfigured ? '' : 'mt-5 opacity-50'}>
+      <div id="checkout" class="rounded-3xl bg-surface p-7" data-razorpay-key-id={razorpayKeyId}>
+        <!-- Signed out: sign in / create account, then come back here -->
+        <div id="step-auth">
           <h2 class="font-bold">Unlock lifetime</h2>
           <p class="mt-2 text-sm opacity-70">
-            Sign in with a 6-digit email code, then pay ₹99 once.
-            Use the same account in the app.
+            Sign in, then pay ₹99 once. Use the same account in the app.
           </p>
-          <label class="mt-5 block text-sm font-medium" for="email">Email</label>
-          <input
-            id="email"
-            type="email"
-            autocomplete="email"
-            placeholder="you@example.com"
-            disabled={!checkoutConfigured}
-            class="mt-2 w-full rounded-2xl bg-black px-4 py-3 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2 disabled:cursor-not-allowed"
-          />
-          <button
-            id="request-code"
-            disabled={!checkoutConfigured}
-            class="mt-4 w-full rounded-full bg-yellow px-6 py-3.5 font-semibold text-black disabled:cursor-not-allowed disabled:opacity-50"
+          <a
+            href="/signin?next=/pricing"
+            class="mt-5 block rounded-full bg-yellow px-6 py-3.5 text-center font-semibold text-black"
           >
-            Email me a code
-          </button>
+            Sign in
+          </a>
+          <a
+            href="/create-account?next=/pricing"
+            class="mt-3 block rounded-full border border-white/15 bg-black px-6 py-3.5 text-center font-semibold text-white"
+          >
+            Create account
+          </a>
         </div>
 
-        <!-- Step 2: code -->
-        <div id="step-code" class="hidden">
-          <h2 class="font-bold">Enter your code</h2>
-          <p class="mt-2 text-sm opacity-70">
-            Sent to <span id="code-email" class="text-white"></span>. Check spam too.
-          </p>
-          <label class="mt-5 block text-sm font-medium" for="code">6-digit code</label>
-          <input
-            id="code"
-            type="text"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            maxlength="6"
-            placeholder="123456"
-            class="mt-2 w-full rounded-2xl bg-black px-4 py-3 tracking-[0.3em] text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
-          />
-          <button id="verify-code" class="mt-4 w-full rounded-full bg-yellow px-6 py-3.5 font-semibold text-black">
-            Verify &amp; continue
-          </button>
-          <p class="mt-4 text-sm opacity-60">
-            <button id="resend-code" class="underline underline-offset-4">Resend code</button>
-            <span aria-hidden="true"> · </span>
-            <button id="change-email" class="underline underline-offset-4">Use another email</button>
-          </p>
+        <!-- Checking a stored session -->
+        <div id="step-loading" class="hidden">
+          <h2 class="font-bold">Unlock lifetime</h2>
+          <p class="mt-2 text-sm opacity-70">Checking your sign-in…</p>
         </div>
 
-        <!-- Step 3: pay -->
+        <!-- Signed in: pay -->
         <div id="step-pay" class="hidden">
           <h2 class="font-bold">One payment. Yours for life.</h2>
           <p class="mt-2 text-sm opacity-70">
@@ -117,9 +77,12 @@ const features = [
             Pay ₹99 with Razorpay
           </button>
           <p class="mt-3 text-center text-xs opacity-50">UPI, cards &amp; netbanking via Razorpay.</p>
+          <p class="mt-4 text-center text-sm opacity-60">
+            <button id="sign-out" class="underline underline-offset-4">Use another account</button>
+          </p>
         </div>
 
-        <!-- Success -->
+        <!-- Success / already lifetime -->
         <div id="step-done" class="hidden text-center">
           <img src="/duck.webp" alt="" class="mx-auto h-20 w-20 rounded-3xl object-cover" />
           <h2 class="mt-5 text-xl font-bold">Lifetime unlocked — open app</h2>
@@ -139,99 +102,58 @@ const features = [
 </Layout>
 
 <script>
+  import { api, clearToken, createStatus, getToken, setBusy, storeToken } from '../lib/auth-client.ts';
+
   const root = document.getElementById('checkout');
-  const apiUrl = (root?.dataset.apiUrl ?? '').replace(/\/$/, '');
   const envKeyId = root?.dataset.razorpayKeyId ?? '';
 
   const $ = (id) => document.getElementById(id);
-  const steps = ['step-email', 'step-code', 'step-pay', 'step-done'];
-  const statusEl = $('checkout-status');
+  const steps = ['step-auth', 'step-loading', 'step-pay', 'step-done'];
+  const setStatus = createStatus($('checkout-status'));
 
   let email = '';
-  // JWT from email-code login, or from a ?token= hand-off (e.g. from the app).
-  // Kept in memory only; the query param is scrubbed from the URL below.
-  let token = '';
+  // JWT stored by /signin, /create-account, or a ?token= hand-off.
+  let token = getToken();
 
   function showStep(id) {
     steps.forEach((s) => $(s)?.classList.toggle('hidden', s !== id));
   }
-  function setStatus(message, isError = true) {
-    if (!statusEl) return;
-    statusEl.textContent = message;
-    statusEl.classList.toggle('hidden', !message);
-    statusEl.classList.toggle('text-yellow', Boolean(message) && isError);
-  }
-  function busy(button, isBusy, label) {
-    if (!button) return;
-    button.disabled = isBusy;
-    button.classList.toggle('opacity-60', isBusy);
-    if (label) button.textContent = label;
+
+  function isLifetime(data) {
+    return Boolean(
+      data?.entitlement?.lifetime || data?.user?.entitlement?.lifetime || data?.user?.lifetime,
+    );
   }
 
-  async function api(path, { method = 'POST', body, auth = false } = {}) {
-    const res = await fetch(`${apiUrl}${path}`, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(auth && token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = new Error(data.error || data.message || `Request failed (${res.status}). Please try again.`);
-      err.status = res.status;
-      err.data = data;
-      throw err;
-    }
-    return data;
-  }
-
-  function pickToken(data) {
-    return data?.token || data?.jwt || data?.accessToken || data?.data?.token || '';
-  }
-
-  async function requestCode() {
-    const button = $('request-code');
-    email = $('email').value.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-      setStatus('Enter a valid email address.');
+  async function loadSession() {
+    if (!token) {
+      showStep('step-auth');
       return;
     }
-    setStatus('');
-    busy(button, true, 'Sending code…');
+    showStep('step-loading');
     try {
-      await api('/api/auth/email/request', { body: { email } });
-      $('code-email').textContent = email;
-      showStep('step-code');
-      $('code').focus();
-    } catch (err) {
-      setStatus(err.message);
-    } finally {
-      busy(button, false, 'Email me a code');
-    }
-  }
-
-  async function verifyCode() {
-    const button = $('verify-code');
-    const code = $('code').value.trim();
-    if (!/^\d{6}$/.test(code)) {
-      setStatus('Enter the 6-digit code from your email.');
-      return;
-    }
-    setStatus('');
-    busy(button, true, 'Verifying…');
-    try {
-      const data = await api('/api/auth/email/verify', { body: { email, code } });
-      token = pickToken(data);
-      if (!token) throw new Error('Sign-in succeeded but no session was returned. Please try again.');
-      const userEmail = data?.user?.email || data?.profile?.email || email;
-      $('pay-email').textContent = userEmail;
+      const data = await api('/api/me', { method: 'GET', token });
+      email = data?.user?.email || '';
+      if (isLifetime(data)) {
+        setStatus('');
+        showStep('step-done');
+        return;
+      }
+      $('pay-email').textContent = email || 'your account';
       showStep('step-pay');
     } catch (err) {
-      setStatus(err.message);
-    } finally {
-      busy(button, false, 'Verify & continue');
+      if (err.status === 401 || err.status === 403) {
+        // Stored session is no longer valid — drop it and ask to sign in.
+        clearToken();
+        token = '';
+        showStep('step-auth');
+        setStatus('Your sign-in expired. Sign in again to continue.');
+      } else {
+        // Network/server trouble (message names the API URL attempted).
+        // Keep the token so a reload can retry.
+        showStep('step-auth');
+        setStatus(err.message);
+      }
     }
   }
 
@@ -251,14 +173,14 @@ const features = [
   async function pay() {
     const button = $('pay');
     if (!token) {
-      showStep('step-email');
+      showStep('step-auth');
       setStatus('Sign in first, then pay.');
       return;
     }
     setStatus('');
-    busy(button, true, 'Creating order…');
+    setBusy(button, true, 'Creating order…');
     try {
-      const data = await api('/api/payments/razorpay/order', { auth: true, body: {} });
+      const data = await api('/api/payments/razorpay/order', { token, body: {} });
       const order = data?.order ?? data;
       const orderId = order?.id || order?.orderId || data?.orderId;
       const keyId = envKeyId || data?.keyId || data?.key_id || order?.keyId || '';
@@ -279,15 +201,15 @@ const features = [
         theme: { color: '#F7D774' },
         modal: {
           ondismiss: () => {
-            busy(button, false, 'Pay ₹99 with Razorpay');
+            setBusy(button, false, 'Pay ₹99 with Razorpay');
             setStatus('Payment cancelled. Nothing was charged.', false);
           },
         },
         handler: async (response) => {
-          busy(button, true, 'Verifying payment…');
+          setBusy(button, true, 'Verifying payment…');
           try {
             await api('/api/payments/razorpay/verify', {
-              auth: true,
+              token,
               body: {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
@@ -302,12 +224,12 @@ const features = [
               'Keep your payment id and contact support — do not pay again.',
             );
           } finally {
-            busy(button, false, 'Pay ₹99 with Razorpay');
+            setBusy(button, false, 'Pay ₹99 with Razorpay');
           }
         },
       });
       checkout.on('payment.failed', (response) => {
-        busy(button, false, 'Pay ₹99 with Razorpay');
+        setBusy(button, false, 'Pay ₹99 with Razorpay');
         setStatus(response?.error?.description || 'Payment failed. Nothing was charged — please retry.');
       });
       checkout.open();
@@ -315,39 +237,39 @@ const features = [
       if (/already|lifetime/i.test(err.message) || err.data?.entitlement?.lifetime) {
         setStatus('');
         showStep('step-done');
+      } else if (err.status === 401 || err.status === 403) {
+        clearToken();
+        token = '';
+        showStep('step-auth');
+        setStatus('Your sign-in expired. Sign in again to continue.');
       } else {
         setStatus(err.message);
       }
     } finally {
-      if (button.textContent === 'Creating order…') busy(button, false, 'Pay ₹99 with Razorpay');
+      if (button.textContent === 'Creating order…') setBusy(button, false, 'Pay ₹99 with Razorpay');
     }
   }
 
-  $('request-code')?.addEventListener('click', requestCode);
-  $('email')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') requestCode(); });
-  $('verify-code')?.addEventListener('click', verifyCode);
-  $('code')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyCode(); });
-  $('resend-code')?.addEventListener('click', async () => {
-    setStatus('');
-    try {
-      await api('/api/auth/email/request', { body: { email } });
-      setStatus('New code sent.', false);
-    } catch (err) {
-      setStatus(err.message);
-    }
-  });
-  $('change-email')?.addEventListener('click', () => { setStatus(''); showStep('step-email'); });
   $('pay')?.addEventListener('click', pay);
+  $('sign-out')?.addEventListener('click', () => {
+    clearToken();
+    token = '';
+    email = '';
+    setStatus('');
+    showStep('step-auth');
+  });
 
-  // Optional hand-off: /pricing?token=<jwt> from the app skips email login.
+  // Optional hand-off: /pricing?token=<jwt> from the app. Store it like a
+  // website sign-in and scrub it from the URL.
   const params = new URLSearchParams(window.location.search);
   const handedOffToken = params.get('token');
-  if (handedOffToken && apiUrl) {
+  if (handedOffToken) {
     token = handedOffToken;
+    storeToken(token);
     params.delete('token');
     const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
     window.history.replaceState(null, '', clean);
-    $('pay-email').textContent = 'your account';
-    showStep('step-pay');
   }
+
+  loadSession();
 </script>

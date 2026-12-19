@@ -66,6 +66,13 @@ export interface User {
   /** True once the email was proven (signup/reset code, email-code
    * login, or a provider-verified OAuth email). */
   emailVerified: boolean;
+  /** SHA-256 hex hash of the outstanding password-reset link token.
+   * The raw token is only ever emailed (never stored/returned, except
+   * devResetToken in dev with no Brevo key). Null when no reset link
+   * is outstanding. Never exposed in responses. */
+  passwordResetTokenHash: string | null;
+  /** ISO expiry of the outstanding reset link (1 hour after issue). */
+  passwordResetExpiresAt: string | null;
   language: Language;
   theme: Theme;
   /** IANA timezone, e.g. "Asia/Kolkata". */
@@ -127,7 +134,14 @@ const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 
 /** Public view — never includes token/password material. */
 export function publicUser(u: User) {
-  const { deviceTokenHash, deviceToken, passwordHash, ...rest } = u;
+  const {
+    deviceTokenHash,
+    deviceToken,
+    passwordHash,
+    passwordResetTokenHash,
+    passwordResetExpiresAt,
+    ...rest
+  } = u;
   return { ...rest, hasPassword: Boolean(passwordHash) };
 }
 
@@ -147,6 +161,15 @@ export function normalizeUser(raw: any): User {
     githubId: raw.githubId ?? null,
     passwordHash: typeof raw.passwordHash === 'string' ? raw.passwordHash : null,
     emailVerified: raw.emailVerified === true,
+    passwordResetTokenHash:
+      typeof raw.passwordResetTokenHash === 'string' && raw.passwordResetTokenHash
+        ? raw.passwordResetTokenHash
+        : null,
+    passwordResetExpiresAt:
+      typeof raw.passwordResetExpiresAt === 'string' &&
+      !Number.isNaN(Date.parse(raw.passwordResetExpiresAt))
+        ? raw.passwordResetExpiresAt
+        : null,
     language: raw.language ?? 'en',
     theme: raw.theme ?? 'cream',
     timezone: raw.timezone ?? DEFAULT_TIMEZONE,

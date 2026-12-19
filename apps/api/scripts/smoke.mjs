@@ -1,7 +1,8 @@
 /**
  * Dev smoke test: boots the built server (dist/index.js) on a scratch
  * DATA_DIR with test secrets and exercises auth (legacy email code,
- * password signup/signin/reset, OAuth bounce start/callback/session
+ * password signup/signin, code + link password reset, OAuth bounce
+ * start/callback/session
  * polling) → entitlement → devices → tasks → Razorpay verify/webhook
  * signatures → legacy profile API. A second instance without OAuth
  * env checks the 503 not-configured guards.
@@ -10,8 +11,8 @@
  * HMACs). Run: npm run build && npm run smoke
  */
 import { spawn } from 'child_process';
-import { createHmac } from 'crypto';
-import { mkdtempSync, rmSync, existsSync } from 'fs';
+import { createHash, createHmac } from 'crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -253,6 +254,133 @@ try {
     body: { email: 'a@example.com', password: 'legacy-password-1' },
   });
   check('legacy account can now sign in with password', signinLegacyNow.status === 200);
+
+  // Password reset LINK flow: generic response, devResetToken (dev
+  // only), hash-only storage, invalid/short/reused/expired tokens,
+  // then signin with the new password. (pw password is new-password-2
+  // after the code reset above.)
+  const forgotLinkBadEmail = await call('POST', '/api/auth/forgot-password', { body: { email: 'not-an-email' } });
+  check('forgot-password malformed email 400 INVALID_EMAIL', forgotLinkBadEmail.status === 400 && forgotLinkBadEmail.json.code === 'INVALID_EMAIL');
+  const forgotLinkUnknown = await call('POST', '/api/auth/forgot-password', { body: { email: 'nobody@example.com' } });
+  check('forgot-password unknown email generic 200, no devResetToken',
+    forgotLinkUnknown.status === 200 && forgotLinkUnknown.json.ok === true &&
+    typeof forgotLinkUnknown.json.message === 'string' &&
+    forgotLinkUnknown.json.expiresInSeconds === 3600 &&
+    !('devResetToken' in forgotLinkUnknown.json),
+    JSON.stringify(forgotLinkUnknown.json));
+  const forgotLink = await call('POST', '/api/auth/forgot-password', { body: { email: 'pw@example.com' } });
+  check('forgot-password existing email same generic message + devResetToken (dev only)',
+    forgotLink.status === 200 && forgotLink.json.ok === true &&
+    forgotLink.json.message === forgotLinkUnknown.json.message &&
+    forgotLink.json.expiresInSeconds === 3600 &&
+    typeof forgotLink.json.devResetToken === 'string' && forgotLink.json.devResetToken.length >= 32,
+    JSON.stringify(forgotLink.json));
+  const resetToken = forgotLink.json.devResetToken;
+  // WEB_URL is unset in this smoke env → link uses the production
+  // website default (visible in the dev log line).
+  for (let i = 0; i < 20 && !serverLog.includes('/reset-password?token='); i++) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  check('dev reset link is ${WEB_URL default}/reset-password?token=…',
+    serverLog.includes(`https://yoloday.onrender.com/reset-password?token=${resetToken}`));
+  // Only the SHA-256 hash + ~1h expiry are persisted; raw token is not.
+  const storedUsers = JSON.parse(readFileSync(path.join(dataDir, 'users.json'), 'utf8'));
+  const storedPw = storedUsers.find((u) => u.email === 'pw@example.com');
+  const expectedHash = createHash('sha256').update(resetToken).digest('hex');
+  const expiryMs = Date.parse(storedPw.passwordResetExpiresAt);
+  check('reset token stored as SHA-256 hash only, expiry ~1h',
+    storedPw.passwordResetTokenHash === expectedHash &&
+    storedPw.passwordResetTokenHash !== resetToken &&
+    expiryMs > Date.now() + 50 * 60 * 1000 && expiryMs < Date.now() + 70 * 60 * 1000,
+    JSON.stringify({ hash: storedPw.passwordResetTokenHash, expiresAt: storedPw.passwordResetExpiresAt }));
+  const meNoLeak = await call('GET', '/api/me', { token: signinNew.json.token });
+  check('/api/me never exposes reset token hash/expiry',
+    meNoLeak.status === 200 && !('passwordResetTokenHash' in meNoLeak.json.user) &&
+    !('passwordResetExpiresAt' in meNoLeak.json.user) && !('passwordHash' in meNoLeak.json.user));
+  const resetLinkInvalid = await call('POST', '/api/auth/reset-password', {
+    body: { token: 'not-a-real-token-0000000000000000000000', password: 'link-password-3' },
+  });
+  check('reset-password invalid token 400 INVALID_RESET_TOKEN',
+    resetLinkInvalid.status === 400 && resetLinkInvalid.json.code === 'INVALID_RESET_TOKEN',
+    JSON.stringify(resetLinkInvalid.json));
+  const resetLinkMissing = await call('POST', '/api/auth/reset-password', { body: { password: 'link-password-3' } });
+  check('reset-password missing token 400 INVALID_RESET_TOKEN',
+    resetLinkMissing.status === 400 && resetLinkMissing.json.code === 'INVALID_RESET_TOKEN');
+  const resetLinkShort = await call('POST', '/api/auth/reset-password', {
+    body: { token: resetToken, password: 'short' },
+  });
+  check('reset-password short password 400 INVALID_PASSWORD (token not burned)',
+    resetLinkShort.status === 400 && resetLinkShort.json.code === 'INVALID_PASSWORD');
+  const resetLink = await call('POST', '/api/auth/reset-password', {
+    body: { token: resetToken, password: 'link-password-3' },
+  });
+  check('reset-password valid token auto sign-in (ok + JWT + user, no hash leaked)',
+    resetLink.status === 200 && resetLink.json.ok === true &&
+    typeof resetLink.json.token === 'string' &&
+    resetLink.json.user.email === 'pw@example.com' &&
+    resetLink.json.user.hasPassword === true &&
+    !('passwordHash' in resetLink.json.user) &&
+    !('passwordResetTokenHash' in resetLink.json.user),
+    JSON.stringify(resetLink.json));
+  const resetLinkReuse = await call('POST', '/api/auth/reset-password', {
+    body: { token: resetToken, password: 'link-password-4' },
+  });
+  check('reset-password token is single-use 400 on reuse',
+    resetLinkReuse.status === 400 && resetLinkReuse.json.code === 'INVALID_RESET_TOKEN');
+  const signinBeforeLink = await call('POST', '/api/auth/signin', {
+    body: { email: 'pw@example.com', password: 'new-password-2' },
+  });
+  check('old password rejected after link reset', signinBeforeLink.status === 401);
+  const signinAfterLink = await call('POST', '/api/auth/signin', {
+    body: { email: 'pw@example.com', password: 'link-password-3' },
+  });
+  check('signin with link-reset password works', signinAfterLink.status === 200 && typeof signinAfterLink.json.token === 'string');
+
+  // Expired token: issue a fresh link, backdate its stored expiry in
+  // users.json, and redeem it against a second instance sharing the
+  // scratch DATA_DIR (the first instance caches users in memory, so
+  // editing the file alone would not expire it there). No test
+  // backdoor in the API itself.
+  const forgotLink2 = await call('POST', '/api/auth/forgot-password', { body: { email: 'pw@example.com' } });
+  check('forgot-password again issues a fresh devResetToken',
+    forgotLink2.status === 200 && typeof forgotLink2.json.devResetToken === 'string' &&
+    forgotLink2.json.devResetToken !== resetToken);
+  const usersForExpiry = JSON.parse(readFileSync(path.join(dataDir, 'users.json'), 'utf8'));
+  const pwForExpiry = usersForExpiry.find((u) => u.email === 'pw@example.com');
+  pwForExpiry.passwordResetExpiresAt = new Date(Date.now() - 60 * 1000).toISOString();
+  writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify(usersForExpiry, null, 2));
+  const PORT3 = PORT + 2;
+  const BASE3 = `http://127.0.0.1:${PORT3}`;
+  const server3 = spawn('node', ['dist/index.js'], {
+    cwd: apiDir,
+    env: { ...env, PORT: String(PORT3) }, // same DATA_DIR on purpose
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server3.stdout.on('data', (d) => (serverLog += d));
+  server3.stderr.on('data', (d) => (serverLog += d));
+  try {
+    for (let i = 0; i < 50; i++) {
+      try {
+        const h = await call('GET', '/health', { base: BASE3 });
+        if (h.json?.ok) break;
+      } catch { /* not up yet */ }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const resetExpired = await call('POST', '/api/auth/reset-password', {
+      base: BASE3,
+      body: { token: forgotLink2.json.devResetToken, password: 'link-password-5' },
+    });
+    check('reset-password expired token 400 RESET_TOKEN_EXPIRED',
+      resetExpired.status === 400 && resetExpired.json.code === 'RESET_TOKEN_EXPIRED',
+      JSON.stringify(resetExpired.json));
+    const signinUnchanged = await call('POST', '/api/auth/signin', {
+      base: BASE3,
+      body: { email: 'pw@example.com', password: 'link-password-3' },
+    });
+    check('password unchanged after expired-token attempt', signinUnchanged.status === 200);
+  } finally {
+    server3.kill('SIGTERM');
+  }
 
   // OAuth bounce: start redirects (dummy client ids, API_PUBLIC_URL)
   const gStart = await call('GET', '/api/auth/google/start?platform=mobile', { redirect: 'manual' });

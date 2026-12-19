@@ -1,8 +1,8 @@
 // YoloDay API client (desktop).
-// Config comes from Vite env — see .env.example. Defaults target local dev
-// (API on :4000, this app on :1420) and the production marketing site.
+// Config comes from Vite env — see .env.example. When unset (or empty), both
+// URLs fall back to production so a packaged build works with no .env.
 
-export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+export const API_URL = (import.meta.env.VITE_API_URL || 'https://yoloday-api.onrender.com').replace(/\/$/, '');
 export const WEB_URL = (import.meta.env.VITE_WEB_URL || 'https://yoloday.onrender.com').replace(/\/$/, '');
 // No OAuth client IDs / redirect URIs here: Google/GitHub sign-in runs
 // through a backend auth session (see createAuthSession below), so the
@@ -136,7 +136,10 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string |
       },
     });
   } catch {
-    throw new ApiError(0, 'Could not reach the YoloDay server. Check your connection.');
+    throw new ApiError(
+      0,
+      `Could not reach the YoloDay server (${API_URL}). Check your connection.`,
+    );
   }
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | unknown[] | null;
   if (!res.ok) {
@@ -234,19 +237,13 @@ export const api = {
       }),
     ),
 
+  // Emails a password-reset link. The backend answers with a generic success
+  // whether or not the account exists, so callers just show the sent message.
   forgotPassword: (email: string) =>
-    request('/api/auth/password/forgot', {
+    request('/api/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email }),
     }),
-
-  resetPassword: async (email: string, code: string, password: string): Promise<AuthResult> =>
-    parseAuth(
-      await request('/api/auth/password/reset', {
-        method: 'POST',
-        body: JSON.stringify({ email, code, password }),
-      }),
-    ),
 
   me: async (token: string): Promise<User | null> =>
     normalizeUser(await request('/api/me', { method: 'GET' }, token)),

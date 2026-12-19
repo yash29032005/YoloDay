@@ -103,6 +103,8 @@ body {
 }
 .gate-duck { width: 84px; height: 53px; object-fit: contain; margin: 0 auto; }
 .gate-card h1 { font-size: 26px; }
+.gate-card h2 { font-size: 20px; margin-top: 6px; }
+.gate-hint { text-align: left; margin-top: -6px; margin-left: 4px; }
 .gate-btn {
   padding: 13px 20px; border: 1px solid var(--border); border-radius: 14px;
   background: var(--black); color: var(--white); font-size: 15px; font-weight: 600; cursor: pointer;
@@ -117,7 +119,13 @@ body {
 .gate-input:focus { border-color: var(--yellow); }
 .gate-input::placeholder { color: var(--muted); }
 .gate-code { letter-spacing: 6px; font-weight: 700; text-align: center; }
-.gate-divider { color: var(--muted); font-size: 13px; }
+.gate-divider {
+  display: flex; align-items: center; gap: 12px;
+  color: var(--muted); font-size: 13px; font-weight: 600;
+}
+.gate-divider::before, .gate-divider::after {
+  content: ''; flex: 1; height: 1px; background: var(--border);
+}
 .gate-link {
   background: none; border: 0; color: var(--yellow); font-size: 14px;
   font-weight: 600; cursor: pointer; padding: 2px;
@@ -133,26 +141,7 @@ body {
 .settings-card { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-bottom: 16px; }
 .settings-card h2 { margin-bottom: 0; }
 
-/* Provider buttons, email tabs, browser-waiting state */
-.gate-btn-provider { display: flex; align-items: center; justify-content: center; gap: 10px; }
-.provider-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 26px; height: 26px; padding: 0 5px; border-radius: 50%;
-  background: var(--yellow); color: var(--black);
-  font-size: 12px; font-weight: 800; letter-spacing: 0.2px;
-}
-.auth-tabs {
-  display: flex; gap: 4px; padding: 4px;
-  background: var(--black); border: 1px solid var(--border); border-radius: 14px;
-}
-.auth-tab {
-  flex: 1; padding: 9px 12px; border: 0; border-radius: 10px;
-  background: transparent; color: var(--muted);
-  font-size: 14px; font-weight: 600; cursor: pointer;
-}
-.auth-tab:hover { color: var(--white); }
-.auth-tab-on { background: var(--yellow); color: var(--black); }
-.auth-tab-on:hover { color: var(--black); }
+/* Browser-waiting state (provider buttons are plain text .gate-btn) */
 .waiting { display: flex; flex-direction: column; gap: 12px; align-items: stretch; padding: 8px 0 2px; }
 .waiting-title { font-size: 16px; font-weight: 700; }
 .spinner {

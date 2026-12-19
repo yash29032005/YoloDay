@@ -6,12 +6,16 @@ import {
   AuthSessionStore,
   CODE_TTL_MS,
   CodePurpose,
+  createResetToken,
   EmailCodeStore,
   getJwtSecret,
   hashPassword,
+  hashResetToken,
   isProduction,
   parseOAuthState,
+  RESET_TOKEN_TTL_MS,
   sendEmailCode,
+  sendPasswordResetEmail,
   signJwt,
   signOAuthState,
   verifyJwt,
@@ -51,7 +55,8 @@ export {
 /**
  * YoloDay API — production auth / entitlement / payments / sync.
  *
- * Auth: email+password (signup verified by Brevo code), legacy email
+ * Auth: email+password (signup verified by Brevo code, password reset
+ * by emailed link or 6-digit code), legacy email
  * 6-digit code, Google/GitHub OAuth via a server-side bounce (one
  * registered callback URI per provider; mobile deep-links back,
  * desktop polls an auth session) → JWT
@@ -264,6 +269,8 @@ function newUser(partial: Partial<User> & { email: string | null; name: string }
     githubId: null,
     passwordHash: null,
     emailVerified: false,
+    passwordResetTokenHash: null,
+    passwordResetExpiresAt: null,
     language: 'en',
     theme: 'cream',
     timezone: DEFAULT_TIMEZONE,
@@ -277,12 +284,18 @@ function newUser(partial: Partial<User> & { email: string | null; name: string }
   };
 }
 
-function authResponse(res: Response, user: User, isNewUser: boolean) {
+function authResponse(
+  res: Response,
+  user: User,
+  isNewUser: boolean,
+  extra: Record<string, unknown> = {},
+) {
   const secret = getJwtSecret();
   if (!secret) {
     return fail(res, 503, 'AUTH_NOT_CONFIGURED', 'JWT_SECRET is not configured.');
   }
   return res.json({
+    ...extra,
     token: signJwt(user, secret),
     user: publicUser(user),
     entitlement: user.entitlement,
@@ -387,6 +400,30 @@ type OAuthProvider = 'google' | 'github';
 
 function oauthCallbackUrl(req: Request, provider: OAuthProvider): string {
   return `${apiPublicUrl(req)}/api/auth/${provider}/callback`;
+}
+
+export const DEFAULT_WEB_URL = 'https://yoloday.onrender.com';
+
+/**
+ * Public website base URL for emailed links (password reset). WEB_URL
+ * may hold a comma-separated CORS origin list — the first entry is the
+ * canonical site. Unset/invalid → the production website default.
+ */
+function webBaseUrl(): string {
+  const first = (process.env.WEB_URL ?? '')
+    .split(',')[0]
+    .trim()
+    .replace(/\/+$/, '');
+  if (first) {
+    try {
+      const url = new URL(first);
+      if (url.protocol === 'https:' || url.protocol === 'http:') return first;
+    } catch {
+      // fall through to the default
+    }
+    console.error(`WEB_URL is not a valid http(s) URL; using ${DEFAULT_WEB_URL} for links.`);
+  }
+  return DEFAULT_WEB_URL;
 }
 
 function escapeHtml(value: string): string {
@@ -828,10 +865,151 @@ app.post('/api/auth/password/reset', async (req, res, next) => {
     const now = new Date().toISOString();
     user.passwordHash = await hashPassword(password);
     user.emailVerified = true;
+    // A successful reset kills any outstanding reset link too.
+    user.passwordResetTokenHash = null;
+    user.passwordResetExpiresAt = null;
     user.updatedAt = now;
     user.lastSeenAt = now;
     await saveUsers();
     return authResponse(res, user, false);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// --- Password reset LINK flow ---
+//
+// POST /api/auth/forgot-password emails `${WEB_URL}/reset-password?token=…`
+// (1-hour, single-use; only the SHA-256 hash is stored on the user).
+// The code-based /password/forgot + /password/reset above keep working
+// alongside it. Both share the email-code rate limits.
+
+const FORGOT_PASSWORD_MESSAGE =
+  'If an account exists for that email, a password reset link has been sent.';
+
+app.post('/api/auth/forgot-password', async (req, res, next) => {
+  try {
+    const body = isPlainObject(req.body) ? req.body : {};
+    const email = validateEmail(body.email);
+    if (!email) return fail(res, 400, 'INVALID_EMAIL', 'A valid email is required.');
+
+    // Generic 200 either way — never reveal whether the account exists
+    // (rate limits are consumed identically; 429 reveals nothing).
+    const generic = (extra: Record<string, unknown> = {}) =>
+      res.json({
+        ok: true,
+        message: FORGOT_PASSWORD_MESSAGE,
+        expiresInSeconds: RESET_TOKEN_TTL_MS / 1000,
+        ...extra,
+      });
+
+    if (!emailCodes.consumeRateLimit(email, req.ip ?? 'unknown')) {
+      return fail(res, 429, 'RATE_LIMITED', 'Too many reset requests. Try again later.');
+    }
+
+    const users = await loadUsers();
+    const user = users.find((u) => u.email === email);
+    if (!user) return generic();
+
+    // Also serves legacy passwordless accounts: resetting is how they
+    // set their first password. A new request replaces the old token.
+    const { token, tokenHash, expiresAt } = createResetToken();
+    user.passwordResetTokenHash = tokenHash;
+    user.passwordResetExpiresAt = expiresAt;
+    await saveUsers();
+
+    const resetLink = `${webBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+    let sent: Awaited<ReturnType<typeof sendPasswordResetEmail>>;
+    try {
+      sent = await sendPasswordResetEmail(email, resetLink);
+    } catch (err) {
+      console.error(err);
+      sent = 'not_configured'; // handled below: clear + generic 200
+    }
+    if (sent === 'dev') {
+      // Dev only (NODE_ENV != production and no Brevo key): hand the
+      // token back for testing. This does reveal existence in dev —
+      // never in production, where the response is always generic.
+      console.log(`[dev] YoloDay password reset link for ${email}: ${resetLink}`);
+      return generic({ devResetToken: token });
+    }
+    if (sent === 'not_configured') {
+      // Email not configured / send failed: don't leave a live token
+      // nobody received, and don't leak provider state — still generic.
+      console.error(`password reset link for ${email} not sent (email not configured/failed)`);
+      user.passwordResetTokenHash = null;
+      user.passwordResetExpiresAt = null;
+      await saveUsers();
+      return generic();
+    }
+    return generic();
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.post('/api/auth/reset-password', async (req, res, next) => {
+  try {
+    const body = isPlainObject(req.body) ? req.body : {};
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    const password = validatePassword(body.password);
+    if (!token || token.length > 512) {
+      return fail(
+        res,
+        400,
+        'INVALID_RESET_TOKEN',
+        'This password reset link is invalid. Request a new one.',
+      );
+    }
+    if (!password) {
+      // Checked before consuming the token, so a weak password doesn't
+      // burn the link — the user can retry from the same email.
+      return fail(res, 400, 'INVALID_PASSWORD', 'password must be 8-128 characters.');
+    }
+
+    const tokenHash = hashResetToken(token);
+    const users = await loadUsers();
+    const user = users.find((u) => {
+      if (!u.passwordResetTokenHash) return false;
+      const expected = Buffer.from(u.passwordResetTokenHash);
+      const actual = Buffer.from(tokenHash);
+      return expected.length === actual.length && timingSafeEqual(expected, actual);
+    });
+    if (!user) {
+      return fail(
+        res,
+        400,
+        'INVALID_RESET_TOKEN',
+        'This password reset link is invalid or has already been used. Request a new one.',
+      );
+    }
+    const expiresAt = user.passwordResetExpiresAt
+      ? Date.parse(user.passwordResetExpiresAt)
+      : NaN;
+    if (Number.isNaN(expiresAt) || expiresAt < Date.now()) {
+      user.passwordResetTokenHash = null;
+      user.passwordResetExpiresAt = null;
+      await saveUsers();
+      return fail(
+        res,
+        400,
+        'RESET_TOKEN_EXPIRED',
+        'This password reset link has expired. Request a new one.',
+      );
+    }
+
+    const now = new Date().toISOString();
+    user.passwordHash = await hashPassword(password);
+    user.emailVerified = true;
+    // Single-use: clear the link token (and any outstanding reset code).
+    user.passwordResetTokenHash = null;
+    user.passwordResetExpiresAt = null;
+    if (user.email) emailCodes.discard(user.email, 'reset');
+    user.updatedAt = now;
+    user.lastSeenAt = now;
+    await saveUsers();
+    // Auto sign-in: same auth response as signin, plus ok:true.
+    return authResponse(res, user, false, { ok: true });
   } catch (err) {
     return next(err);
   }

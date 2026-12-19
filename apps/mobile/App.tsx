@@ -19,8 +19,10 @@ import * as WebBrowser from 'expo-web-browser';
 // Required so the OAuth browser tab can hand the redirect back to the app.
 WebBrowser.maybeCompleteAuthSession();
 
-const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
-const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL ?? 'https://yoloday.onrender.com').replace(/\/+$/, '');
+// When unset (or empty), both fall back to production so a store/EAS build
+// with no env configured still reaches the real server and website.
+const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://yoloday-api.onrender.com').replace(/\/+$/, '');
+const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL || 'https://yoloday.onrender.com').replace(/\/+$/, '');
 // OAuth runs server-side: the API bounces through the provider and redirects
 // back to this deep link with a token. No client IDs live in the app.
 const AUTH_REDIRECT = 'yoloday://auth';
@@ -81,16 +83,17 @@ const STRINGS = {
     profile: 'Profile',
     localProfile: 'Local profile',
     yourName: 'Your name',
-    loginTagline: 'Your day, at a glance.',
+    loginTagline: 'Your day, on every screen.',
     continueGoogle: 'Continue with Google',
     continueGitHub: 'Continue with GitHub',
     or: 'or',
-    signInTab: 'Sign in',
-    createAccountTab: 'Create account',
+    newHereCreate: 'New here? Create account',
+    alreadyHaveSignIn: 'Already have an account? Sign in',
+    createCodeHint: "We'll email you a 6-digit code to verify.",
+    priceNote: '₹99 once, lifetime. 1 mobile + 1 laptop.',
     name: 'Name',
     email: 'Email',
     password: 'Password',
-    newPassword: 'New password',
     passwordHint: 'At least 8 characters.',
     signIn: 'Sign in',
     createAccount: 'Create account',
@@ -99,21 +102,22 @@ const STRINGS = {
     back: 'Back',
     resendCode: 'Resend code',
     checkEmail: 'Check your email',
-    resetTitle: 'Reset password',
-    forgotBody: 'Enter your email and we will send a 6-digit code.',
-    sendResetCode: 'Send reset code',
-    resetPassword: 'Reset password',
-    code: '6-digit code',
-    verify: 'Verify',
+    resetTitle: 'Forgot password',
+    forgotBody: "Enter your email and we'll send you a reset link.",
+    sendResetLink: 'Send reset link',
+    resetLinkSent: 'Reset link sent. Check your email.',
+    codeSentTo: 'Enter the 6-digit code sent to {email}.',
+    code: '123456',
+    verify: 'Verify & continue',
     codeSent: 'Code sent. Check your email.',
     devCode: 'Dev code',
-    apiNotConfigured: 'Server is not configured yet (EXPO_PUBLIC_API_URL).',
     signInFailed: 'Sign-in failed. Try again.',
     invalidCredentials: 'Wrong email or password.',
     passwordNotSet:
       'This account has no password yet. Tap “Forgot password?” to set one, or continue with Google/GitHub.',
     oauthCancelled: 'Sign-in cancelled.',
-    networkError: 'No connection. Try again.',
+    networkError: 'Could not reach the YoloDay server ({url}). Check your connection.',
+    couldNotOpen: 'Could not open {url}.',
     enterName: 'Enter your name.',
     enterEmail: 'Enter a valid email.',
     enterPassword: 'Password must be at least 8 characters.',
@@ -191,16 +195,17 @@ const STRINGS = {
     profile: 'प्रोफ़ाइल',
     localProfile: 'स्थानीय प्रोफ़ाइल',
     yourName: 'आपका नाम',
-    loginTagline: 'आपका दिन, एक नज़र में।',
+    loginTagline: 'आपका दिन, हर स्क्रीन पर।',
     continueGoogle: 'Google से जारी रखें',
     continueGitHub: 'GitHub से जारी रखें',
     or: 'या',
-    signInTab: 'साइन इन',
-    createAccountTab: 'खाता बनाएँ',
+    newHereCreate: 'नए हैं? खाता बनाएँ',
+    alreadyHaveSignIn: 'पहले से खाता है? साइन इन करें',
+    createCodeHint: 'सत्यापन के लिए हम आपको 6-अंकों का कोड ईमेल करेंगे।',
+    priceNote: '₹99 एक बार, लाइफ़टाइम। 1 मोबाइल + 1 लैपटॉप।',
     name: 'नाम',
     email: 'ईमेल',
     password: 'पासवर्ड',
-    newPassword: 'नया पासवर्ड',
     passwordHint: 'कम से कम 8 अक्षर।',
     signIn: 'साइन इन करें',
     createAccount: 'खाता बनाएँ',
@@ -209,21 +214,22 @@ const STRINGS = {
     back: 'वापस',
     resendCode: 'कोड फिर भेजें',
     checkEmail: 'अपना ईमेल देखें',
-    resetTitle: 'पासवर्ड रीसेट करें',
-    forgotBody: 'अपना ईमेल डालें, हम 6-अंकों का कोड भेजेंगे।',
-    sendResetCode: 'रीसेट कोड भेजें',
-    resetPassword: 'पासवर्ड रीसेट करें',
-    code: '6-अंकों का कोड',
-    verify: 'सत्यापित करें',
+    resetTitle: 'पासवर्ड भूल गए',
+    forgotBody: 'अपना ईमेल डालें, हम आपको रीसेट लिंक भेजेंगे।',
+    sendResetLink: 'रीसेट लिंक भेजें',
+    resetLinkSent: 'रीसेट लिंक भेजा गया। अपना ईमेल देखें।',
+    codeSentTo: '{email} पर भेजा गया 6-अंकों का कोड डालें।',
+    code: '123456',
+    verify: 'सत्यापित करें और जारी रखें',
     codeSent: 'कोड भेजा गया। अपना ईमेल देखें।',
     devCode: 'Dev कोड',
-    apiNotConfigured: 'सर्वर अभी कॉन्फ़िगर नहीं है (EXPO_PUBLIC_API_URL)।',
     signInFailed: 'साइन-इन विफल रहा। फिर प्रयास करें।',
     invalidCredentials: 'ईमेल या पासवर्ड गलत है।',
     passwordNotSet:
       'इस खाते का अभी पासवर्ड नहीं है। पासवर्ड सेट करने के लिए “पासवर्ड भूल गए?” पर टैप करें, या Google/GitHub से जारी रखें।',
     oauthCancelled: 'साइन-इन रद्द किया गया।',
-    networkError: 'कनेक्शन नहीं है। फिर प्रयास करें।',
+    networkError: 'YoloDay सर्वर ({url}) तक नहीं पहुँच सके। अपना कनेक्शन जाँचें।',
+    couldNotOpen: '{url} नहीं खुल सका।',
     enterName: 'अपना नाम डालें।',
     enterEmail: 'सही ईमेल डालें।',
     enterPassword: 'पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।',
@@ -430,7 +436,9 @@ function deepLinkParam(url: string, key: string): string | null {
   }
 }
 
-type AuthView = 'signin' | 'signup' | 'signup-code' | 'forgot' | 'forgot-code';
+// Sign-in, create-account, verification-code, and forgot-password are
+// separate screens linked to each other (no tabs).
+type AuthView = 'signin' | 'create' | 'signup-code' | 'forgot' | 'forgot-sent';
 
 function normalizeTask(raw: unknown): Task | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -561,7 +569,6 @@ export default function App() {
   const [authName, setAuthName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -581,6 +588,9 @@ export default function App() {
 
   const c = COLORS;
   const t: Strings = STRINGS[lang];
+  // Network failures name the API URL attempted, to make misconfiguration
+  // (wrong env / unreachable host) obvious from the error alone.
+  const networkError = t.networkError.replace('{url}', API_URL);
   const styles = useMemo(() => makeStyles(c), [c]);
 
   const setAuth = (next: AuthState) => {
@@ -626,7 +636,6 @@ export default function App() {
     setAuthView('signin');
     setAuthName('');
     setPassword('');
-    setNewPassword('');
     setCode('');
     setDevCode(null);
     setAuthError(null);
@@ -753,7 +762,7 @@ export default function App() {
       }
       await enterSession(token, fresh);
     } catch {
-      setAuthError(t.networkError);
+      setAuthError(networkError);
     } finally {
       setBusy(null);
     }
@@ -814,12 +823,6 @@ export default function App() {
       tokenRef.current = storedToken;
       userRef.current = storedUser;
       setUser(storedUser);
-      if (!API_URL) {
-        // Can't verify; fall back to cached entitlement.
-        if (storedUser) await enterSession(storedToken, storedUser);
-        else setAuth('login');
-        return;
-      }
       try {
         const { status, data } = await apiFetch('/api/me', { token: storedToken });
         if (status === 401) {
@@ -835,7 +838,7 @@ export default function App() {
         // Offline / server error: cached user decides the gate.
         if (storedUser) await enterSession(storedToken, storedUser);
         else {
-          setAuthError(t.networkError);
+          setAuthError(networkError);
           setAuth('login');
         }
       }
@@ -887,7 +890,6 @@ export default function App() {
       // Keep the login response user; gate rechecks on refresh/restart.
     }
     setPassword('');
-    setNewPassword('');
     setCode('');
     setDevCode(null);
     await enterSession(token, nextUser);
@@ -902,13 +904,6 @@ export default function App() {
     setDevCode(null);
     setCode('');
     setPassword('');
-    setNewPassword('');
-  };
-
-  const apiReady = (): boolean => {
-    if (API_URL) return true;
-    setAuthError(t.apiNotConfigured);
-    return false;
   };
 
   /**
@@ -919,7 +914,6 @@ export default function App() {
   const oauthLogin = async (provider: 'google' | 'github') => {
     setAuthError(null);
     setAuthInfo(null);
-    if (!apiReady()) return;
     setBusy(provider);
     try {
       const result = await WebBrowser.openAuthSessionAsync(
@@ -950,7 +944,7 @@ export default function App() {
       }
       await handleAuthResponse(200, { token });
     } catch {
-      setAuthError(t.networkError);
+      setAuthError(networkError);
     } finally {
       setBusy(null);
     }
@@ -968,7 +962,6 @@ export default function App() {
       setAuthError(t.enterPassword);
       return;
     }
-    if (!apiReady()) return;
     setBusy('signin');
     try {
       const { status, data } = await apiFetch('/api/auth/signin', {
@@ -982,14 +975,14 @@ export default function App() {
       }
       await handleAuthResponse(status, data, t.invalidCredentials);
     } catch {
-      setAuthError(t.networkError);
+      setAuthError(networkError);
     } finally {
       setBusy(null);
     }
   };
 
   /** Create account step 1: name+email+password -> emailed 6-digit code. */
-  const signUp = async () => {
+  const signUp = async (isResend = false) => {
     const trimmedName = authName.trim();
     const trimmed = email.trim().toLowerCase();
     setAuthError(null);
@@ -1007,7 +1000,6 @@ export default function App() {
       setAuthError(t.enterPassword);
       return;
     }
-    if (!apiReady()) return;
     setBusy('signup');
     try {
       const { status, data } = await apiFetch('/api/auth/signup', {
@@ -1019,13 +1011,13 @@ export default function App() {
         return;
       }
       setAuthView('signup-code');
-      setAuthInfo(t.codeSent);
+      if (isResend) setAuthInfo(t.codeSent);
       if (typeof data?.devCode === 'string' && data.devCode) {
         setDevCode(data.devCode);
         setCode(data.devCode);
       }
     } catch {
-      setAuthError(t.networkError);
+      setAuthError(networkError);
     } finally {
       setBusy(null);
     }
@@ -1040,7 +1032,6 @@ export default function App() {
       setAuthError(t.enterCode);
       return;
     }
-    if (!apiReady()) return;
     setBusy('verify-signup');
     try {
       const { status, data } = await apiFetch('/api/auth/signup/verify', {
@@ -1049,13 +1040,13 @@ export default function App() {
       });
       await handleAuthResponse(status, data);
     } catch {
-      setAuthError(t.networkError);
+      setAuthError(networkError);
     } finally {
       setBusy(null);
     }
   };
 
-  /** Forgot password step 1: email -> emailed 6-digit code. */
+  /** Forgot password: email -> POST reset-link request -> sent screen. */
   const requestPasswordReset = async () => {
     const trimmed = email.trim().toLowerCase();
     setAuthError(null);
@@ -1065,10 +1056,9 @@ export default function App() {
       setAuthError(t.enterEmail);
       return;
     }
-    if (!apiReady()) return;
     setBusy('forgot');
     try {
-      const { status, data } = await apiFetch('/api/auth/password/forgot', {
+      const { status, data } = await apiFetch('/api/auth/forgot-password', {
         method: 'POST',
         body: { email: trimmed },
       });
@@ -1076,42 +1066,11 @@ export default function App() {
         setAuthError(friendlyApiError(data, t.signInFailed));
         return;
       }
-      setAuthView('forgot-code');
-      setAuthInfo(t.codeSent);
-      if (typeof data?.devCode === 'string' && data.devCode) {
-        setDevCode(data.devCode);
-        setCode(data.devCode);
-      }
+      // Generic success either way (no account enumeration): show the sent
+      // screen on any 2xx, whatever the body says.
+      setAuthView('forgot-sent');
     } catch {
-      setAuthError(t.networkError);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  /** Forgot password step 2: code + new password -> session token. */
-  const resetPassword = async () => {
-    const trimmed = email.trim().toLowerCase();
-    setAuthError(null);
-    setAuthInfo(null);
-    if (!/^\d{6}$/.test(code.trim())) {
-      setAuthError(t.enterCode);
-      return;
-    }
-    if (newPassword.length < 8) {
-      setAuthError(t.enterPassword);
-      return;
-    }
-    if (!apiReady()) return;
-    setBusy('reset');
-    try {
-      const { status, data } = await apiFetch('/api/auth/password/reset', {
-        method: 'POST',
-        body: { email: trimmed, code: code.trim(), password: newPassword },
-      });
-      await handleAuthResponse(status, data);
-    } catch {
-      setAuthError(t.networkError);
+      setAuthError(networkError);
     } finally {
       setBusy(null);
     }
@@ -1179,6 +1138,41 @@ export default function App() {
         ) : null}
       </>
     );
+    // Shared by the sign-in and create-account screens, below the divider.
+    // Text-only provider buttons — no letter badges/icons.
+    const dividerAndProviders = (
+      <>
+        <View style={styles.dividerRow}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>{t.or}</Text>
+          <View style={styles.dividerLine} />
+        </View>
+        <Pressable
+          onPress={() => void oauthLogin('google')}
+          disabled={busy !== null}
+          style={({ pressed }) => [
+            styles.oauthBtn,
+            (pressed || busy !== null) && styles.pressed,
+          ]}
+        >
+          <Text style={styles.oauthBtnText}>
+            {busy === 'google' ? t.pleaseWait : t.continueGoogle}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => void oauthLogin('github')}
+          disabled={busy !== null}
+          style={({ pressed }) => [
+            styles.oauthBtn,
+            (pressed || busy !== null) && styles.pressed,
+          ]}
+        >
+          <Text style={styles.oauthBtnText}>
+            {busy === 'github' ? t.pleaseWait : t.continueGitHub}
+          </Text>
+        </Pressable>
+      </>
+    );
     return (
       <View style={styles.screen}>
         <StatusBar style="light" />
@@ -1210,67 +1204,9 @@ export default function App() {
             <>
               <Text style={styles.authTagline}>{t.loginTagline}</Text>
               <View style={styles.authCard}>
-                <Pressable
-                  onPress={() => void oauthLogin('google')}
-                  disabled={busy !== null}
-                  style={({ pressed }) => [
-                    styles.oauthBtn,
-                    (pressed || busy !== null) && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.oauthBtnText}>
-                    {busy === 'google' ? t.pleaseWait : t.continueGoogle}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => void oauthLogin('github')}
-                  disabled={busy !== null}
-                  style={({ pressed }) => [
-                    styles.oauthBtn,
-                    (pressed || busy !== null) && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.oauthBtnText}>
-                    {busy === 'github' ? t.pleaseWait : t.continueGitHub}
-                  </Text>
-                </Pressable>
-                <View style={styles.dividerRow}>
-                  <View style={styles.dividerLine} />
-                  <Text style={styles.dividerText}>{t.or}</Text>
-                  <View style={styles.dividerLine} />
-                </View>
-
-                {(authView === 'signin' || authView === 'signup') && (
-                  <View style={styles.segmented}>
-                    {(
-                      [
-                        ['signin', t.signInTab],
-                        ['signup', t.createAccountTab],
-                      ] as [AuthView, string][]
-                    ).map(([view, label]) => (
-                      <Pressable
-                        key={view}
-                        onPress={() => switchAuthView(view)}
-                        disabled={busy !== null}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: authView === view }}
-                        style={[styles.segment, authView === view && styles.segmentOn]}
-                      >
-                        <Text
-                          style={[
-                            styles.segmentText,
-                            authView === view && styles.segmentTextOn,
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
-
                 {authView === 'signin' && (
                   <>
+                    <Text style={styles.authHeading}>{t.signIn}</Text>
                     <TextInput
                       value={email}
                       onChangeText={setEmail}
@@ -1316,11 +1252,21 @@ export default function App() {
                     >
                       <Text style={styles.textLinkText}>{t.forgotPassword}</Text>
                     </Pressable>
+                    {dividerAndProviders}
+                    <Pressable
+                      onPress={() => switchAuthView('create')}
+                      disabled={busy !== null}
+                      hitSlop={8}
+                      style={styles.textLink}
+                    >
+                      <Text style={styles.textLinkText}>{t.newHereCreate}</Text>
+                    </Pressable>
                   </>
                 )}
 
-                {authView === 'signup' && (
+                {authView === 'create' && (
                   <>
+                    <Text style={styles.authHeading}>{t.createAccount}</Text>
                     <TextInput
                       value={authName}
                       onChangeText={setAuthName}
@@ -1369,13 +1315,25 @@ export default function App() {
                         {busy === 'signup' ? t.pleaseWait : t.createAccount}
                       </Text>
                     </Pressable>
+                    <Text style={styles.authSubtext}>{t.createCodeHint}</Text>
+                    {dividerAndProviders}
+                    <Pressable
+                      onPress={() => switchAuthView('signin')}
+                      disabled={busy !== null}
+                      hitSlop={8}
+                      style={styles.textLink}
+                    >
+                      <Text style={styles.textLinkText}>{t.alreadyHaveSignIn}</Text>
+                    </Pressable>
                   </>
                 )}
 
                 {authView === 'signup-code' && (
                   <>
                     <Text style={styles.authHeading}>{t.checkEmail}</Text>
-                    <Text style={styles.authSubtext}>{email.trim().toLowerCase()}</Text>
+                    <Text style={styles.authSubtext}>
+                      {t.codeSentTo.replace('{email}', email.trim().toLowerCase())}
+                    </Text>
                     <TextInput
                       value={code}
                       onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
@@ -1400,26 +1358,24 @@ export default function App() {
                         {busy === 'verify-signup' ? t.pleaseWait : t.verify}
                       </Text>
                     </Pressable>
-                    <View style={styles.linkRow}>
-                      <Pressable
-                        onPress={() => void signUp()}
-                        disabled={busy !== null}
-                        hitSlop={8}
-                        style={styles.textLink}
-                      >
-                        <Text style={styles.textLinkText}>
-                          {busy === 'signup' ? t.pleaseWait : t.resendCode}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => switchAuthView('signup')}
-                        disabled={busy !== null}
-                        hitSlop={8}
-                        style={styles.textLink}
-                      >
-                        <Text style={styles.textLinkText}>{t.back}</Text>
-                      </Pressable>
-                    </View>
+                    <Pressable
+                      onPress={() => void signUp(true)}
+                      disabled={busy !== null}
+                      hitSlop={8}
+                      style={styles.textLink}
+                    >
+                      <Text style={styles.textLinkText}>
+                        {busy === 'signup' ? t.pleaseWait : t.resendCode}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => switchAuthView('create')}
+                      disabled={busy !== null}
+                      hitSlop={8}
+                      style={styles.textLink}
+                    >
+                      <Text style={styles.textLinkText}>{t.back}</Text>
+                    </Pressable>
                   </>
                 )}
 
@@ -1449,7 +1405,7 @@ export default function App() {
                       ]}
                     >
                       <Text style={styles.primaryBtnText}>
-                        {busy === 'forgot' ? t.pleaseWait : t.sendResetCode}
+                        {busy === 'forgot' ? t.pleaseWait : t.sendResetLink}
                       </Text>
                     </Pressable>
                     <Pressable
@@ -1463,71 +1419,23 @@ export default function App() {
                   </>
                 )}
 
-                {authView === 'forgot-code' && (
+                {authView === 'forgot-sent' && (
                   <>
                     <Text style={styles.authHeading}>{t.checkEmail}</Text>
-                    <Text style={styles.authSubtext}>{email.trim().toLowerCase()}</Text>
-                    <TextInput
-                      value={code}
-                      onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder={t.code}
-                      placeholderTextColor={c.faint}
-                      keyboardType="number-pad"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      returnKeyType="next"
-                      style={[styles.authInput, styles.codeInput]}
-                    />
-                    <TextInput
-                      value={newPassword}
-                      onChangeText={setNewPassword}
-                      placeholder={t.newPassword}
-                      placeholderTextColor={c.faint}
-                      secureTextEntry
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      autoComplete="new-password"
-                      returnKeyType="done"
-                      onSubmitEditing={() => void resetPassword()}
-                      style={styles.authInput}
-                    />
-                    <Text style={styles.fieldHint}>{t.passwordHint}</Text>
+                    <Text style={styles.authSubtext}>{t.resetLinkSent}</Text>
                     <Pressable
-                      onPress={() => void resetPassword()}
+                      onPress={() => switchAuthView('signin')}
                       disabled={busy !== null}
-                      style={({ pressed }) => [
-                        styles.primaryBtn,
-                        (pressed || busy !== null) && styles.pressed,
-                      ]}
+                      hitSlop={8}
+                      style={styles.textLink}
                     >
-                      <Text style={styles.primaryBtnText}>
-                        {busy === 'reset' ? t.pleaseWait : t.resetPassword}
-                      </Text>
+                      <Text style={styles.textLinkText}>{t.backToSignIn}</Text>
                     </Pressable>
-                    <View style={styles.linkRow}>
-                      <Pressable
-                        onPress={() => void requestPasswordReset()}
-                        disabled={busy !== null}
-                        hitSlop={8}
-                        style={styles.textLink}
-                      >
-                        <Text style={styles.textLinkText}>
-                          {busy === 'forgot' ? t.pleaseWait : t.resendCode}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => switchAuthView('signin')}
-                        disabled={busy !== null}
-                        hitSlop={8}
-                        style={styles.textLink}
-                      >
-                        <Text style={styles.textLinkText}>{t.backToSignIn}</Text>
-                      </Pressable>
-                    </View>
                   </>
                 )}
 
                 {authMessages}
+                <Text style={styles.authSubtext}>{t.priceNote}</Text>
               </View>
             </>
           )}
@@ -1554,7 +1462,7 @@ export default function App() {
               <Pressable
                 onPress={() => {
                   Linking.openURL(`${WEB_URL}/pricing`).catch(() =>
-                    setAuthError(t.networkError),
+                    setAuthError(t.couldNotOpen.replace('{url}', `${WEB_URL}/pricing`)),
                   );
                 }}
                 style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
@@ -2084,23 +1992,12 @@ function makeStyles(c: Palette) {
       backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border,
       padding: 18,
     },
-    segmented: {
-      flexDirection: 'row', gap: 4, padding: 4,
-      backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 14,
-    },
-    segment: {
-      flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center',
-    },
-    segmentOn: { backgroundColor: c.yellow },
-    segmentText: { fontSize: 15, fontWeight: '600', color: c.muted },
-    segmentTextOn: { color: c.onYellow, fontWeight: '700' },
     authHeading: { fontSize: 20, fontWeight: '700', color: c.text, textAlign: 'center' },
     authSubtext: { fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center' },
     fieldHint: { fontSize: 13, color: c.faint, marginTop: -6, marginLeft: 4 },
     codeInput: { textAlign: 'center', fontSize: 22, fontWeight: '700', letterSpacing: 8 },
     textLink: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 8 },
     textLinkText: { fontSize: 15, fontWeight: '600', color: c.yellow },
-    linkRow: { flexDirection: 'row', justifyContent: 'space-between' },
     oauthBtn: {
       backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 14,
       paddingVertical: 14, alignItems: 'center',

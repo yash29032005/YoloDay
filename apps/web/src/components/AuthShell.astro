@@ -1,0 +1,21 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const { title } = Astro.props;
+---
+
+<Layout title={title}>
+  <main class="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 py-14">
+    <div class="w-full rounded-[2rem] bg-surface p-8 text-center sm:p-10">
+      <a href="/" aria-label="YoloDay home">
+        <img src="/duck.webp" alt="YoloDay duck" class="mx-auto h-24 w-24 rounded-[1.5rem] object-cover" />
+      </a>
+      <h1 class="mt-5 text-3xl font-bold tracking-tight">YoloDay</h1>
+      <p class="mt-2 text-sm opacity-70">Your day, on every screen.</p>
+      <div class="mt-8 text-left">
+        <slot />
+      </div>
+      <p class="mt-8 text-sm opacity-60">₹99 once, lifetime. 1 mobile + 1 laptop.</p>
+    </div>
+  </main>
+</Layout>

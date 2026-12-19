@@ -28,10 +28,11 @@ optional `DATA_DIR`).
 
 Dev zero-config: with no `BREVO_API_KEY` and `NODE_ENV != production`,
 email-code requests (signup/reset/login) return the code as `devCode`
+and password-reset-link requests return the token as `devResetToken`
 in the response (and log it) instead of sending email; with no
 `JWT_SECRET` an insecure dev fallback secret is used with a startup
-warning. Both are hard-disabled in production (503s, never a leaked
-code).
+warning. Both are hard-disabled in production (never a leaked
+code/token).
 
 ## Auth
 
@@ -47,6 +48,8 @@ JWT (HS256, 30-day expiry) as `Authorization: Bearer <token>`.
 | POST | `/api/auth/signin` | `{ email, password }` → auth response. Wrong email/password → generic `401 INVALID_CREDENTIALS`. Account exists but has no password (legacy code/OAuth-only) → `401 PASSWORD_NOT_SET` (use forgot/reset to set one). |
 | POST | `/api/auth/password/forgot` | `{ email }` → always `{ ok, expiresInSeconds: 600 }` (no account enumeration; a reset code is emailed only if the account exists). In dev only, `devCode` is returned for existing accounts, so dev responses do reveal existence — never in production. |
 | POST | `/api/auth/password/reset` | `{ email, code, password }` → auth response; sets/replaces the password (also how legacy passwordless accounts set their first one). Same code errors as signup verify. |
+| POST | `/api/auth/forgot-password` | Reset **link** flow: `{ email }` → always generic `200 { ok, message, expiresInSeconds: 3600 }` (no account enumeration; malformed email → `400 INVALID_EMAIL`, rate limit → `429 RATE_LIMITED`, both identical for known/unknown emails). If the account exists, a Brevo email is sent with link `${WEB_URL}/reset-password?token=…` (`WEB_URL` first origin; default `https://yoloday.onrender.com`). Only the token's SHA-256 hash + 1-hour expiry are stored on the user; a new request replaces the old token. Email send/config failure still returns the generic 200 (logged server-side, token cleared). Dev only (`NODE_ENV != production`, no `BREVO_API_KEY`): response also carries `devResetToken` for existing accounts, so dev responses do reveal existence — never in production. |
+| POST | `/api/auth/reset-password` | `{ token, password }` (password 8-128 chars) → `{ ok: true, token, user, entitlement, devices, isNewUser: false }` (auto sign-in; `token` here is the JWT). Single-use: the stored hash is cleared on success (as is any outstanding reset code), and `emailVerified` is set. Invalid/used/missing token → `400 INVALID_RESET_TOKEN`; expired → `400 RESET_TOKEN_EXPIRED` (token cleared); weak password → `400 INVALID_PASSWORD` without burning the link. The website page at `/reset-password?token=…` posts here. |
 | POST | `/api/auth/email/request` | Legacy code login: `{ email }` → `{ ok, expiresInSeconds: 600 }` (+ `devCode` in dev only). |
 | POST | `/api/auth/email/verify` | Legacy: `{ email, code, name? }` → auth response. Creates the account on first login. |
 | GET | `/api/auth/google/start` | OAuth bounce start. Query: `platform=mobile\|desktop` (default `desktop`), `sessionId?`. → `302` to `accounts.google.com` with signed `state` (platform + sessionId + nonce, 10-min expiry). Unconfigured → `503 GOOGLE_NOT_CONFIGURED` (JSON). |
@@ -61,7 +64,12 @@ JWT (HS256, 30-day expiry) as `Authorization: Bearer <token>`.
 All 6-digit codes (signup / reset / legacy login, namespaced so they
 can't be replayed across purposes) are stored hashed (SHA-256),
 expire in 10 minutes, allow 5 verify attempts, and are rate-limited
-per email (5/hr) and IP (20/hr) → `429 RATE_LIMITED`. Passwords are
+per email (5/hr) and IP (20/hr) → `429 RATE_LIMITED`; reset-link
+requests share those rate limits. Reset-link tokens are 256-bit
+random, stored only as a SHA-256 hash + expiry on the user record
+(`passwordResetTokenHash` / `passwordResetExpiresAt`, never returned
+by the API), expire in 1 hour, and are single-use — completing either
+reset flow (link or code) invalidates the other. Passwords are
 scrypt-hashed (random salt, params embedded in the stored string).
 
 Unconfigured providers return `503` (`EMAIL_NOT_CONFIGURED`,
@@ -200,7 +208,9 @@ writes (temp file + rename, serialized queue), in-memory cache:
 - `orders.json` — Razorpay orders + claimed payments
 
 Email codes, rate limits, pending signups, and auth sessions are
-in-memory (all 10-minute TTLs). Fine for early users on
+in-memory (all 10-minute TTLs); password-reset link token hashes
+(1-hour TTL) are persisted on the user in `users.json`, so a reset
+link survives an API restart. Fine for early users on
 **one instance**. Migration path: swap the load/save functions in
 `src/store.ts` for Postgres (Neon/Supabase) and codes/rate-limits for
 Redis when scaling or deploying multiple instances — route handlers
@@ -221,5 +231,8 @@ OAuth credentials, Razorpay keys + webhook secret,
 the Google/GitHub redirect URIs registered with the providers must be
 `${API_PUBLIC_URL}/api/auth/google/callback` and
 `${API_PUBLIC_URL}/api/auth/github/callback` — only those two), and
-`WEB_URL=https://yoloday.onrender.com` (restricts browser CORS;
-native apps send no Origin and are unaffected).
+`WEB_URL=https://yoloday.onrender.com` (restricts browser CORS and is
+the base for emailed password-reset links
+`${WEB_URL}/reset-password?token=…`; native apps send no Origin and
+are unaffected). If `WEB_URL` is unset, reset links default to
+`https://yoloday.onrender.com`.
