@@ -21,7 +21,6 @@ const colors = {
 };
 
 type Box = 'now' | 'important' | 'later' | 'someday';
-type Tab = 'today' | 'lock' | 'sync';
 
 interface Task {
   id: string;
@@ -44,44 +43,12 @@ const seed: Task[] = [
   { id: '4', title: 'Learn a new framework', box: 'someday', done: true },
 ];
 
-interface Integration {
-  name: string;
-  detail: string;
-  mark: string;
-}
-
-const INTEGRATIONS: { group: string; items: Integration[] }[] = [
-  {
-    group: 'Calendar',
-    items: [
-      { name: 'Google Calendar', detail: 'Meetings on your lock screen', mark: 'G' },
-      { name: 'Outlook Calendar', detail: 'Work events, in sync', mark: 'O' },
-    ],
-  },
-  {
-    group: 'Work',
-    items: [
-      { name: 'Slack', detail: 'Reminders and saved messages', mark: 'S' },
-      { name: 'Microsoft Teams', detail: 'Meetings and mentions', mark: 'T' },
-      { name: 'Confluence', detail: 'Pages to read and review', mark: 'C' },
-      { name: 'Notion', detail: 'Tasks and notes', mark: 'N' },
-    ],
-  },
-  {
-    group: 'Dev',
-    items: [
-      { name: 'Jira', detail: 'Assigned tickets for today', mark: 'J' },
-      { name: 'GitHub', detail: 'PR reviews and issues', mark: 'GH' },
-    ],
-  },
-];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('today');
+  const [showLock, setShowLock] = useState(false);
   const [tasks, setTasks] = useState<Task[]>(seed);
   const [draft, setDraft] = useState('');
   const [box, setBox] = useState<Box>('now');
-  const [notice, setNotice] = useState<string | null>(null);
 
   const add = () => {
     const title = draft.trim();
@@ -105,7 +72,7 @@ export default function App() {
     <View style={styles.screen}>
       <StatusBar style="dark" />
 
-      {tab === 'today' && (
+      {!showLock && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
             <Text style={styles.wordmark}>YoloDay</Text>
@@ -162,6 +129,10 @@ export default function App() {
             </View>
           </View>
 
+          <Pressable onPress={() => setShowLock(true)} style={styles.previewLink} hitSlop={8}>
+            <Text style={styles.previewLinkText}>Preview lock screen</Text>
+          </Pressable>
+
           {BOXES.map((b) => {
             const items = tasks.filter((t) => t.box === b.id);
             const open = items.filter((t) => !t.done).length;
@@ -197,7 +168,7 @@ export default function App() {
         </ScrollView>
       )}
 
-      {tab === 'lock' && (
+      {showLock && (
         <View style={styles.wallpaper}>
           {/* Top space stays empty: Android draws the lock-screen clock there. */}
           <View style={styles.wallpaperClockSpace} />
@@ -222,78 +193,16 @@ export default function App() {
             ) : null}
           </View>
           <Text style={styles.wallpaperBrand}>YoloDay</Text>
+          <Pressable onPress={() => setShowLock(false)} style={styles.backBtn} hitSlop={8}>
+            <Text style={styles.backBtnText}>Back to tasks</Text>
+          </Pressable>
           <Text style={styles.wallpaperNote}>
             Preview only — wallpaper, widget and screensaver arrive with the full build.
           </Text>
         </View>
       )}
 
-      {tab === 'sync' && (
-        <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.header}>
-            <Text style={styles.wordmark}>YoloDay</Text>
-            <Text style={styles.title}>Sync</Text>
-            <Text style={styles.subtitle}>
-              Connect your work apps. Meetings, tickets and reviews land in Today automatically.
-            </Text>
-          </View>
 
-          {notice ? (
-            <View style={styles.notice}>
-              <Text style={styles.noticeText}>{notice}</Text>
-              <Pressable onPress={() => setNotice(null)} hitSlop={8}>
-                <Text style={styles.noticeClose}>✕</Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {INTEGRATIONS.map((section) => (
-            <View key={section.group} style={styles.box}>
-              <Text style={styles.boxLabel}>{section.group}</Text>
-              {section.items.map((item, i) => (
-                <View key={item.name} style={[styles.integration, i > 0 && styles.taskDivider]}>
-                  <View style={styles.mark}>
-                    <Text style={styles.markText}>{item.mark}</Text>
-                  </View>
-                  <View style={styles.integrationText}>
-                    <Text style={styles.integrationName}>{item.name}</Text>
-                    <Text style={styles.integrationDetail}>{item.detail}</Text>
-                  </View>
-                  <Pressable
-                    onPress={() =>
-                      setNotice(
-                        `Coming soon — secure OAuth connect for ${item.name} is in development. No account is linked yet.`,
-                      )
-                    }
-                    style={({ pressed }) => [styles.connectBtn, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.connectText}>Connect</Text>
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          ))}
-
-          <Text style={styles.footer}>
-            Connections use official OAuth. YoloDay never sees your password.
-          </Text>
-        </ScrollView>
-      )}
-
-      <View style={styles.tabBar}>
-        {(
-          [
-            { id: 'today', label: 'Today' },
-            { id: 'lock', label: 'Lock screen' },
-            { id: 'sync', label: 'Sync' },
-          ] as { id: Tab; label: string }[]
-        ).map((t) => (
-          <Pressable key={t.id} onPress={() => setTab(t.id)} style={styles.tabItem}>
-            <View style={[styles.tabDot, tab === t.id && styles.tabDotOn]} />
-            <Text style={[styles.tabLabel, tab === t.id && styles.tabLabelOn]}>{t.label}</Text>
-          </Pressable>
-        ))}
-      </View>
     </View>
   );
 }
@@ -313,7 +222,6 @@ const styles = StyleSheet.create({
   },
   date: { fontSize: 14, color: colors.muted },
   title: { fontSize: 32, fontWeight: '700', letterSpacing: -0.5, color: colors.ink },
-  subtitle: { fontSize: 15, lineHeight: 21, color: colors.muted, marginTop: 2 },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10 },
   progressTrack: {
     flex: 1,
@@ -340,7 +248,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
-  addBtnWrap: { position: 'relative' },
+  addBtnWrap: { position: 'relative', flexShrink: 0 },
   duckPeek: {
     position: 'absolute',
     top: -24,
@@ -365,9 +273,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.yellow,
     borderRadius: 14,
     paddingHorizontal: 22,
+    paddingVertical: 14,
+    minWidth: 76,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  addBtnText: { fontSize: 15, fontWeight: '700', color: colors.ink },
+  addBtnText: { fontSize: 16, fontWeight: '600', color: colors.ink },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
   chip: {
     borderRadius: 999,
@@ -421,42 +332,18 @@ const styles = StyleSheet.create({
   taskText: { flex: 1, fontSize: 16, color: colors.ink },
   taskDone: { color: colors.faint, textDecorationLine: 'line-through' },
 
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    backgroundColor: colors.ink,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  noticeText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.cream },
-  noticeClose: { fontSize: 14, fontWeight: '700', color: colors.yellow },
 
-  integration: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13 },
-  mark: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: colors.cream,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  markText: { fontSize: 15, fontWeight: '800', color: colors.ink },
-  integrationText: { flex: 1, gap: 2 },
-  integrationName: { fontSize: 16, fontWeight: '600', color: colors.ink },
-  integrationDetail: { fontSize: 13, color: colors.muted },
-  connectBtn: {
+
+  previewLink: { alignSelf: 'center', paddingVertical: 4 },
+  previewLinkText: { fontSize: 14, fontWeight: '600', color: colors.muted, textDecorationLine: 'underline' },
+  backBtn: {
+    marginTop: 24,
+    backgroundColor: colors.yellow,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.ink,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
   },
-  connectText: { fontSize: 13, fontWeight: '700', color: colors.ink },
-  footer: { textAlign: 'center', fontSize: 13, color: colors.faint, marginTop: 6 },
+  backBtnText: { fontSize: 15, fontWeight: '600', color: colors.ink },
 
   wallpaper: {
     flex: 1,
@@ -495,18 +382,4 @@ const styles = StyleSheet.create({
     color: colors.faint,
   },
 
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: colors.white,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: 10,
-    paddingBottom: 22,
-    paddingHorizontal: 12,
-  },
-  tabItem: { flex: 1, alignItems: 'center', gap: 5, paddingVertical: 4 },
-  tabDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'transparent' },
-  tabDotOn: { backgroundColor: colors.yellow },
-  tabLabel: { fontSize: 13, fontWeight: '600', color: colors.faint },
-  tabLabelOn: { color: colors.ink, fontWeight: '700' },
 });
