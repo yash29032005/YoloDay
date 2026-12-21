@@ -43,13 +43,8 @@
 .modal-body::placeholder { color: var(--muted); }
 .modal-date { display: inline-flex; align-items: center; gap: 8px; }
 
-/* Screensaver: nearest countdown + pinned note under the summary */
-.screensaver-countdown {
-  margin-top: 14px; font-size: clamp(17px, 2.2vw, 22px);
-  font-weight: 700; color: var(--yellow);
-  max-width: 860px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+/* Screensaver: pinned note under the summary */
 .screensaver-pinned {
-  margin-top: 8px; font-size: clamp(15px, 1.8vw, 19px); color: var(--white);
+  margin-top: 14px; font-size: clamp(15px, 1.8vw, 19px); color: var(--white);
   max-width: 860px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }

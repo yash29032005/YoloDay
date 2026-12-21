@@ -8,7 +8,7 @@ import { tagColorHex } from '../utils/tags';
 import { formatTaskTime } from '../utils/tasks';
 
 // Lock page.
-export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tagDefs' | 't' | 'styles' | 'todayTasks' | 'lockPreviewTasks' | 'lockPreviewHidden' | 'today' | 'previewCountdownLabel' | 'previewPinnedNote'>) {
+export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tagDefs' | 't' | 'styles' | 'todayTasks' | 'lockPreviewTasks' | 'lockPreviewHidden' | 'today' | 'previewPinnedNote'>) {
   const {
     setPage,
     tagDefs,
@@ -18,7 +18,6 @@ export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tag
     lockPreviewTasks,
     lockPreviewHidden,
     today,
-    previewCountdownLabel,
     previewPinnedNote,
   } = props;
   return (
@@ -26,11 +25,6 @@ export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tag
       {/* Top space stays empty: Android draws the lock-screen clock there. */}
       <View style={styles.wallpaperClockSpace} />
       <Text style={styles.wallpaperDate}>{today}</Text>
-      {previewCountdownLabel ? (
-        <Text style={styles.wallpaperCountdown} numberOfLines={1}>
-          {previewCountdownLabel}
-        </Text>
-      ) : null}
       {previewPinnedNote ? (
         <Text style={styles.wallpaperPinnedNote} numberOfLines={1}>
           {previewPinnedNote}

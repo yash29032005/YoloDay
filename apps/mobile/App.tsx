@@ -3,7 +3,6 @@ import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import {
   ConfirmDialog,
-  CountdownEditorModal,
   InfoDialog,
   MoveTaskModal,
   NoteEditorModal,
@@ -50,7 +49,6 @@ export default function App() {
       <TaskDetailModal {...app} />
       <MoveTaskModal {...app} />
       <NoteEditorModal {...app} />
-      <CountdownEditorModal {...app} />
       <TagEditorModal {...app} />
       <ConfirmDialog {...app} />
       <InfoDialog {...app} />

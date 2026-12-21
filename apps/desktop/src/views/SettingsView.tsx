@@ -260,7 +260,7 @@ export function SettingsView({ user, initials, syncStatus, integrations,
       <section className="card settings-card">
         <div className="section-head">
           <h2>Wallpaper</h2>
-          <InfoTip text="Today's tasks, countdown and pinned note. Updates on change, including from your phone." />
+          <InfoTip text="Today's tasks and pinned note. Updates on change, including from your phone." />
         </div>
         <div className="toggle-row">
           <span>Auto-update</span>
@@ -275,7 +275,7 @@ export function SettingsView({ user, initials, syncStatus, integrations,
       <section className="card settings-card">
         <div className="section-head">
           <h2>Screensaver</h2>
-          <InfoTip text="Fullscreen tasks, countdown and pinned note when idle. Move mouse or press a key to dismiss." />
+          <InfoTip text="Fullscreen tasks and pinned note when idle. Move mouse or press a key to dismiss." />
         </div>
         <div className="toggle-row">
           <span>Show when idle</span>

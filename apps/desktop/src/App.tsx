@@ -2,16 +2,15 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import ScreensaverOverlay from './ScreensaverOverlay';
 import {
   ApiError, api, addDaysKey, compareTasksByTime, dateKey, defaultTagColor,
-  isLifetime, normalizeTagName, normalizeTags, parseCountdownsSnapshot,
+  isLifetime, normalizeTagName, normalizeTags,
   parseDateKey, parseNotesSnapshot, parseTagsSnapshot, parseUpdatedAt,
   parseTasksSnapshot, storage, todayKey, WEB_URL,
-  type Countdown, type Device, type Integration, type IntegrationOptions,
+  type Device, type Integration, type IntegrationOptions,
   type Note, type NotionDatabase, type Provider, type TagColor, type TagDef,
   type Task, type User, type WebhookStatus,
   type CollectionSnapshot, type TasksSnapshot,
 } from './api';
 import { ConfirmModal } from './components/ConfirmModal';
-import { CountdownModal, type CountdownDraft } from './components/CountdownModal';
 import { INTEGRATION_DEFS } from './components/IntegrationMark';
 import { NoteModal, type NoteDraft } from './components/NoteModal';
 import { TaskDetailModal } from './components/TaskDetailModal';
@@ -106,9 +105,7 @@ export default function App() {
   const [deleteTagTarget, setDeleteTagTarget] = useState<TagDef | null>(null);
   // Notes view editors: null closed; { note: null } = new note.
   const [noteEditor, setNoteEditor] = useState<{ note: Note | null } | null>(null);
-  const [countdownEditor, setCountdownEditor] =
-    useState<{ countdown: Countdown | null } | null>(null);
-  // Notes/countdowns sync hooks are created after logout (they need it);
+  // Notes/tags sync hooks are created after logout (they need it);
   // logout clears them through this ref.
   const clearCollectionsRef = useRef<() => void>(() => {});
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -219,7 +216,6 @@ export default function App() {
     storage.clearSession();
     clearCollectionsRef.current();
     setNoteEditor(null);
-    setCountdownEditor(null);
     setTagFilter(null);
     setNewTagName('');
     setRenamingTagId(null);
@@ -259,9 +255,8 @@ export default function App() {
     setPhase('login');
   }, []);
 
-  // Notes + countdowns + tags: same sync pattern as tasks (see hook above).
+  // Notes + tags: same sync pattern as tasks (see hook above).
   const [initialNotes] = useState(storage.getNotes);
-  const [initialCountdowns] = useState(storage.getCountdowns);
   const [initialTags] = useState(storage.getTags);
   const notesSync = useSyncedCollection<Note>({
     label: 'Note',
@@ -272,20 +267,6 @@ export default function App() {
     pull: api.pullNotes,
     push: api.pushNotes,
     itemUpdatedAt: (note) => note.updatedAt,
-    token,
-    phase,
-    onAuthError: logout,
-    onError: (message) => showToast(message, 'error'),
-  });
-  const countdownsSync = useSyncedCollection<Countdown>({
-    label: 'Countdown',
-    initial: initialCountdowns,
-    getCachedUpdatedAt: storage.getCountdownsUpdatedAt,
-    setCachedUpdatedAt: storage.setCountdownsUpdatedAt,
-    persist: storage.setCountdowns,
-    pull: api.pullCountdowns,
-    push: api.pushCountdowns,
-    itemUpdatedAt: (countdown) => countdown.updatedAt,
     token,
     phase,
     onAuthError: logout,
@@ -306,15 +287,11 @@ export default function App() {
     onError: (message) => showToast(message, 'error'),
   });
   const notes = notesSync.items;
-  const countdowns = countdownsSync.items;
   const tagDefs = tagsSync.items;
   const notesRef = useRef(notes);
   notesRef.current = notes;
-  const countdownsRef = useRef(countdowns);
-  countdownsRef.current = countdowns;
   clearCollectionsRef.current = () => {
     notesSync.clear();
-    countdownsSync.clear();
     tagsSync.clear();
   };
   const {
@@ -323,12 +300,6 @@ export default function App() {
     syncNow: syncNotesNow,
     knownUpdatedAt: knownNotesUpdatedAt,
   } = notesSync;
-  const {
-    applyRemote: applyRemoteCountdowns,
-    pull: pullCountdowns,
-    syncNow: syncCountdownsNow,
-    knownUpdatedAt: knownCountdownsUpdatedAt,
-  } = countdownsSync;
   const {
     applyRemote: applyRemoteTags,
     pull: pullTags,
@@ -643,16 +614,12 @@ export default function App() {
         // Catch up on anything missed while disconnected. The initial
         // pull covers the first connect, so only pull once hydrated.
         if (hydrated.current) void pullAndApply();
-        // Notes/countdowns/tags: pull when the server version differs.
+        // Notes/tags: pull when the server version differs.
         try {
           const payload = JSON.parse((event as MessageEvent).data) as Record<string, unknown>;
           const notesVersion = parseUpdatedAt(payload?.notesUpdatedAt);
           if (notesVersion != null && notesVersion !== knownNotesUpdatedAt()) {
             void pullNotes();
-          }
-          const countdownsVersion = parseUpdatedAt(payload?.countdownsUpdatedAt);
-          if (countdownsVersion != null && countdownsVersion !== knownCountdownsUpdatedAt()) {
-            void pullCountdowns();
           }
           const tagsVersion = parseUpdatedAt(payload?.tagsUpdatedAt);
           if (tagsVersion != null && tagsVersion !== knownTagsUpdatedAt()) {
@@ -679,10 +646,6 @@ export default function App() {
       stream.addEventListener(
         'notes-updated',
         onCollectionEvent(parseNotesSnapshot, applyRemoteNotes),
-      );
-      stream.addEventListener(
-        'countdowns-updated',
-        onCollectionEvent(parseCountdownsSnapshot, applyRemoteCountdowns),
       );
       stream.addEventListener(
         'tags-updated',
@@ -726,7 +689,6 @@ export default function App() {
 
     const syncNow = () => {
       syncNotesNow();
-      syncCountdownsNow();
       syncTagsNow();
       if (!hydrated.current) return;
       if (dirty.current) void pushNow();
@@ -751,10 +713,10 @@ export default function App() {
     };
   }, [
     phase, token, applySnapshot, pullAndApply, pushNow, recordUpdatedAt,
-    applyRemoteNotes, applyRemoteCountdowns, applyRemoteTags,
-    pullNotes, pullCountdowns, pullTags,
-    syncNotesNow, syncCountdownsNow, syncTagsNow,
-    knownNotesUpdatedAt, knownCountdownsUpdatedAt, knownTagsUpdatedAt,
+    applyRemoteNotes, applyRemoteTags,
+    pullNotes, pullTags,
+    syncNotesNow, syncTagsNow,
+    knownNotesUpdatedAt, knownTagsUpdatedAt,
   ]);
 
   // --- Desktop wallpaper -----------------------------------------------------
@@ -762,7 +724,7 @@ export default function App() {
   const applyWallpaper = useCallback(async (manual = false) => {
     setWallpaperBusy(true);
     try {
-      await setWallpaper(tasksRef.current, notesRef.current, countdownsRef.current);
+      await setWallpaper(tasksRef.current, notesRef.current);
       if (manual) showToast('Wallpaper set.');
     } catch (err) {
       if (manual) {
@@ -791,7 +753,7 @@ export default function App() {
       void applyWallpaper();
     }, 250);
     return () => clearTimeout(timer);
-  }, [tasks, notes, countdowns, wallpaperOn, phase, applyWallpaper]);
+  }, [tasks, notes, wallpaperOn, phase, applyWallpaper]);
 
   // --- In-app YoloDay screensaver overlay ------------------------------------
   // GNOME's lock screen blurs the wallpaper, so readable tasks need our own
@@ -818,7 +780,6 @@ export default function App() {
       await emit(SCREENSAVER_TASKS_EVENT, {
         tasks: tasksRef.current,
         notes: notesRef.current,
-        countdowns: countdownsRef.current,
       });
     } catch {
       // Overlay falls back to its localStorage snapshot.
@@ -878,7 +839,7 @@ export default function App() {
   // the overlay window, visible or not, so it is never stale when shown.
   useEffect(() => {
     void emitOverlayTasks();
-  }, [tasks, notes, countdowns, emitOverlayTasks]);
+  }, [tasks, notes, emitOverlayTasks]);
 
   // Overlay handshake: it asks for tasks on mount and reports dismissal.
   useEffect(() => {
@@ -968,7 +929,7 @@ export default function App() {
             `[screensaver] idle=${idleMs}ms prev=${prevIdle} threshold=${threshold} open=${overlayOpen.current}`,
           );
         }
-        // Any idle decrease means the user was active: the countdown
+        // Any idle decrease means the user was active: the idle timer
         // restarts fully from the new idle value.
         if (prevIdle != null && idleMs < prevIdle - 1_500) {
           lastActivityAt.current = now - idleMs;
@@ -1459,7 +1420,7 @@ export default function App() {
     showToast(`Tag "${def.name}" deleted.`);
   };
 
-  // --- Notes + countdowns ----------------------------------------------------
+  // --- Notes -----------------------------------------------------------------
   const saveNote = (draft: NoteDraft) => {
     const now = Date.now();
     const existing = noteEditor?.note;
@@ -1485,24 +1446,6 @@ export default function App() {
       ),
     );
     showToast(note.pinned ? 'Note unpinned.' : 'Note pinned.');
-  };
-
-  const saveCountdown = (draft: CountdownDraft) => {
-    const now = Date.now();
-    const existing = countdownEditor?.countdown;
-    countdownsSync.setItems((prev) =>
-      existing
-        ? prev.map((c) => (c.id === existing.id ? { ...c, ...draft, updatedAt: now } : c))
-        : [{ id: newId(), ...draft, createdAt: now, updatedAt: now }, ...prev],
-    );
-    setCountdownEditor(null);
-    showToast('Countdown saved.');
-  };
-
-  const deleteCountdown = (id: string) => {
-    countdownsSync.setItems((prev) => prev.filter((c) => c.id !== id));
-    setCountdownEditor(null);
-    showToast('Countdown deleted.');
   };
 
   const setMode = (mode: CalMode) => {
@@ -2249,19 +2192,6 @@ export default function App() {
           onDelete={noteEditor.note ? () => deleteNote(noteEditor.note!.id) : undefined}
         />
       )}
-      {countdownEditor && (
-        <CountdownModal
-          key={countdownEditor.countdown?.id ?? 'new-countdown'}
-          countdown={countdownEditor.countdown}
-          onClose={() => setCountdownEditor(null)}
-          onSave={saveCountdown}
-          onDelete={
-            countdownEditor.countdown
-              ? () => deleteCountdown(countdownEditor.countdown!.id)
-              : undefined
-          }
-        />
-      )}
       {detailTask && (
         <TaskDetailModal
           key={detailTask.id}
@@ -2278,7 +2208,7 @@ export default function App() {
       )}
       {browserOverlayOpen && (
         <ScreensaverOverlay initialTasks={tasks} initialNotes={notes}
-          initialCountdowns={countdowns} onDismiss={() => void hideOverlay()} />
+          onDismiss={() => void hideOverlay()} />
       )}
     </div>
   );

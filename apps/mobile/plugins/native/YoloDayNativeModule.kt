@@ -38,10 +38,10 @@ import com.facebook.react.bridge.ReactMethod
  *   { dateLabel: string, date: 'YYYY-MM-DD',
  *     tasks: [{ title: string, done: boolean,
  *               tags: [{ name: string, color: string }] }],
- *     countdownLabel?: string, pinnedNote?: string }
+ *     pinnedNote?: string }
  * with today's tasks (done included, ticked and dimmed on the surfaces),
- * one flat list (no box headings), plus the
- * optional countdown/pinned-note lock lines when present. Bare title
+ * one flat list (no box headings), plus the optional pinned-note lock
+ * line when present. Bare title
  * strings are still accepted. A plain array of
  * { id, title, done, date, tags, createdAt } task objects is also
  * accepted; undated tasks never count as today, and a legacy boxes

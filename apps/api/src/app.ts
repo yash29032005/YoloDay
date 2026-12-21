@@ -36,7 +36,6 @@ import {
   DevicePlatform,
   Language,
   IntegrationRecord,
-  loadCountdowns,
   loadIntegrationOptions,
   loadIntegrations,
   loadNotes,
@@ -48,7 +47,6 @@ import {
   loadUsers,
   loadWebhooks,
   publicUser,
-  saveCountdowns,
   saveIntegrationOptions,
   saveIntegrations,
   saveNotes,
@@ -67,12 +65,7 @@ import {
 import { databaseStatus } from './db';
 import { sendResultPage } from './resultPage';
 import { mergeImportedTasks, normalizeTasks, Task, todayInTimezone } from './tasks';
-import {
-  Countdown,
-  normalizeCountdowns,
-  normalizeNotes,
-  Note,
-} from './notes';
+import { normalizeNotes, Note } from './notes';
 import {
   cascadeTagDefsToTasks,
   ensureTagDefs,
@@ -1725,7 +1718,7 @@ app.delete('/api/devices/:id', requireAuth, async (req: AuthedRequest, res, next
   }
 });
 
-// --- Tasks / notes / countdowns / tags sync (last-write-wins) ---
+// --- Tasks / notes / tags sync (last-write-wins) ---
 // GET /api/tasks/stream is the shared per-user SSE channel; a fresh PUT
 // broadcasts `<key>-updated` (full payload) to the user's other subscribers,
 // skipping the origin device/connection. In-memory registry: single-instance
@@ -1772,7 +1765,6 @@ function broadcastSyncUpdated<P extends SyncBroadcastPayload>(
   event:
     | 'tasks-updated'
     | 'notes-updated'
-    | 'countdowns-updated'
     | 'tags-updated',
   payload: P,
 ): void {
@@ -1805,13 +1797,6 @@ function broadcastNotesUpdated(
   payload: SyncBroadcastPayload & { notes: Note[] },
 ): void {
   broadcastSyncUpdated(userId, 'notes-updated', payload);
-}
-
-function broadcastCountdownsUpdated(
-  userId: string,
-  payload: SyncBroadcastPayload & { countdowns: Countdown[] },
-): void {
-  broadcastSyncUpdated(userId, 'countdowns-updated', payload);
 }
 
 function broadcastTagsUpdated(
@@ -1928,20 +1913,18 @@ app.get(
     res.on('error', cleanup);
 
     try {
-      const [all, allNotes, allCountdowns, allTags] = await Promise.all([
+      const [all, allNotes, allTags] = await Promise.all([
         loadTasks(),
         loadNotes(),
-        loadCountdowns(),
         loadTags(),
       ]);
       writeSseEvent(res, 'ready', {
         serverTime: new Date().toISOString(),
         // Stored tasks version (null before first sync); clients pull GET
-        // /api/tasks if newer. notes/countdowns/tagsUpdatedAt are the same
-        // signal for those lists.
+        // /api/tasks if newer. notes/tagsUpdatedAt are the same signal
+        // for those lists.
         updatedAt: all[user.id]?.updatedAt ?? null,
         notesUpdatedAt: allNotes[user.id]?.updatedAt ?? null,
-        countdownsUpdatedAt: allCountdowns[user.id]?.updatedAt ?? null,
         tagsUpdatedAt: allTags[user.id]?.updatedAt ?? null,
         connectionId: subscriber.connectionId,
         deviceId: subscriber.deviceId,
@@ -2047,13 +2030,12 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
 
 
 
-// --- Notes / countdowns / tags sync ---
+// --- Notes / tags sync ---
 // Same last-write-wins contract as tasks: stale PUT returns stored copy +
 // conflict:true, broadcasts nothing; fresh PUT stores, broadcasts
 // `<key>-updated`, and tags cascade renames/deletes onto tasks.
 
 const NOTES_MAX = 1000;
-const COUNTDOWNS_MAX = 200;
 
 /** Extra broadcast/save a list PUT triggers (tags -> tasks cascade). */
 interface SyncListSideEffect {
@@ -2062,7 +2044,7 @@ interface SyncListSideEffect {
 }
 
 interface SyncListConfig<T> {
-  key: 'notes' | 'countdowns' | 'tags';
+  key: 'notes' | 'tags';
   max: number;
   load: () => Promise<Record<string, { updatedAt: string } & Record<string, unknown>>>;
   save: () => Promise<void>;
@@ -2211,26 +2193,6 @@ const notesSyncConfig: SyncListConfig<Note> = {
     broadcastNotesUpdated(userId, payload as unknown as SyncBroadcastPayload & { notes: Note[] }),
 };
 
-const countdownsSyncConfig: SyncListConfig<Countdown> = {
-  key: 'countdowns',
-  max: COUNTDOWNS_MAX,
-  load: loadCountdowns,
-  save: saveCountdowns,
-  normalize: (raw) => {
-    const { countdowns, invalidIndex, invalidField } = normalizeCountdowns(raw);
-    return { items: countdowns, invalidIndex, invalidField };
-  },
-  invalidMessage: (index, field) =>
-    field === 'targetDate'
-      ? `countdowns[${index}].targetDate must be a valid YYYY-MM-DD date.`
-      : `countdowns[${index}].title is required (non-empty string).`,
-  broadcast: (userId, payload) =>
-    broadcastCountdownsUpdated(
-      userId,
-      payload as unknown as SyncBroadcastPayload & { countdowns: Countdown[] },
-    ),
-};
-
 const tagsSyncConfig: SyncListConfig<TagDef> = {
   key: 'tags',
   max: TAGS_MAX,
@@ -2290,8 +2252,6 @@ const tagsSyncConfig: SyncListConfig<TagDef> = {
 
 app.get('/api/notes', requireAuth, syncListGetHandler(notesSyncConfig));
 app.put('/api/notes', requireAuth, syncListPutHandler(notesSyncConfig));
-app.get('/api/countdowns', requireAuth, syncListGetHandler(countdownsSyncConfig));
-app.put('/api/countdowns', requireAuth, syncListPutHandler(countdownsSyncConfig));
 app.get('/api/tags', requireAuth, syncListGetHandler(tagsSyncConfig));
 app.put('/api/tags', requireAuth, syncListPutHandler(tagsSyncConfig));
 

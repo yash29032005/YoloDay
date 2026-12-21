@@ -88,7 +88,6 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
         style = Paint.Style.FILL
         color = Color.parseColor("#F7D774")
     }
-    val countdownPaint = textPaint(16f * density, Color.parseColor("#F7D774"), bold = true)
     val pinnedPaint = textPaint(15f * density, Color.WHITE, bold = false)
     val mutedPaint = textPaint(15f * density, Color.parseColor("#9A9A9A"), bold = false)
     val footerPaint = textPaint(14f * density, Color.parseColor("#9A9A9A"), bold = true)
@@ -110,17 +109,7 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
     )
     y += 22f * density
 
-    // Optional lock extras under the date: nearest countdown (yellow),
-    // then the pinned note (white). Absent = layout exactly as before.
-    val countdownLabel = day.countdownLabel?.trim().orEmpty()
-    if (countdownLabel.isNotEmpty()) {
-        y += lineHeight(countdownPaint)
-        canvas.drawText(
-            ellipsize(countdownLabel, countdownPaint, contentWidth),
-            margin, y, countdownPaint,
-        )
-        y += 10f * density
-    }
+    // Optional pinned note under the date. Absent = layout as before.
     val pinnedNote = day.pinnedNote?.trim().orEmpty()
     if (pinnedNote.isNotEmpty()) {
         y += lineHeight(pinnedPaint)

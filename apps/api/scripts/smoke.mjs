@@ -1,21 +1,8 @@
 /**
- * Dev smoke test: boots the built server (dist/index.js) on a scratch
- * DATA_DIR with test secrets and exercises auth (legacy email code,
- * password signup/signin, code + link password reset, OAuth bounce
- * start/callback/session
- * polling) → entitlement → devices → tasks (canonical model +
- * legacy box migration) + notes/countdowns/tags sync (tag rename/
- * delete cascade + auto-register) + realtime SSE stream
- * (tasks/notes/countdowns/tags events) → integrations
- * (status/connect/not-configured/callback page, per-user options
- * defaults/PUT/sync mapping, encryption +
- * mapper + dedupe unit checks)
- * (ready/tasks-updated/echo exclusion) → Razorpay verify/webhook
- * signatures → legacy profile API. A second instance without OAuth
- * env checks the 503 not-configured guards.
- * No real Brevo/Razorpay/Google/GitHub calls are made (devCode fallback,
- * dummy OAuth client ids + provider-error callbacks, locally computed
- * HMACs). Run: npm run build && npm run smoke
+ * Dev smoke test: boots dist/index.js on a scratch DATA_DIR and exercises
+ * auth, entitlement, devices, sync + SSE, integrations, Razorpay signatures
+ * and the legacy profile API. No real provider calls. Run: npm run build &&
+ * npm run smoke
  */
 import { spawn } from 'child_process';
 import { createHash, createHmac } from 'crypto';
@@ -111,10 +98,8 @@ async function call(method, p, { token, body, headers = {}, raw, redirect, base 
 }
 
 /**
- * Open an SSE stream and collect parsed events ({ event, data }).
- * waitFor(pred) resolves with the first matching event (scanning
- * already-received ones too) or throws after timeoutMs. close()
- * aborts the request and waits for the reader to finish.
+ * Open an SSE stream and collect parsed events. waitFor(pred) resolves with
+ * the first match or throws after timeoutMs; close() aborts.
  */
 async function openSse(p, { headers = {} } = {}) {
   const controller = new AbortController();
@@ -356,22 +341,6 @@ try {
     notesMod.normalizeNotes([{ id: 'x', title: ' ', body: '  ' }]).invalidIndex === 0 &&
     notesMod.normalizeNote({ id: 'big', title: 't'.repeat(250), body: 'b'.repeat(10050) }).title.length === 200 &&
     notesMod.normalizeNote({ id: 'big', title: 't', body: 'b'.repeat(10050) }).body.length === 10000);
-  const normCountdowns = notesMod.normalizeCountdowns([
-    { id: 'c1', title: ' Launch ', targetDate: '2027-01-01', createdAt: '2026-12-20T09:00:00.000Z' },
-    { id: 'c1', title: 'Launch day', targetDate: '2027-01-02', createdAt: 1766000000000, updatedAt: 1766000001000 },
-  ]);
-  check('countdowns normalize: dedupe last-write, ISO createdAt -> epoch ms, updatedAt defaults to createdAt',
-    normCountdowns.invalidIndex === -1 && normCountdowns.countdowns.length === 1 &&
-    normCountdowns.countdowns[0].title === 'Launch day' &&
-    normCountdowns.countdowns[0].targetDate === '2027-01-02' &&
-    normCountdowns.countdowns[0].createdAt === 1766000000000);
-  const badCountdownUnit = notesMod.normalizeCountdowns([
-    { id: 'ok', title: 'Ok', targetDate: '2027-01-01' },
-    { id: 'bad', title: 'Bad', targetDate: '2027-13-01' },
-  ]);
-  check('countdown invalid targetDate -> invalidIndex + field',
-    badCountdownUnit.invalidIndex === 1 && badCountdownUnit.invalidField === 'targetDate' &&
-    notesMod.normalizeCountdowns([{ id: 'x', title: ' ', targetDate: '2027-01-01' }]).invalidField === 'title');
   const normTags = tagsMod.normalizeTagDefs([
     { id: 'tag1', name: ' #Deep Work ', color: 'BLUE', createdAt: 1766000000000, updatedAt: 1766000001000, extra: 'drop' },
     { id: 'tag2', name: 'home', color: 'pink' },
@@ -475,9 +444,9 @@ try {
     { key: 'ABC-10', fields: { summary: 'No due', duedate: null } }, '2026-12-21',
   );
   check('jira issue without due date -> today', jiraNoDue.date === '2026-12-21');
-  // Token refresh persistence: classification, retry, counting.
-  // Stub fetchImpl — no real provider calls. Credentials come from
-  // process env (providerCredentials reads it at call time).
+  // Token refresh persistence: classification, retry, counting. Stub fetchImpl
+  // — no real provider calls. Credentials come from process env
+  // (providerCredentials reads it at call time).
   process.env.GOOGLE_CALENDAR_CLIENT_ID = 'dummy-gcal-client-id';
   process.env.GOOGLE_CALENDAR_CLIENT_SECRET = 'dummy-gcal-client-secret';
   process.env.JIRA_CLIENT_ID = 'dummy-jira-client-id';
@@ -1034,9 +1003,9 @@ try {
   const stale = await call('PUT', '/api/tasks', { token: tokenA, body: { tasks: [], updatedAt: '2026-12-20T09:00:00.000Z' } });
   check('stale tasks PUT conflict:true keeps stored', stale.json.conflict === true && stale.json.tasks.length === 1);
 
-  // Realtime SSE: unauthenticated rejected, ?token= stream gets
-  // ready + tasks-updated on another device's PUT, origin connection
-  // is not echoed, Bearer-header stream works, close is clean.
+  // Realtime SSE: unauthenticated rejected, ?token= stream gets ready +
+  // tasks-updated on another device's PUT, origin connection is not echoed,
+  // Bearer-header stream works, close is clean.
   const streamNoAuth = await call('GET', '/api/tasks/stream');
   check('tasks stream without token 401', streamNoAuth.status === 401 && streamNoAuth.json.code === 'UNAUTHORIZED', JSON.stringify(streamNoAuth.json));
   const streamBadToken = await call('GET', '/api/tasks/stream?token=not-a-jwt');
@@ -1084,9 +1053,9 @@ try {
       pushed.data.tasks.length === 1 && pushed.data.tasks[0].done === true,
       JSON.stringify(pushed.data));
 
-    // Echo exclusion: a PUT identifying the mobile connection must
-    // not be pushed back to it. The next desktop PUT (13:00) is the
-    // next event mobile sees — stream order proves 12:00 was skipped.
+    // Echo exclusion: a PUT identifying the mobile connection must not be
+    // pushed back to it. The next desktop PUT (13:00) is the next event mobile
+    // sees — stream order proves 12:00 was skipped.
     const putOwn = await call('PUT', '/api/tasks', {
       token: tokenA,
       body: {
@@ -1185,25 +1154,21 @@ try {
   check('task without title 400 VALIDATION', badTask.status === 400 && badTask.json.code === 'VALIDATION');
 
 
-  // Notes + countdowns sync: same LWW contract as tasks, shared SSE.
+  // Notes sync: same LWW contract as tasks, shared SSE.
   const notesNoAuth = await call('GET', '/api/notes');
-  const countdownsNoAuth = await call('PUT', '/api/countdowns', { body: { countdowns: [] } });
-  check('notes/countdowns without token 401',
-    notesNoAuth.status === 401 && countdownsNoAuth.status === 401);
+  check('notes without token 401', notesNoAuth.status === 401);
   const notesEmpty = await call('GET', '/api/notes', { token: tokenA });
-  const countdownsEmpty = await call('GET', '/api/countdowns', { token: tokenA });
-  check('notes/countdowns GET before first sync: [] + updatedAt null',
-    notesEmpty.json.notes.length === 0 && notesEmpty.json.updatedAt === null &&
-    countdownsEmpty.json.countdowns.length === 0 && countdownsEmpty.json.updatedAt === null,
-    JSON.stringify([notesEmpty.json, countdownsEmpty.json]));
+  check('notes GET before first sync: [] + updatedAt null',
+    notesEmpty.json.notes.length === 0 && notesEmpty.json.updatedAt === null,
+    JSON.stringify(notesEmpty.json));
 
   const notesStream = await openSse(
     `/api/tasks/stream?token=${encodeURIComponent(tokenA)}&deviceId=phone-2&connectionId=conn-notes`,
   );
   try {
     const ready2 = await notesStream.waitFor((e) => e.event === 'ready', 'ready (notes)');
-    check('stream ready carries notes/countdowns/tags UpdatedAt (tags auto-registered by tasks PUT)',
-      ready2.data.notesUpdatedAt === null && ready2.data.countdownsUpdatedAt === null &&
+    check('stream ready carries notes/tags UpdatedAt (tags auto-registered by tasks PUT)',
+      ready2.data.notesUpdatedAt === null &&
       typeof ready2.data.tagsUpdatedAt === 'string' &&
       typeof ready2.data.updatedAt === 'string',
       JSON.stringify(ready2.data));
@@ -1260,100 +1225,81 @@ try {
       badNote.status === 400 && badNote.json.code === 'VALIDATION' &&
       badNote.json.error.includes('notes[0]'), JSON.stringify(badNote.json));
 
-    // Countdown PUT from this stream's own connection must not echo;
-    // the next (other-origin) PUT is the first countdowns event seen,
-    // which also proves the stale notes write above never broadcast.
-    const putCountdownsOwn = await call('PUT', '/api/countdowns', {
+    // Notes PUT from this stream's own connection must not echo; the next
+    // (other-origin) PUT is the first notes event at that version, which also
+    // proves the stale notes write above never broadcast. Pinned note rides
+    // along and must survive normalization + roundtrip.
+    const pinnedNotes = [
+      ...putNotes.json.notes,
+      { id: 'n3', title: 'Passport', body: 'Top drawer', date: null, pinned: true, createdAt: 1766000000000, updatedAt: 1766000001000, extra: 'drop' },
+    ];
+    const putNotesOwn = await call('PUT', '/api/notes', {
       token: tokenA,
       body: {
         updatedAt: '2026-12-20T17:10:00.000Z',
         originDeviceId: 'phone-2',
         originConnectionId: 'conn-notes',
-        countdowns: [
-          { id: 'c1', title: ' Launch ', targetDate: '2027-01-01', createdAt: 1766000000000, updatedAt: 1766000001000, extra: 'drop' },
-          { id: 'c1', title: 'Launch day', targetDate: '2027-01-02', createdAt: 1766000000000, updatedAt: 1766000002000 },
-        ],
+        notes: pinnedNotes,
       },
     });
-    check('countdowns PUT accepted, deduped last-write, title trimmed',
-      putCountdownsOwn.status === 200 && putCountdownsOwn.json.conflict === false &&
-      putCountdownsOwn.json.countdowns.length === 1 &&
-      putCountdownsOwn.json.countdowns[0].title === 'Launch day' &&
-      putCountdownsOwn.json.countdowns[0].targetDate === '2027-01-02' &&
-      !('extra' in putCountdownsOwn.json.countdowns[0]),
-      JSON.stringify(putCountdownsOwn.json));
-    const getCountdowns = await call('GET', '/api/countdowns', { token: tokenA });
-    check('countdowns GET roundtrip',
-      getCountdowns.json.updatedAt === '2026-12-20T17:10:00.000Z' &&
-      JSON.stringify(getCountdowns.json.countdowns) === JSON.stringify(putCountdownsOwn.json.countdowns));
+    check('notes PUT with pinned note accepted, pin kept, unknown dropped',
+      putNotesOwn.status === 200 && putNotesOwn.json.conflict === false &&
+      putNotesOwn.json.notes.length === 3 &&
+      putNotesOwn.json.notes[2].title === 'Passport' &&
+      putNotesOwn.json.notes[2].pinned === true &&
+      !('extra' in putNotesOwn.json.notes[2]),
+      JSON.stringify(putNotesOwn.json));
+    const getPinnedNotes = await call('GET', '/api/notes', { token: tokenA });
+    check('notes GET roundtrip keeps pinned note',
+      getPinnedNotes.json.updatedAt === '2026-12-20T17:10:00.000Z' &&
+      JSON.stringify(getPinnedNotes.json.notes) === JSON.stringify(putNotesOwn.json.notes));
 
-    const putCountdownsNext = await call('PUT', '/api/countdowns', {
+    const putNotesNext = await call('PUT', '/api/notes', {
       token: tokenA,
       body: {
         updatedAt: '2026-12-20T17:20:00.000Z',
         originDeviceId: 'lap-1',
         originConnectionId: 'conn-desktop',
-        countdowns: putCountdownsOwn.json.countdowns,
+        notes: putNotesOwn.json.notes,
       },
     });
-    check('countdowns second PUT accepted', putCountdownsNext.status === 200 && putCountdownsNext.json.conflict === false);
-    const pushedCountdowns = await notesStream.waitFor(
-      (e) => e.event === 'countdowns-updated' && e.data.updatedAt === '2026-12-20T17:20:00.000Z',
-      'countdowns-updated 17:20',
+    check('notes second PUT accepted', putNotesNext.status === 200 && putNotesNext.json.conflict === false);
+    const pushedNotesNext = await notesStream.waitFor(
+      (e) => e.event === 'notes-updated' && e.data.updatedAt === '2026-12-20T17:20:00.000Z',
+      'notes-updated 17:20',
     );
-    check('stream got countdowns-updated; origin echo + stale notes broadcast skipped',
-      pushedCountdowns.data.originDeviceId === 'lap-1' &&
-      pushedCountdowns.data.countdowns.length === 1 &&
+    check('stream got notes-updated with pinned note; origin echo + stale broadcast skipped',
+      pushedNotesNext.data.originDeviceId === 'lap-1' &&
+      pushedNotesNext.data.notes.length === 3 &&
+      pushedNotesNext.data.notes[2].pinned === true &&
       !notesStream.events.some(
-        (e) => e.event === 'countdowns-updated' && e.data.updatedAt === '2026-12-20T17:10:00.000Z',
+        (e) => e.event === 'notes-updated' && e.data.updatedAt === '2026-12-20T17:10:00.000Z',
       ) &&
       !notesStream.events.some(
         (e) => e.event === 'notes-updated' && e.data.updatedAt === '2026-12-20T16:30:00.000Z',
       ),
       JSON.stringify(notesStream.events));
 
-    const staleCountdowns = await call('PUT', '/api/countdowns', {
+    const staleNotesNext = await call('PUT', '/api/notes', {
       token: tokenA,
-      body: { countdowns: [], updatedAt: '2026-12-20T17:15:00.000Z' },
+      body: { notes: [], updatedAt: '2026-12-20T17:15:00.000Z' },
     });
-    check('stale countdowns PUT conflict:true keeps stored',
-      staleCountdowns.json.conflict === true && staleCountdowns.json.countdowns.length === 1);
-    const badCountdown = await call('PUT', '/api/countdowns', {
-      token: tokenA,
-      body: {
-        updatedAt: '2026-12-20T17:30:00.000Z',
-        countdowns: [
-          { id: 'ok', title: 'Ok', targetDate: '2027-01-01' },
-          { id: 'bad', title: 'Bad', targetDate: '2027-13-01' },
-        ],
-      },
-    });
-    check('countdown invalid targetDate 400 VALIDATION with index',
-      badCountdown.status === 400 && badCountdown.json.code === 'VALIDATION' &&
-      badCountdown.json.error.includes('countdowns[1].targetDate'),
-      JSON.stringify(badCountdown.json));
-    const getCountdownsAfterBad = await call('GET', '/api/countdowns', { token: tokenA });
-    check('invalid countdown PUT did not clobber stored',
-      getCountdownsAfterBad.json.countdowns.length === 1 &&
-      getCountdownsAfterBad.json.updatedAt === '2026-12-20T17:20:00.000Z');
+    check('stale notes PUT conflict:true keeps stored pinned note',
+      staleNotesNext.json.conflict === true && staleNotesNext.json.notes.length === 3 &&
+      staleNotesNext.json.notes[2].pinned === true);
     const tooManyNotes = await call('PUT', '/api/notes', {
       token: tokenA,
       body: { notes: Array.from({ length: 1001 }, (_, i) => ({ id: `n${i}`, title: 'x' })) },
     });
-    const tooManyCountdowns = await call('PUT', '/api/countdowns', {
-      token: tokenA,
-      body: { countdowns: Array.from({ length: 201 }, (_, i) => ({ id: `c${i}`, title: 'x', targetDate: '2027-01-01' })) },
-    });
-    check('notes max 1000 / countdowns max 200 enforced (400)',
-      tooManyNotes.status === 400 && tooManyCountdowns.status === 400,
-      JSON.stringify([tooManyNotes.json, tooManyCountdowns.json]));
+    check('notes max 1000 enforced (400)', tooManyNotes.status === 400,
+      JSON.stringify(tooManyNotes.json));
   } finally {
     await notesStream.close();
   }
 
-  // Tags registry sync: same LWW contract, rename/delete cascade
-  // onto tasks, auto-register from task writes. Fresh account so
-  // the registry starts empty.
+  // Tags registry sync: same LWW contract, rename/delete cascade onto tasks,
+  // auto-register from task writes. Fresh account so the registry starts
+  // empty.
   const tagsNoAuthGet = await call('GET', '/api/tags');
   const tagsNoAuthPut = await call('PUT', '/api/tags', { body: { tags: [] } });
   check('tags without token 401',
@@ -1373,9 +1319,9 @@ try {
     check('stream ready carries tagsUpdatedAt (null before sync)',
       tagsReady.data.tagsUpdatedAt === null, JSON.stringify(tagsReady.data));
 
-    // Auto-register: a tasks PUT introduces jira (source tag),
-    // deep-work and home; the registry gains entries with default
-    // colours and the stream gets tags-updated (null origin).
+    // Auto-register: a tasks PUT introduces jira (source tag), deep-work and
+    // home; the registry gains entries with default colours and the stream
+    // gets tags-updated (null origin).
     const tagsTasksPut = await call('PUT', '/api/tasks', {
       token: tokenTags,
       body: {
@@ -1410,9 +1356,9 @@ try {
       pushedAutoTags.data.tags.length === 3,
       JSON.stringify(pushedAutoTags.data));
 
-    // Rename deep-work -> focus (same id), recolour via duplicate
-    // name (keep last: home gets the dup entry's id/colour, so the
-    // old home id is gone but the name survives -> not deleted).
+    // Rename deep-work -> focus (same id), recolour via duplicate name (keep
+    // last: home gets the dup entry's id/colour, so the old home id is gone
+    // but the name survives -> not deleted).
     const putTags = await call('PUT', '/api/tags', {
       token: tokenTags,
       body: {
@@ -1502,9 +1448,9 @@ try {
       badTagName.json.error.includes('tags[0].name'),
       JSON.stringify(badTagName.json));
 
-    // Delete home from this stream's own connection: cascade
-    // removes it from tasks, auto-register does not resurrect it,
-    // and the origin connection is not echoed.
+    // Delete home from this stream's own connection: cascade removes it from
+    // tasks, auto-register does not resurrect it, and the origin connection is
+    // not echoed.
     const remainingTags = putTags.json.tags.filter((t) => t.name !== 'home');
     const deleteTags = await call('PUT', '/api/tags', {
       token: tokenTags,
@@ -1859,10 +1805,9 @@ try {
   });
   check('legacy account can now sign in with password', signinLegacyNow.status === 200);
 
-  // Password reset LINK flow: generic response, devResetToken (dev
-  // only), hash-only storage, invalid/short/reused/expired tokens,
-  // then signin with the new password. (pw password is new-password-2
-  // after the code reset above.)
+  // Password reset LINK flow: generic response, devResetToken (dev only),
+  // hash-only storage, invalid/short/reused/expired tokens, then signin with
+  // the new password.
   const forgotLinkBadEmail = await call('POST', '/api/auth/forgot-password', { body: { email: 'not-an-email' } });
   check('forgot-password malformed email 400 INVALID_EMAIL', forgotLinkBadEmail.status === 400 && forgotLinkBadEmail.json.code === 'INVALID_EMAIL');
   const forgotLinkUnknown = await call('POST', '/api/auth/forgot-password', { body: { email: 'nobody@example.com' } });
@@ -1941,10 +1886,8 @@ try {
   check('signin with link-reset password works', signinAfterLink.status === 200 && typeof signinAfterLink.json.token === 'string');
 
   // Expired token: issue a fresh link, backdate its stored expiry in
-  // users.json, and redeem it against a second instance sharing the
-  // scratch DATA_DIR (the first instance caches users in memory, so
-  // editing the file alone would not expire it there). No test
-  // backdoor in the API itself.
+  // users.json, and redeem it against a second instance sharing the scratch
+  // DATA_DIR.
   const forgotLink2 = await call('POST', '/api/auth/forgot-password', { body: { email: 'pw@example.com' } });
   check('forgot-password again issues a fresh devResetToken',
     forgotLink2.status === 200 && typeof forgotLink2.json.devResetToken === 'string' &&
@@ -2013,10 +1956,8 @@ try {
   const badState = await call('GET', '/api/auth/google/callback?code=x&state=tampered.state', { redirect: 'manual' });
   check('callback invalid state 400 HTML page', badState.status === 400 && badState.text.includes('Sign-in failed'));
 
-  // Auth session: create → poll pending → provider-error completion
-  // (error result returned once, then consumed) → 404. Token-complete
-  // shares the same consume-once path; it needs a real provider code
-  // exchange, so it is not simulated here (no test backdoor).
+  // Auth session: create → poll pending → provider-error completion (error
+  // result returned once, then consumed) → 404.
   const session = await call('POST', '/api/auth/session', { body: { platform: 'desktop' } });
   check('session create returns id + start urls',
     session.status === 200 && typeof session.json.sessionId === 'string' &&

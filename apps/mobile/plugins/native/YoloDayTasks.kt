@@ -7,7 +7,6 @@ import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
 
@@ -28,8 +27,7 @@ import java.util.Locale
  *     {"dateLabel":"Monday, 21 December","date":"2026-12-21",
  *      "tasks":[{"title":"Review PRs","done":false,"time":"18:00",
  *                "tags":[{"name":"work","color":"blue"}]}, ...],
- *      "countdownLabel":"Exam · 12 days left", // optional lock extras;
- *      "pinnedNote":"Call the bank"}           // absent = no extra lines
+ *      "pinnedNote":"Call the bank"}  // optional; absent = no extra line
  *     Today's tasks, done included; entries inherit the payload `date` stamp.
  *     Bare title strings (older JS) are still accepted the same way.
  *   Server shape (YoloDaySyncWorker pull):
@@ -97,8 +95,6 @@ object YoloDayTasks {
         val tasks: List<Task>,
         val dateLabel: String?,
         val doneToday: Int = 0,
-        /** Nearest upcoming/today countdown, e.g. "Exam · 12 days left". */
-        val countdownLabel: String? = null,
         /** Pinned note title/body, one truncated line. */
         val pinnedNote: String? = null,
     )
@@ -117,7 +113,6 @@ object YoloDayTasks {
                 throw IllegalArgumentException("tasksJson is not valid JSON: ${e.message}", e)
             }
             val dateLabel = obj.optString("dateLabel").trim().ifBlank { null }
-            val countdownLabel = obj.optString("countdownLabel").trim().ifBlank { null }
             val pinnedNote = obj.optString("pinnedNote").trim().ifBlank { null }
             // Primary payload stamps the day its tasks belong to.
             val payloadDate = obj.optString("date").trim().ifBlank { null }
@@ -132,14 +127,14 @@ object YoloDayTasks {
                 // explicitly stamped today is flattened (dated today);
                 // anything else reads as stale/empty until the next
                 // JS/worker sync overwrites it. A pinned note does not
-                // expire, so it survives; the countdown would be wrong.
+                // expire, so it survives.
                 return if (payloadDate != null && payloadDate == todayKey()) {
                     Day(
                         parseLegacyBoxes(boxes, payloadDate),
-                        dateLabel, 0, countdownLabel, pinnedNote,
+                        dateLabel, 0, pinnedNote,
                     )
                 } else {
-                    Day(emptyList(), dateLabel, 0, null, pinnedNote)
+                    Day(emptyList(), dateLabel, 0, pinnedNote)
                 }
             }
             val tasksArray = obj.optJSONArray("tasks")
@@ -153,10 +148,9 @@ object YoloDayTasks {
             // server shape carries no top-level `date` at all; its
             // tasks are judged by their own dates in parseTaskArray.
             if (payloadDate != null && payloadDate != todayKey()) {
-                // Stale payload: tasks read as empty and the countdown's
-                // day count would be wrong, but a pinned note does not
-                // expire at midnight, so it survives until the next sync.
-                return Day(emptyList(), dateLabel, 0, null, pinnedNote)
+                // Stale payload: tasks read as empty, but a pinned note
+                // does not expire at midnight, so it survives.
+                return Day(emptyList(), dateLabel, 0, pinnedNote)
             }
             val tasks = parseTaskArray(tasksArray, payloadDate)
             val doneToday = if (obj.has("doneToday")) {
@@ -166,7 +160,7 @@ object YoloDayTasks {
                 // Undated done tasks are not today's (today-only rule).
                 tasks.count { it.done && it.date == todayKey() }
             }
-            return Day(tasks, dateLabel, doneToday, countdownLabel, pinnedNote)
+            return Day(tasks, dateLabel, doneToday, pinnedNote)
         }
         val array = try {
             JSONArray(trimmed)
@@ -602,7 +596,6 @@ object YoloDayTasks {
         tasks: List<Task>,
         config: SyncConfig,
         dateLabel: String,
-        countdownLabel: String? = null,
         pinnedNote: String? = null,
         tagColorKeys: Map<String, String> = emptyMap(),
     ): String {
@@ -633,9 +626,6 @@ object YoloDayTasks {
             .put("doneToday", tasks.count { it.done && it.date == today })
             .put("tasks", entries)
         // Only present when non-blank, matching the JS payload exactly.
-        if (!countdownLabel.isNullOrBlank()) {
-            payload.put("countdownLabel", countdownLabel.trim())
-        }
         if (!pinnedNote.isNullOrBlank()) {
             payload.put("pinnedNote", pinnedNote.trim())
         }
@@ -658,11 +648,10 @@ object YoloDayTasks {
     }
 
     // ---------------------------------------------------------------------
-    // Lock-surface extras from the server collections (worker pull):
-    //   GET /api/countdowns -> {"countdowns":[{id,title,targetDate,...}]}
-    //   GET /api/notes      -> {"notes":[{id,title,body,date,pinned,...}]}
+    // Pinned note from the server collection (worker pull):
+    //   GET /api/notes -> {"notes":[{id,title,body,date,pinned,...}]}
     // Bare arrays are accepted too. Malformed input yields null, never a
-    // throw: these lines are decoration next to the day list.
+    // throw: the line is decoration next to the day list.
     // ---------------------------------------------------------------------
 
     /** Items of a {"<key>":[...]} object or a bare array; empty otherwise. */
@@ -680,48 +669,6 @@ object YoloDayTasks {
             array.optJSONObject(i)?.let { items.add(it) }
         }
         return items
-    }
-
-    /**
-     * Nearest upcoming/today countdown as "Exam · 12 days left"
-     * (Hindi when [lang] is "hi", matching the JS strings), or null when
-     * every countdown is past / there are none.
-     */
-    fun countdownLabelFromJson(json: String?, lang: String): String? {
-        val today = try {
-            LocalDate.parse(todayKey())
-        } catch (e: Exception) {
-            return null
-        }
-        var bestTitle: String? = null
-        var bestDays = Long.MAX_VALUE
-        var bestCreatedAt = Long.MAX_VALUE
-        for (item in collectionItems(json, "countdowns")) {
-            val title = item.optString("title").trim()
-            val target = item.optString("targetDate").trim()
-            if (title.isEmpty() || !isDateKey(target)) continue
-            val days = try {
-                ChronoUnit.DAYS.between(today, LocalDate.parse(target))
-            } catch (e: Exception) {
-                continue
-            }
-            if (days < 0) continue
-            val createdAt = parseStampMs(item.opt("createdAt"))
-            if (days < bestDays || (days == bestDays && createdAt < bestCreatedAt)) {
-                bestTitle = title
-                bestDays = days
-                bestCreatedAt = createdAt
-            }
-        }
-        val title = bestTitle ?: return null
-        val whenText = when {
-            lang == "hi" && bestDays == 0L -> "आज"
-            lang == "hi" -> "$bestDays दिन बाकी"
-            bestDays == 0L -> "Today"
-            bestDays == 1L -> "1 day left"
-            else -> "$bestDays days left"
-        }
-        return "$title · $whenText"
     }
 
     /**

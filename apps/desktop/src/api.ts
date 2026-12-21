@@ -163,58 +163,11 @@ export function defaultTagColor(name: string): TagColor {
   return TAG_COLOR_KEYS[hash % TAG_COLOR_KEYS.length];
 }
 
-/** Countdown to a local YYYY-MM-DD day. */
-export interface Countdown {
-  id: string;
-  title: string;
-  targetDate: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-/** Whole days from today until `key` (negative when past). */
-export function daysUntil(key: string): number {
-  const ms = parseDateKey(key).getTime() - parseDateKey(todayKey()).getTime();
-  return Math.round(ms / 86_400_000);
-}
-
-/** "Today" / "Tomorrow" / "N days left" / "N days ago" for a countdown. */
-export function countdownLabel(key: string): string {
-  const days = daysUntil(key);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Tomorrow';
-  if (days > 1) return `${days} days left`;
-  if (days === -1) return '1 day ago';
-  return `${-days} days ago`;
-}
-
 /** Pinned first, then most recently updated. */
 export function sortNotes(notes: Note[]): Note[] {
   return [...notes].sort(
     (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt,
   );
-}
-
-/** Nearest first: upcoming (today onward) ascending, then past, newest first. */
-export function sortCountdowns(countdowns: Countdown[]): Countdown[] {
-  const today = todayKey();
-  return [...countdowns].sort((a, b) => {
-    const aPast = a.targetDate < today;
-    const bPast = b.targetDate < today;
-    if (aPast !== bPast) return aPast ? 1 : -1;
-    return aPast
-      ? b.targetDate.localeCompare(a.targetDate)
-      : a.targetDate.localeCompare(b.targetDate);
-  });
-}
-
-/** Nearest countdown today or later, for lock surfaces. Null when none. */
-export function nearestCountdown(countdowns: Countdown[]): Countdown | null {
-  const today = todayKey();
-  const upcoming = countdowns
-    .filter((c) => c.targetDate >= today)
-    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
-  return upcoming[0] ?? null;
 }
 
 /** Most recently updated pinned note, for lock surfaces. Null when none. */
@@ -276,13 +229,11 @@ const TASKS_KEY = 'yoloday.tasks';
 const TASKS_UPDATED_AT_KEY = 'yoloday.tasksUpdatedAt';
 export const NOTES_KEY = 'yoloday.notes';
 const NOTES_UPDATED_AT_KEY = 'yoloday.notesUpdatedAt';
-export const COUNTDOWNS_KEY = 'yoloday.countdowns';
-const COUNTDOWNS_UPDATED_AT_KEY = 'yoloday.countdownsUpdatedAt';
 export const TAGS_KEY = 'yoloday.tags';
 const TAGS_UPDATED_AT_KEY = 'yoloday.tagsUpdatedAt';
 const DEVICE_KEY = 'yoloday.deviceId';
 
-// Per-session id sent with notes/countdowns pushes; the realtime echo
+// Per-session id sent with notes/tags pushes; the realtime echo
 // carries it back as originConnectionId so this window can ignore itself
 // even when another window shares the same device id.
 let connectionId: string | null = null;
@@ -325,12 +276,10 @@ export const storage = {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(TASKS_UPDATED_AT_KEY);
-    // Notes/countdowns cache goes too: the next account on this install
+    // Notes/tags cache goes too: the next account on this install
     // (and the lock surfaces reading localStorage) must never see them.
     localStorage.removeItem(NOTES_KEY);
     localStorage.removeItem(NOTES_UPDATED_AT_KEY);
-    localStorage.removeItem(COUNTDOWNS_KEY);
-    localStorage.removeItem(COUNTDOWNS_UPDATED_AT_KEY);
     localStorage.removeItem(TAGS_KEY);
     localStorage.removeItem(TAGS_UPDATED_AT_KEY);
   },
@@ -368,22 +317,6 @@ export const storage = {
   setNotes: (notes: Note[]) => localStorage.setItem(NOTES_KEY, JSON.stringify(notes)),
   getNotesUpdatedAt: (): number | null => readUpdatedAt(NOTES_UPDATED_AT_KEY),
   setNotesUpdatedAt: (updatedAt: number | null) => writeUpdatedAt(NOTES_UPDATED_AT_KEY, updatedAt),
-  getCountdowns: (): Countdown[] => {
-    try {
-      const raw = localStorage.getItem(COUNTDOWNS_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed)
-        ? (parsed.map(normalizeCountdown).filter(Boolean) as Countdown[])
-        : [];
-    } catch {
-      return [];
-    }
-  },
-  setCountdowns: (countdowns: Countdown[]) =>
-    localStorage.setItem(COUNTDOWNS_KEY, JSON.stringify(countdowns)),
-  getCountdownsUpdatedAt: (): number | null => readUpdatedAt(COUNTDOWNS_UPDATED_AT_KEY),
-  setCountdownsUpdatedAt: (updatedAt: number | null) =>
-    writeUpdatedAt(COUNTDOWNS_UPDATED_AT_KEY, updatedAt),
   getTags: (): TagDef[] => {
     try {
       const raw = localStorage.getItem(TAGS_KEY);
@@ -589,22 +522,7 @@ export function normalizeNote(raw: unknown): Note | null {
   };
 }
 
-export function normalizeCountdown(raw: unknown): Countdown | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const c = raw as Record<string, unknown>;
-  const title = typeof c.title === 'string' ? c.title : '';
-  if (!title || !isDateKey(c.targetDate)) return null;
-  const createdAt = parseTimestamp(c.createdAt);
-  return {
-    id: String(c.id ?? c._id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`),
-    title,
-    targetDate: c.targetDate,
-    createdAt,
-    updatedAt: parseTimestamp(c.updatedAt) || createdAt,
-  };
-}
-
-/** A notes/countdowns/tags list plus its server timestamp and origin. */
+/** A notes/tags list plus its server timestamp and origin. */
 export interface CollectionSnapshot<T> {
   items: T[];
   updatedAt: number | null;
@@ -655,13 +573,10 @@ function parseCollectionSnapshot<T>(
 }
 
 export type NotesSnapshot = CollectionSnapshot<Note>;
-export type CountdownsSnapshot = CollectionSnapshot<Countdown>;
 export type TagsSnapshot = CollectionSnapshot<TagDef>;
 
 export const parseNotesSnapshot = (body: unknown): NotesSnapshot | null =>
   parseCollectionSnapshot(body, 'notes', normalizeNote);
-export const parseCountdownsSnapshot = (body: unknown): CountdownsSnapshot | null =>
-  parseCollectionSnapshot(body, 'countdowns', normalizeCountdown);
 export const parseTagsSnapshot = (body: unknown): TagsSnapshot | null => {
   const snapshot = parseCollectionSnapshot(body, 'tags', normalizeTagDef);
   return snapshot ? { ...snapshot, items: dedupeTagDefs(snapshot.items) } : null;
@@ -1026,7 +941,7 @@ export const api = {
     return snapshot.tasksIncluded ? snapshot : { ...snapshot, tasks, tasksIncluded: true };
   },
 
-  // --- Notes + countdowns ----------------------------------------------------
+  // --- Notes -----------------------------------------------------------------
   // Same whole-list last-write-wins sync as tasks: the push carries the
   // client edit timestamp (ISO) as updatedAt; a newer stored state
   // answers conflict:true with the canonical list to adopt.
@@ -1066,44 +981,8 @@ export const api = {
       : { ...snapshot, items: notes, itemsIncluded: true };
   },
 
-  pullCountdowns: async (token: string): Promise<CountdownsSnapshot> => {
-    const body = await request<unknown>('/api/countdowns', { method: 'GET' }, token);
-    return (
-      parseCountdownsSnapshot(body) ?? {
-        items: [], updatedAt: null, conflict: false, itemsIncluded: false,
-      }
-    );
-  },
-
-  pushCountdowns: async (
-    token: string,
-    countdowns: Countdown[],
-    updatedAtMs: number,
-  ): Promise<CountdownsSnapshot> => {
-    const body = await request<unknown>(
-      '/api/countdowns',
-      {
-        method: 'PUT',
-        body: JSON.stringify({
-          countdowns,
-          updatedAt: new Date(updatedAtMs).toISOString(),
-          originDeviceId: storage.getDeviceId(),
-          originConnectionId: getConnectionId(),
-        }),
-      },
-      token,
-    );
-    const snapshot = parseCountdownsSnapshot(body);
-    if (!snapshot) {
-      return { items: countdowns, updatedAt: null, conflict: false, itemsIncluded: true };
-    }
-    return snapshot.itemsIncluded || snapshot.conflict
-      ? snapshot
-      : { ...snapshot, items: countdowns, itemsIncluded: true };
-  },
-
   // --- Tags ------------------------------------------------------------------
-  // Same whole-list sync as notes/countdowns. The server cascades
+  // Same whole-list sync as notes. The server cascades
   // rename/delete into tasks and auto-registers tags seen on tasks.
   pullTags: async (token: string): Promise<TagsSnapshot> => {
     const body = await request<unknown>('/api/tags', { method: 'GET' }, token);
@@ -1255,7 +1134,7 @@ export const api = {
   // header, so the JWT goes in the query string (backend also accepts
   // Bearer for non-browser clients).
   // deviceId/connectionId let the server skip this connection when
-  // broadcasting our own pushes back (tasks, notes, countdowns, tags).
+  // broadcasting our own pushes back (tasks, notes, tags).
   tasksStreamUrl: (token: string): string =>
     `${API_URL}/api/tasks/stream?token=${encodeURIComponent(token)}` +
     `&deviceId=${encodeURIComponent(storage.getDeviceId())}` +

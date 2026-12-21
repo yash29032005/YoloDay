@@ -7,14 +7,12 @@ import { AppState, type AppStateStatus } from 'react-native';
  *   GET {API}/api/tasks/stream?token=<JWT>   (Bearer header also sent)
  *   event: ready              data: {"updatedAt": <ms>,
  *                                    "notesUpdatedAt"?: <ms>,
- *                                    "countdownsUpdatedAt"?: <ms>,
  *                                    "tagsUpdatedAt"?: <ms>, ...}
  *   event: tasks-updated      data: {"updatedAt": <ms>,
  *                                    "originDeviceId"?: string,
  *                                    "originConnectionId"?: string,
  *                                    "tasks"?: [...]}
  *   event: notes-updated      data: same stamps/origin fields, "notes"?: [...]
- *   event: countdowns-updated data: same, "countdowns"?: [...]
  *   event: tags-updated       data: same, "tags"?: [...] (tag registry)
  * The parser/transport below is event-agnostic; App.tsx routes by type and
  * ignores events whose origin matches this device/connection.

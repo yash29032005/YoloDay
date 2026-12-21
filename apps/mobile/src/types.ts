@@ -52,15 +52,6 @@ export interface Note {
   updatedAt: number;
 }
 
-export interface Countdown {
-  id: string;
-  title: string;
-  targetDate: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-
 export interface TagDef {
   id: string;
   name: string;

@@ -137,11 +137,8 @@ class YoloDayDreamService : DreamService() {
         // the screensaver, it shows the day. Turning it off is done in
         // Android Settings (the app toggle navigates there and says so);
         // an "off in Settings" error screen helps nobody.
-        day.countdownLabel?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            addText(it, 16f, yellow, bold = true, topMarginDp = 14, maxLines = 1)
-        }
         day.pinnedNote?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            addText(it, 15f, Color.WHITE, topMarginDp = 8, maxLines = 1)
+            addText(it, 15f, Color.WHITE, topMarginDp = 14, maxLines = 1)
         }
         // Today's tasks, done included; "+N more" counts hidden items
         // from this list and nothing else.

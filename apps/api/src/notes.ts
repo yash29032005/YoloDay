@@ -2,13 +2,12 @@ import { randomUUID } from 'crypto';
 import { isDateKey } from './tasks';
 
 /**
- * Canonical note/countdown models shared by every surface (shapes below).
- * Invalid note date becomes null; countdown needs a valid targetDate.
+ * Canonical note model shared by every surface (shape below).
+ * An invalid/missing note date becomes null.
  */
 
 export const NOTE_TITLE_MAX = 200;
 export const NOTE_BODY_MAX = 10_000;
-export const COUNTDOWN_TITLE_MAX = 200;
 
 export interface Note {
   id: string;
@@ -17,17 +16,6 @@ export interface Note {
   /** Local day key, YYYY-MM-DD, or null for an undated note. */
   date: string | null;
   pinned: boolean;
-  /** Epoch milliseconds. */
-  createdAt: number;
-  /** Epoch milliseconds. */
-  updatedAt: number;
-}
-
-export interface Countdown {
-  id: string;
-  title: string;
-  /** Local day key, YYYY-MM-DD. */
-  targetDate: string;
   /** Epoch milliseconds. */
   createdAt: number;
   /** Epoch milliseconds. */
@@ -92,26 +80,6 @@ export function normalizeNote(raw: unknown, now: number = Date.now()): Note | nu
   };
 }
 
-/**
- * Normalize one raw countdown. Returns null when the title is empty or
- * `targetDate` is not a valid YYYY-MM-DD day key.
- */
-export function normalizeCountdown(
-  raw: unknown,
-  now: number = Date.now(),
-): Countdown | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const c = raw as Record<string, unknown>;
-  const title = normalizeTitle(c.title, COUNTDOWN_TITLE_MAX);
-  if (!title || !isDateKey(c.targetDate)) return null;
-  return {
-    id: normalizeId(c.id),
-    title,
-    targetDate: c.targetDate,
-    ...normalizeTimestamps(c, now),
-  };
-}
-
 export interface NormalizeResult<T> {
   items: T[];
   /** First invalid entry index, or -1. */
@@ -160,23 +128,4 @@ export function normalizeNotes(
     () => 'title',
   );
   return { notes: items, invalidIndex, invalidField };
-}
-
-/** Normalize a countdown list; see module header for the rules. Pure. */
-export function normalizeCountdowns(
-  raw: unknown[],
-  now: number = Date.now(),
-): { countdowns: Countdown[]; invalidIndex: number; invalidField: string | null } {
-  const { items, invalidIndex, invalidField } = normalizeList(
-    raw,
-    (entry) => normalizeCountdown(entry, now),
-    (entry) => {
-      const c =
-        entry && typeof entry === 'object' && !Array.isArray(entry)
-          ? (entry as Record<string, unknown>)
-          : {};
-      return normalizeTitle(c.title, COUNTDOWN_TITLE_MAX) ? 'targetDate' : 'title';
-    },
-  );
-  return { countdowns: items, invalidIndex, invalidField };
 }

@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import duckPeek from './assets/duck-peek3.png';
 import {
-  COUNTDOWNS_KEY,
   NOTES_KEY,
   TAG_COLORS,
   TAGS_KEY,
   compareTasksByTime,
-  countdownLabel,
   formatTaskTime,
   defaultTagColor,
-  nearestCountdown,
-  normalizeCountdown,
   normalizeNote,
   normalizeTagDef,
   normalizeTagName,
@@ -18,7 +14,6 @@ import {
   pinnedNote,
   storage,
   todayKey,
-  type Countdown,
   type Note,
   type TagDef,
   type Task,
@@ -54,14 +49,12 @@ function tagHex(name: string, byName: Map<string, TagDef>): string {
 export default function ScreensaverOverlay({
   initialTasks,
   initialNotes,
-  initialCountdowns,
   initialTagDefs,
   onDismiss,
 }: {
   /** Browser-fallback mode: tasks from the main window component. */
   initialTasks?: Task[];
   initialNotes?: Note[];
-  initialCountdowns?: Countdown[];
   /** Tag registry for chip colours; defaults to the localStorage copy. */
   initialTagDefs?: TagDef[];
   /** Browser-fallback mode: called instead of hiding a Tauri window. */
@@ -72,9 +65,6 @@ export default function ScreensaverOverlay({
   );
   const [notes, setNotes] = useState<Note[]>(
     () => initialNotes ?? storage.getNotes(),
-  );
-  const [countdowns, setCountdowns] = useState<Countdown[]>(
-    () => initialCountdowns ?? storage.getCountdowns(),
   );
   const [tagDefs, setTagDefs] = useState<TagDef[]>(
     () => initialTagDefs ?? storage.getTags(),
@@ -91,9 +81,6 @@ export default function ScreensaverOverlay({
   useEffect(() => {
     if (initialNotes) setNotes(initialNotes);
   }, [initialNotes]);
-  useEffect(() => {
-    if (initialCountdowns) setCountdowns(initialCountdowns);
-  }, [initialCountdowns]);
   useEffect(() => {
     if (initialTagDefs) setTagDefs(initialTagDefs);
   }, [initialTagDefs]);
@@ -148,7 +135,7 @@ export default function ScreensaverOverlay({
         };
         const offs = await Promise.all([
           listen<unknown>(SCREENSAVER_TASKS_EVENT, (event) => {
-            // Current payload: { tasks, notes, countdowns }. A bare task
+            // Current payload: { tasks, notes, tags }. A bare task
             // array (older main window) still works.
             if (Array.isArray(event.payload)) {
               setTasks(event.payload.map(normalizeTask).filter(Boolean) as Task[]);
@@ -161,11 +148,6 @@ export default function ScreensaverOverlay({
               }
               if (Array.isArray(payload.notes)) {
                 setNotes(payload.notes.map(normalizeNote).filter(Boolean) as Note[]);
-              }
-              if (Array.isArray(payload.countdowns)) {
-                setCountdowns(
-                  payload.countdowns.map(normalizeCountdown).filter(Boolean) as Countdown[],
-                );
               }
               if (Array.isArray(payload.tags)) {
                 setTagDefs(
@@ -201,7 +183,6 @@ export default function ScreensaverOverlay({
     const onStorage = (event: StorageEvent) => {
       if (event.key === 'yoloday.tasks') setTasks(storage.getTasks());
       if (event.key === NOTES_KEY) setNotes(storage.getNotes());
-      if (event.key === COUNTDOWNS_KEY) setCountdowns(storage.getCountdowns());
       if (event.key === TAGS_KEY) setTagDefs(storage.getTags());
     };
     window.addEventListener('storage', onStorage);
@@ -272,7 +253,6 @@ export default function ScreensaverOverlay({
     day: 'numeric',
     month: 'long',
   });
-  const countdown = nearestCountdown(countdowns);
   const pinned = pinnedNote(notes);
   const pinnedText = pinned
     ? [pinned.title, pinned.body.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' — ')
@@ -292,11 +272,6 @@ export default function ScreensaverOverlay({
               : `${open.length} open`}
           {doneCount > 0 ? ` · ${doneCount} done` : ''}
         </div>
-        {countdown && (
-          <div className="screensaver-countdown">
-            {countdown.title} · {countdownLabel(countdown.targetDate)}
-          </div>
-        )}
         {pinnedText && <div className="screensaver-pinned">{pinnedText}</div>}
       </header>
       {todays.length > 0 && (

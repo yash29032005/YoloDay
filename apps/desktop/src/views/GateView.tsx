@@ -280,7 +280,7 @@ if (phase === 'paywall') {
   const benefits = [
     'Lock screen',
     'Widget & screensaver',
-    'Synced tasks, notes & countdowns',
+    'Synced tasks & notes',
     '1 mobile + 1 laptop',
   ];
   return (

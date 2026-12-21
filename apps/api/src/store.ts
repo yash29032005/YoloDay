@@ -5,7 +5,7 @@ import { getDb, mongoConfigured } from './db';
 /**
  * Storage: MongoDB when MONGO_URL/MONGODB_URI/DATABASE_URL (mongodb…) is
  * set, else JSON files in DATA_DIR for dev/smoke (users, tasks, notes,
- * countdowns, tags, orders, integrations, options, hooks, slack links).
+ * tags, orders, integrations, options, hooks, slack links).
  */
 
 export type Language = 'en' | 'hi';
@@ -88,7 +88,6 @@ export type SyncRecord<K extends string> = { [P in K]: unknown[] } & {
 
 export type TaskSyncRecord = SyncRecord<'tasks'>;
 export type NoteSyncRecord = SyncRecord<'notes'>;
-export type CountdownSyncRecord = SyncRecord<'countdowns'>;
 export type TagSyncRecord = SyncRecord<'tags'>;
 
 export interface OrderRecord {
@@ -127,7 +126,6 @@ const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const LEGACY_PROFILES_FILE = path.join(DATA_DIR, 'profiles.json');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const NOTES_FILE = path.join(DATA_DIR, 'notes.json');
-const COUNTDOWNS_FILE = path.join(DATA_DIR, 'countdowns.json');
 const TAGS_FILE = path.join(DATA_DIR, 'tags.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations.json');
@@ -379,7 +377,7 @@ const usersStore = new CollectionStore<User[]>(
 );
 
 /**
- * Per-user sync payload store (tasks/notes/countdowns/tags): JSON file {
+ * Per-user sync payload store (tasks/notes/tags): JSON file {
  * [userId]: { <field>, updatedAt } }, or a Mongo collection with one
  * document per user { _id: userId, userId, <field>, updatedAt }.
  */
@@ -430,7 +428,6 @@ function syncRecordStore<K extends string>(file: string, collection: string, fie
 
 const tasksStore = syncRecordStore(TASKS_FILE, 'tasks', 'tasks');
 const notesStore = syncRecordStore(NOTES_FILE, 'notes', 'notes');
-const countdownsStore = syncRecordStore(COUNTDOWNS_FILE, 'countdowns', 'countdowns');
 const tagsStore = syncRecordStore(TAGS_FILE, 'tags', 'tags');
 
 const ordersStore = new CollectionStore<OrderRecord[]>(
@@ -651,8 +648,6 @@ export const loadTasks = () => tasksStore.load();
 export const saveTasks = () => tasksStore.save();
 export const loadNotes = () => notesStore.load();
 export const saveNotes = () => notesStore.save();
-export const loadCountdowns = () => countdownsStore.load();
-export const saveCountdowns = () => countdownsStore.save();
 export const loadTags = () => tagsStore.load();
 export const saveTags = () => tagsStore.save();
 export const loadOrders = () => ordersStore.load();

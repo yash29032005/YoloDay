@@ -1,6 +1,5 @@
-import type { Strings } from '../i18n';
-import type { Countdown, Note, TagDef } from '../types';
-import { isDateKey, parseDateKey } from './date';
+import type { Note, TagDef } from '../types';
+import { isDateKey } from './date';
 import { parseStamp } from './tasks';
 
 export function normalizeNote(raw: unknown): Note | null {
@@ -19,23 +18,6 @@ export function normalizeNote(raw: unknown): Note | null {
     date: isDateKey(obj.date) ? obj.date : null,
     pinned: Boolean(obj.pinned),
     createdAt,
-    updatedAt,
-  };
-}
-
-export function normalizeCountdown(raw: unknown): Countdown | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, unknown>;
-  if (typeof obj.id !== 'string' || typeof obj.title !== 'string' || !obj.title.trim()) {
-    return null;
-  }
-  if (!isDateKey(obj.targetDate)) return null;
-  const updatedAt = parseStamp(obj.updatedAt);
-  return {
-    id: obj.id,
-    title: obj.title,
-    targetDate: obj.targetDate,
-    createdAt: parseStamp(obj.createdAt) || updatedAt,
     updatedAt,
   };
 }
@@ -61,24 +43,6 @@ export function noteInitials(note: Note): string {
   return initials || 'N';
 }
 
-/** Whole days from `fromKey` to `toKey` (negative = `toKey` is past). */
-export function daysBetween(fromKey: string, toKey: string): number {
-  const ms = parseDateKey(toKey).getTime() - parseDateKey(fromKey).getTime();
-  // Local midnights: a DST shift makes a day 23/25h, hence the round.
-  return Math.round(ms / 86_400_000);
-}
-
-/** Nearest first: today/upcoming ascending, then past, most recent first. */
-export function sortCountdowns(countdowns: Countdown[], today: string): Countdown[] {
-  return [...countdowns].sort((a, b) => {
-    const da = daysBetween(today, a.targetDate);
-    const db = daysBetween(today, b.targetDate);
-    if (da >= 0 && db >= 0) return da - db || a.createdAt - b.createdAt;
-    if (da < 0 && db < 0) return db - da || a.createdAt - b.createdAt;
-    return da >= 0 ? -1 : 1;
-  });
-}
-
 export function notesSignature(notes: Note[]): string {
   return JSON.stringify(
     notes
@@ -87,48 +51,12 @@ export function notesSignature(notes: Note[]): string {
   );
 }
 
-export function countdownsSignature(countdowns: Countdown[]): string {
-  return JSON.stringify(
-    countdowns
-      .map((cd) => [cd.id, cd.title, cd.targetDate, cd.createdAt, cd.updatedAt])
-      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-  );
-}
-
-/** "Today" / "Tomorrow" / "12 days left" / "3 days ago", localized. */
-export function countdownWhen(t: Strings, diff: number): string {
-  if (diff === 0) return t.today;
-  if (diff === 1) return t.dayLeft;
-  if (diff > 1) return t.daysLeft.replace('{count}', String(diff));
-  if (diff === -1) return t.dayAgo;
-  return t.daysAgo.replace('{count}', String(-diff));
-}
-
-/**
- * Lock-surface extras: nearest upcoming/today countdown as
- * "Exam · 12 days left", and the top pinned note (title, else body)
- * collapsed to one truncated line. Undefined when there is nothing to
- * show, so the native payload/layout stays exactly as before.
- */
-export function lockCountdownLabel(
-  countdowns: Countdown[],
-  t: Strings,
-  today: string,
-): string | undefined {
-  const next = sortCountdowns(countdowns, today).find(
-    (cd) => daysBetween(today, cd.targetDate) >= 0,
-  );
-  if (!next) return undefined;
-  return t.countdownLabel
-    .replace('{title}', next.title.trim())
-    .replace('{when}', countdownWhen(t, daysBetween(today, next.targetDate)));
-}
-
 /** Tag registry colours for the native payload: name -> colour key. */
 export function lockTagColors(tagDefs: TagDef[]): Record<string, string> {
   return Object.fromEntries(tagDefs.map((def) => [def.name, def.color]));
 }
 
+/** Pinned note for lock surfaces: one truncated line, or undefined. */
 export function lockPinnedNote(notes: Note[]): string | undefined {
   const pinned = sortNotes(notes).find((note) => note.pinned);
   if (!pinned) return undefined;

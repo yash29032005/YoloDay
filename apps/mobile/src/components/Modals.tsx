@@ -8,7 +8,6 @@ import {
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { TAG_COLORS, TAG_COLOR_KEYS } from '../theme';
 import { addDaysKey, formatDayLabel, isDateKey } from '../utils/date';
-import { countdownWhen, daysBetween } from '../utils/notes';
 import { tagColorHex } from '../utils/tags';
 import { formatTaskTime, normalizeTagName } from '../utils/tasks';
 import { AppModal, Button, Toggle } from './primitives';
@@ -441,118 +440,6 @@ export function NoteEditorModal(props: Pick<YoloDayApp, 'lang' | 'noteEditor' | 
             />
             <Button
               onPress={saveNote}
-              style={[styles.primaryBtn, styles.modalBtnFlex]}
-              pressedStyle={styles.pressed}
-              textStyle={styles.primaryBtnText}
-              label={t.save}
-            />
-          </View>
-        </View>
-      </View>
-    </AppModal>
-  );
-}
-
-export function CountdownEditorModal(props: Pick<YoloDayApp, 'lang' | 'countdownEditor' | 'setCountdownEditor' | 'countdownTitle' | 'setCountdownTitle' | 'countdownDate' | 'setCountdownDate' | 'todayKey' | 'c' | 't' | 'styles' | 'saveCountdown' | 'deleteCountdown' | 'editorDateChips' | 'done'>) {
-  const {
-    lang,
-    countdownEditor,
-    setCountdownEditor,
-    countdownTitle,
-    setCountdownTitle,
-    countdownDate,
-    setCountdownDate,
-    todayKey,
-    c,
-    t,
-    styles,
-    saveCountdown,
-    deleteCountdown,
-    editorDateChips,
-  } = props;
-  // Countdown editor: title + target date.
-  return (
-    <AppModal visible={countdownEditor !== null} onRequestClose={() => setCountdownEditor(null)}>
-      <View style={styles.modalBackdrop}>
-        <Pressable
-          style={styles.modalBackdropTouch}
-          onPress={() => setCountdownEditor(null)}
-          accessibilityLabel={t.cancel}
-        />
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>
-            {countdownEditor?.id ? t.editCountdown : t.addCountdown}
-          </Text>
-          <TextInput
-            keyboardAppearance="dark"
-            selectionColor={c.yellow}
-            cursorColor={c.yellow}
-            value={countdownTitle}
-            onChangeText={setCountdownTitle}
-            placeholder={t.countdownTitlePlaceholder}
-            placeholderTextColor={c.faint}
-            returnKeyType="next"
-            style={styles.modalInput}
-          />
-          <Text style={styles.modalLabel}>
-            {t.date}
-            {isDateKey(countdownDate.trim())
-              ? ` · ${formatDayLabel(lang, countdownDate.trim())} · ${countdownWhen(t, daysBetween(todayKey, countdownDate.trim()))}`
-              : ''}
-          </Text>
-          <View style={styles.chips}>
-            {editorDateChips([0, 1, 7, 30]).map((chip) => (
-              <Pressable
-                key={chip.date}
-                onPress={() => setCountdownDate(chip.date)}
-                style={[styles.chip, countdownDate === chip.date && styles.chipOn]}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    countdownDate === chip.date && styles.chipTextOn,
-                  ]}
-                >
-                  {chip.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <TextInput
-            keyboardAppearance="dark"
-            selectionColor={c.yellow}
-            cursorColor={c.yellow}
-            value={countdownDate}
-            onChangeText={setCountdownDate}
-            placeholder={t.datePlaceholder}
-            placeholderTextColor={c.faint}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="numbers-and-punctuation"
-            returnKeyType="done"
-            onSubmitEditing={saveCountdown}
-            style={styles.modalInput}
-          />
-          {countdownEditor?.id ? (
-            <View style={styles.modalBtnRow}>
-              <Pressable
-                onPress={() => countdownEditor.id && deleteCountdown(countdownEditor.id)}
-                style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
-              >
-                <Text style={styles.deleteBtnText}>{t.deleteCountdown}</Text>
-              </Pressable>
-            </View>
-          ) : null}
-          <View style={styles.modalBtnRow}>
-            <Button
-              onPress={() => setCountdownEditor(null)}
-              style={[styles.secondaryBtn, styles.modalBtnFlex]}
-              pressedStyle={styles.pressed}
-              textStyle={styles.secondaryBtnText}
-              label={t.cancel}
-            />
-            <Button
-              onPress={saveCountdown}
               style={[styles.primaryBtn, styles.modalBtnFlex]}
               pressedStyle={styles.pressed}
               textStyle={styles.primaryBtnText}

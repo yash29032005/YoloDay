@@ -10,15 +10,12 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   TAG_COLORS,
   compareTasksByTime,
-  countdownLabel,
   formatTaskTime,
   defaultTagColor,
-  nearestCountdown,
   normalizeTagName,
   pinnedNote,
   storage,
   todayKey,
-  type Countdown,
   type Note,
   type TagDef,
   type Task,
@@ -105,7 +102,6 @@ const MAX_TAG_CHIPS = 2;
 async function renderWallpaperPng(
   tasks: Task[],
   notes: Note[] = [],
-  countdowns: Countdown[] = [],
   tagDefs: TagDef[] = storage.getTags(),
 ): Promise<Uint8Array> {
   const { width, height } = wallpaperSize();
@@ -163,23 +159,8 @@ async function renderWallpaperPng(
     y,
   );
 
-  // Nearest countdown + pinned note, one line each, when present. The
-  // task card below starts after them (gridTop follows `y`).
-  const countdown = nearestCountdown(countdowns);
-  if (countdown) {
-    y += Math.round(30 * u);
-    ctx.fillStyle = YELLOW;
-    ctx.font = `600 ${Math.round(18 * u)}px ${FONT}`;
-    ctx.fillText(
-      truncate(
-        ctx,
-        `${countdown.title} · ${countdownLabel(countdown.targetDate)}`,
-        width - padX * 2 - 160 * u,
-      ),
-      padX,
-      y,
-    );
-  }
+  // Pinned note, one line, when present. The task card below starts
+  // after it (gridTop follows `y`).
   const pinned = pinnedNote(notes);
   if (pinned) {
     y += Math.round(30 * u);
@@ -360,13 +341,12 @@ async function renderWallpaperPng(
 export async function setWallpaper(
   tasks: Task[],
   notes: Note[] = [],
-  countdowns: Countdown[] = [],
   tagDefs: TagDef[] = storage.getTags(),
 ): Promise<WallpaperResult> {
   if (!isTauri()) {
     throw new Error('Wallpaper needs the desktop app.');
   }
-  const png = await renderWallpaperPng(tasks, notes, countdowns, tagDefs);
+  const png = await renderWallpaperPng(tasks, notes, tagDefs);
   try {
     return await invoke<WallpaperResult>('set_wallpaper', {
       image: Array.from(png),

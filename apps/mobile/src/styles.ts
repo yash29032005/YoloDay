@@ -611,12 +611,8 @@ export function makeStyles(c: Palette) {
     wallpaperTaskRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     wallpaperTaskTitle: { fontSize: 16, color: c.text, flexShrink: 1, minWidth: 48 },
     wallpaperMore: { fontSize: 14, fontWeight: '600', color: c.muted },
-    wallpaperCountdown: {
-      marginTop: 10, fontSize: 16, fontWeight: '700', color: c.yellow,
-      alignSelf: 'stretch',
-    },
     wallpaperPinnedNote: {
-      marginTop: 6, fontSize: 15, color: c.text, alignSelf: 'stretch',
+      marginTop: 10, fontSize: 15, color: c.text, alignSelf: 'stretch',
     },
     wallpaperBrand: {
       marginTop: 20,

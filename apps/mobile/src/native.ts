@@ -16,14 +16,13 @@ import { NativeModules, Platform } from 'react-native';
  *                              time: 'HH:mm' | null,
  *                              tags: [{ name: string, color: string }] }],
  *                    doneToday: number,
- *                    countdownLabel?: string, pinnedNote?: string })
+ *                    pinnedNote?: string })
  * Each task carries its tags with registry colour keys so the lock
  * surfaces draw the same coloured chips as the app (never "#tag" text).
  * The Kotlin side also parses the legacy string[] tag form, so a stored
  * payload from an older build still renders until the next sync.
- * countdownLabel / pinnedNote are the optional lock-surface extras (nearest
- * countdown, pinned note); absent or blank means the surfaces render
- * exactly as before, with no extra lines.
+ * pinnedNote is the optional lock-surface extra; absent or blank means
+ * the surfaces render exactly as before, with no extra line.
  * with today's tasks, done included (ticked tasks stay visible on the
  * lock surfaces, dimmed with a tick), timed tasks first ascending then
  * all-day (creation time breaks ties); time is 'HH:mm' 24h local or
@@ -74,8 +73,6 @@ export interface NativePayloadOptions {
   dateLabel?: string;
   /** 'YYYY-MM-DD' the payload is for. Defaults to today (local). */
   date?: string;
-  /** Nearest upcoming/today countdown, e.g. "Exam · 12 days left". */
-  countdownLabel?: string;
   /** Pinned note title (or body), already truncated by the caller. */
   pinnedNote?: string;
   /**
@@ -168,7 +165,6 @@ export function buildTasksPayload(
   date: string;
   tasks: NativePayloadTask[];
   doneToday: number;
-  countdownLabel?: string;
   pinnedNote?: string;
 } {
   const date = options.date ?? localDateKey();
@@ -179,14 +175,12 @@ export function buildTasksPayload(
       day: 'numeric',
       month: 'long',
     });
-  const countdownLabel = options.countdownLabel?.trim();
   const pinnedNote = options.pinnedNote?.trim();
   return {
     dateLabel,
     date,
     // Only present when non-blank, so an older native build (or a payload
     // with nothing to show) keeps the exact previous layout.
-    ...(countdownLabel ? { countdownLabel } : {}),
     ...(pinnedNote ? { pinnedNote } : {}),
     doneToday: tasks.filter((task) => task.date === date && task.done).length,
     tasks: tasks

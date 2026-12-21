@@ -19,12 +19,12 @@ import { subscribeTasksStream } from '../realtime';
 import { makeStyles } from '../styles';
 import { COLORS } from '../theme';
 import type { TagColorKey } from '../theme';
-import type { AuthState, AuthView, ConnectedDevice, Countdown, IntegrationOptions, IntegrationState, Note, NotionDatabaseOption, Page, SettingsState, TagDef, Task, User, ViewMode } from '../types';
+import type { AuthState, AuthView, ConnectedDevice, IntegrationOptions, IntegrationState, Note, NotionDatabaseOption, Page, SettingsState, TagDef, Task, User, ViewMode } from '../types';
 import { apiErrorCode, apiErrorMessage, apiFetch, friendlyApiError, isNotConfigured } from '../utils/api';
 import { deepLinkParam, extractToken, isLifetime, isValidEmail, normalizeDevices, normalizeUser } from '../utils/auth';
 import { addDaysKey, dateKey, formatDateLabel, formatShortDay, isDateKey, parseDateKey } from '../utils/date';
 import { defaultIntegrations, mergeIntegrations, normalizeIntegrationOptions } from '../utils/integrations';
-import { countdownsSignature, lockCountdownLabel, lockPinnedNote, lockTagColors, normalizeCountdown, normalizeNote, notesSignature, sortCountdowns, sortNotes } from '../utils/notes';
+import { lockPinnedNote, lockTagColors, normalizeNote, notesSignature, sortNotes } from '../utils/notes';
 import { defaultTagColorKey, mergeById, normalizeTagDef, sortTagDefs, tagDefsSignature } from '../utils/tags';
 import { compareTaskTime, formatTaskTime, mergeTasks, normalizeTagName, normalizeTags, normalizeTask, parseStamp, parseTimeInput, seed, sortAllTasks, sortDayTasks, tasksSignature } from '../utils/tasks';
 
@@ -42,7 +42,6 @@ export function useYoloDayApp() {
   });
   const [tasks, setTasks] = useState<Task[]>(seed);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [countdowns, setCountdowns] = useState<Countdown[]>([]);
   const [tagDefs, setTagDefs] = useState<TagDef[]>([]);
   /** Active tag filter for the Day/Week/Calendar list; null = All. */
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -70,15 +69,12 @@ export function useYoloDayApp() {
   } | null>(null);
   const showInfo = (title: string, body: string) => setInfoDialog({ title, body });
   const [draft, setDraft] = useState('');
-  // Note / countdown editors: null id = adding, string id = editing that one.
+  // Note editor: null id = adding, string id = editing that one.
   const [noteEditor, setNoteEditor] = useState<{ id: string | null } | null>(null);
   const [noteTitle, setNoteTitle] = useState('');
   const [noteBody, setNoteBody] = useState('');
   const [noteDate, setNoteDate] = useState('');
   const [notePinned, setNotePinned] = useState(false);
-  const [countdownEditor, setCountdownEditor] = useState<{ id: string | null } | null>(null);
-  const [countdownTitle, setCountdownTitle] = useState('');
-  const [countdownDate, setCountdownDate] = useState('');
   // Today views: Day is the default; Week is one tap away. Month = Calendar page.
   const [viewMode, setViewMode] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState<string>(dateKey());
@@ -188,29 +184,21 @@ export function useYoloDayApp() {
   const lastSyncedSignatureRef = useRef<string | null>(null);
   /** Newest server collection stamp applied; older snapshots are stale. */
   const lastRemoteUpdatedAtRef = useRef(0);
-  // Notes/countdowns sync bookkeeping, mirroring the task refs above.
+  // Notes sync bookkeeping, mirroring the task refs above.
   const notesRef = useRef<Note[]>([]);
-  const countdownsRef = useRef<Countdown[]>([]);
   /** Per-session id sent as originConnectionId so our own realtime echo
    *  can be told apart even before the device id is known. */
   const connectionIdRef = useRef(Crypto.randomUUID());
   const notesSyncReadyRef = useRef(false);
-  const countdownsSyncReadyRef = useRef(false);
   const notesPullPromiseRef = useRef<Promise<boolean> | null>(null);
-  const countdownsPullPromiseRef = useRef<Promise<boolean> | null>(null);
   const notesPullAgainRef = useRef<{ stamp: number } | null>(null);
-  const countdownsPullAgainRef = useRef<{ stamp: number } | null>(null);
   const notesPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const countdownsPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSyncedNotesSignatureRef = useRef<string | null>(null);
-  const lastSyncedCountdownsSignatureRef = useRef<string | null>(null);
   const lastRemoteNotesUpdatedAtRef = useRef(0);
-  const lastRemoteCountdownsUpdatedAtRef = useRef(0);
   /** Time of the last local edit per collection (deletions included);
    *  sent as the PUT stamp so last-write-wins compares edit times. */
   const notesLocalUpdatedAtRef = useRef(0);
-  const countdownsLocalUpdatedAtRef = useRef(0);
-  // Tags registry sync bookkeeping, mirroring notes/countdowns above.
+  // Tags registry sync bookkeeping, mirroring notes above.
   const tagDefsRef = useRef<TagDef[]>([]);
   const tagsSyncReadyRef = useRef(false);
   const tagsPullPromiseRef = useRef<Promise<boolean> | null>(null);
@@ -274,9 +262,6 @@ export function useYoloDayApp() {
         notesSignature: lastSyncedNotesSignatureRef.current,
         notesRemoteUpdatedAt: lastRemoteNotesUpdatedAtRef.current,
         notesLocalUpdatedAt: notesLocalUpdatedAtRef.current,
-        countdownsSignature: lastSyncedCountdownsSignatureRef.current,
-        countdownsRemoteUpdatedAt: lastRemoteCountdownsUpdatedAtRef.current,
-        countdownsLocalUpdatedAt: countdownsLocalUpdatedAtRef.current,
         tagsSignature: lastSyncedTagsSignatureRef.current,
         tagsRemoteUpdatedAt: lastRemoteTagsUpdatedAtRef.current,
         tagsLocalUpdatedAt: tagsLocalUpdatedAtRef.current,
@@ -291,13 +276,9 @@ export function useYoloDayApp() {
     lastSyncedSignatureRef.current = null;
     lastRemoteUpdatedAtRef.current = 0;
     notesSyncReadyRef.current = false;
-    countdownsSyncReadyRef.current = false;
     lastSyncedNotesSignatureRef.current = null;
-    lastSyncedCountdownsSignatureRef.current = null;
     lastRemoteNotesUpdatedAtRef.current = 0;
-    lastRemoteCountdownsUpdatedAtRef.current = 0;
     notesLocalUpdatedAtRef.current = 0;
-    countdownsLocalUpdatedAtRef.current = 0;
     tagsSyncReadyRef.current = false;
     lastSyncedTagsSignatureRef.current = null;
     lastRemoteTagsUpdatedAtRef.current = 0;
@@ -313,10 +294,10 @@ export function useYoloDayApp() {
     await AsyncStorage.multiRemove([AUTH_KEY, SYNC_KEY]).catch(() => {});
   };
 
-  /** Manual logout flushes pending task/note/countdown/tag edits first; the
-   *  local copies are then cleared so the next account on this phone
-   *  never sees/merges them (clearAuth also drops the native payload,
-   *  countdown label and pinned note included). */
+  /** Manual logout flushes pending task/note/tag edits first; the local
+   *  copies are then cleared so the next account on this phone never
+   *  sees/merges them (clearAuth also drops the native payload, pinned
+   *  note included). */
   const logout = async () => {
     const token = tokenRef.current;
     if (token && isLifetime(userRef.current)) {
@@ -374,23 +355,6 @@ export function useYoloDayApp() {
           }),
         );
       }
-      if (
-        countdownsSyncReadyRef.current &&
-        countdownsSignature(countdownsRef.current) !==
-          lastSyncedCountdownsSignatureRef.current
-      ) {
-        flushes.push(
-          apiFetch('/api/countdowns', {
-            method: 'PUT',
-            token,
-            body: {
-              countdowns: countdownsRef.current,
-              updatedAt: countdownsLocalUpdatedAtRef.current || Date.now(),
-              ...origin,
-            },
-          }),
-        );
-      }
       try {
         await Promise.all(flushes);
       } catch {
@@ -399,21 +363,17 @@ export function useYoloDayApp() {
     }
     if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
     if (notesPushTimerRef.current) clearTimeout(notesPushTimerRef.current);
-    if (countdownsPushTimerRef.current) clearTimeout(countdownsPushTimerRef.current);
     if (tagsPushTimerRef.current) clearTimeout(tagsPushTimerRef.current);
     await clearAuth();
     setTasks([]);
     tasksRef.current = [];
     setNotes([]);
     notesRef.current = [];
-    setCountdowns([]);
-    countdownsRef.current = [];
     setTagDefs([]);
     tagDefsRef.current = [];
     setTagFilter(null);
     setTagEditor(null);
     setNoteEditor(null);
-    setCountdownEditor(null);
     setAuthView('signin');
     setAuthName('');
     setPassword('');
@@ -602,15 +562,15 @@ export function useYoloDayApp() {
     pullPromiseRef.current = promise;
     return promise;
   };
-  // Notes/countdowns/tags sync: one engine, three collections, same rules
-  // as tasks above. GET/PUT /api/notes {notes, updatedAt, conflict},
-  // /api/countdowns and /api/tags likewise; last-write-wins by the
+  // Notes/tags sync: one engine, two collections, same rules as tasks
+  // above. GET/PUT /api/notes {notes, updatedAt, conflict} and
+  // /api/tags likewise; last-write-wins by the
   // collection stamp (last local edit time), a conflict response adopts
   // the server copy, and realtime events from this device/connection are
   // ignored.
   interface CollectionSync<T extends { id: string; updatedAt: number }> {
     path: string;
-    key: 'notes' | 'countdowns' | 'tags';
+    key: 'notes' | 'tags';
     /** Called when a PUT conflict adopts the server copy (tags toast). */
     onConflict?: () => void;
     normalize: (raw: unknown) => T | null;
@@ -645,26 +605,6 @@ export function useYoloDayApp() {
     lastSyncedSignatureRef: lastSyncedNotesSignatureRef,
     lastRemoteUpdatedAtRef: lastRemoteNotesUpdatedAtRef,
     localUpdatedAtRef: notesLocalUpdatedAtRef,
-  });
-
-  const countdownsSync = (): CollectionSync<Countdown> => ({
-    path: '/api/countdowns',
-    key: 'countdowns',
-    normalize: normalizeCountdown,
-    signature: countdownsSignature,
-    sort: (items) => sortCountdowns(items, dateKey()),
-    getLocal: () => countdownsRef.current,
-    setLocal: (items) => {
-      countdownsRef.current = items;
-      setCountdowns(items);
-    },
-    syncReadyRef: countdownsSyncReadyRef,
-    pullPromiseRef: countdownsPullPromiseRef,
-    pullAgainRef: countdownsPullAgainRef,
-    pushTimerRef: countdownsPushTimerRef,
-    lastSyncedSignatureRef: lastSyncedCountdownsSignatureRef,
-    lastRemoteUpdatedAtRef: lastRemoteCountdownsUpdatedAtRef,
-    localUpdatedAtRef: countdownsLocalUpdatedAtRef,
   });
 
   const tagsSync = (): CollectionSync<TagDef> => ({
@@ -881,18 +821,12 @@ export function useYoloDayApp() {
 
   const pullNotes = (token: string, stampHint = 0) =>
     pullCollection(notesSync(), token, stampHint);
-  const pullCountdowns = (token: string, stampHint = 0) =>
-    pullCollection(countdownsSync(), token, stampHint);
   const pullTags = (token: string, stampHint = 0) =>
     pullCollection(tagsSync(), token, stampHint);
 
   /** Stamp a local edit (add/edit/delete/pin) for last-write-wins. */
   const touchNotes = () => {
     notesLocalUpdatedAtRef.current = Date.now();
-    persistSyncMeta();
-  };
-  const touchCountdowns = () => {
-    countdownsLocalUpdatedAtRef.current = Date.now();
     persistSyncMeta();
   };
   const touchTags = () => {
@@ -964,7 +898,6 @@ export function useYoloDayApp() {
     setAuth('ready');
     void pullTasks(token);
     void pullNotes(token);
-    void pullCountdowns(token);
     void pullTags(token);
   };
 
@@ -1035,16 +968,6 @@ export function useYoloDayApp() {
             notesRef.current = restoredNotes;
             setNotes(restoredNotes);
           }
-          if (Array.isArray(s.countdowns)) {
-            const restoredCountdowns = sortCountdowns(
-              s.countdowns
-                .map(normalizeCountdown)
-                .filter((cd: Countdown | null): cd is Countdown => cd !== null),
-              dateKey(),
-            );
-            countdownsRef.current = restoredCountdowns;
-            setCountdowns(restoredCountdowns);
-          }
           if (Array.isArray(s.tagDefs)) {
             const seen = new Set<string>();
             const restoredTags = sortTagDefs(
@@ -1083,13 +1006,6 @@ export function useYoloDayApp() {
           }
           lastRemoteNotesUpdatedAtRef.current = parseStamp(meta?.notesRemoteUpdatedAt);
           notesLocalUpdatedAtRef.current = parseStamp(meta?.notesLocalUpdatedAt);
-          if (typeof meta?.countdownsSignature === 'string') {
-            lastSyncedCountdownsSignatureRef.current = meta.countdownsSignature;
-          }
-          lastRemoteCountdownsUpdatedAtRef.current = parseStamp(
-            meta?.countdownsRemoteUpdatedAt,
-          );
-          countdownsLocalUpdatedAtRef.current = parseStamp(meta?.countdownsLocalUpdatedAt);
           if (typeof meta?.tagsSignature === 'string') {
             lastSyncedTagsSignatureRef.current = meta.tagsSignature;
           }
@@ -1147,14 +1063,13 @@ export function useYoloDayApp() {
   useEffect(() => {
     tasksRef.current = tasks;
     notesRef.current = notes;
-    countdownsRef.current = countdowns;
     tagDefsRef.current = tagDefs;
     if (!loaded.current) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ tasks, notes, countdowns, tagDefs, settings, lang, name }),
+      JSON.stringify({ tasks, notes, tagDefs, settings, lang, name }),
     ).catch(() => {});
-  }, [tasks, notes, countdowns, tagDefs, settings, lang, name]);
+  }, [tasks, notes, tagDefs, settings, lang, name]);
 
   useEffect(() => {
     if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
@@ -1169,7 +1084,7 @@ export function useYoloDayApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, authState, user]);
 
-  // Same debounced push for notes/countdowns; a list that exactly matches
+  // Same debounced push for notes; a list that exactly matches
   // the server-confirmed signature (remote-applied change) never echoes.
   useEffect(() => {
     if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
@@ -1180,16 +1095,6 @@ export function useYoloDayApp() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notes, authState, user]);
-
-  useEffect(() => {
-    if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
-    if (countdownsSignature(countdowns) === lastSyncedCountdownsSignatureRef.current) return;
-    scheduleCollectionPush(countdownsSync());
-    return () => {
-      if (countdownsPushTimerRef.current) clearTimeout(countdownsPushTimerRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countdowns, authState, user]);
 
   useEffect(() => {
     if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
@@ -1214,7 +1119,6 @@ export function useYoloDayApp() {
         const options = {
           dateLabel: formatDateLabel(lang),
           date: dateKey(),
-          countdownLabel: lockCountdownLabel(countdowns, t, dateKey()),
           pinnedNote: lockPinnedNote(notes),
           tagColors: lockTagColors(tagDefs),
         };
@@ -1234,11 +1138,10 @@ export function useYoloDayApp() {
       cancelled = true;
       clearTimeout(timer);
     };
-    // todayKey re-arms at midnight so the lock surfaces roll to the new day;
-    // notes/countdowns re-arm it too: the countdown label / pinned note
-    // on every lock surface regenerates when either collection changes.
+    // todayKey re-arms at midnight so the lock surfaces roll to the new
+    // day; notes re-arm it too, so the pinned note stays current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, notes, countdowns, tagDefs, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable, todayKey]);
+  }, [tasks, notes, tagDefs, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable, todayKey]);
 
   // Background sync config for the native WorkManager worker: SSE/poll
   // die when Android suspends or kills the JS process, which is exactly
@@ -1352,8 +1255,8 @@ export function useYoloDayApp() {
   // endpoint yet), and a pull on foreground. Cleanup on logout/paywall
   // closes the stream and stops the poll. Remote changes land via
   // applyRemoteTasks -> setTasks, which re-triggers the native
-  // wallpaper/widget/screensaver effect above. Notes/countdowns/tags ride
-  // the same stream (notes-updated / countdowns-updated / tags-updated,
+  // wallpaper/widget/screensaver effect above. Notes/tags ride the
+  // same stream (notes-updated / tags-updated,
   // ready stamps), the same 60s poll and the same foreground pull. A tag
   // rename/delete made elsewhere arrives as tags-updated plus the
   // server-cascaded tasks-updated, so local tasks need no cascade here.
@@ -1372,7 +1275,6 @@ export function useYoloDayApp() {
           event.type !== 'ready' &&
           event.type !== 'tasks-updated' &&
           event.type !== 'notes-updated' &&
-          event.type !== 'countdowns-updated' &&
           event.type !== 'tags-updated'
         ) {
           return;
@@ -1393,11 +1295,9 @@ export function useYoloDayApp() {
           const stampRef =
             event.type === 'notes-updated'
               ? lastRemoteNotesUpdatedAtRef
-              : event.type === 'countdowns-updated'
-                ? lastRemoteCountdownsUpdatedAtRef
-                : event.type === 'tags-updated'
-                  ? lastRemoteTagsUpdatedAtRef
-                  : lastRemoteUpdatedAtRef;
+              : event.type === 'tags-updated'
+                ? lastRemoteTagsUpdatedAtRef
+                : lastRemoteUpdatedAtRef;
           if (stamp > stampRef.current) {
             stampRef.current = stamp;
             persistSyncMeta();
@@ -1406,16 +1306,12 @@ export function useYoloDayApp() {
         }
         debugSync('stream event', event.type, data.updatedAt);
         if (event.type === 'ready') {
-          // Catch-up: pull tasks, plus notes/countdowns when their ready
+          // Catch-up: pull tasks, plus notes/tags when their ready
           // stamps are newer than what we applied (or absent/unknown).
           void pullTasks(token, stamp);
           const notesStamp = parseStamp(data.notesUpdatedAt);
           if (!notesSyncReadyRef.current || notesStamp === 0 || notesStamp > lastRemoteNotesUpdatedAtRef.current) {
             void pullNotes(token, notesStamp);
-          }
-          const countdownsStamp = parseStamp(data.countdownsUpdatedAt);
-          if (!countdownsSyncReadyRef.current || countdownsStamp === 0 || countdownsStamp > lastRemoteCountdownsUpdatedAtRef.current) {
-            void pullCountdowns(token, countdownsStamp);
           }
           const tagsStamp = parseStamp(data.tagsUpdatedAt);
           if (!tagsSyncReadyRef.current || tagsStamp === 0 || tagsStamp > lastRemoteTagsUpdatedAtRef.current) {
@@ -1423,17 +1319,8 @@ export function useYoloDayApp() {
           }
           return;
         }
-        if (
-          event.type === 'notes-updated' ||
-          event.type === 'countdowns-updated' ||
-          event.type === 'tags-updated'
-        ) {
-          const payload =
-            event.type === 'notes-updated'
-              ? data.notes
-              : event.type === 'countdowns-updated'
-                ? data.countdowns
-                : data.tags;
+        if (event.type === 'notes-updated' || event.type === 'tags-updated') {
+          const payload = event.type === 'notes-updated' ? data.notes : data.tags;
           if (Array.isArray(payload)) {
             // Apply the payload directly, like tasks below.
             if (event.type === 'notes-updated') {
@@ -1442,12 +1329,6 @@ export function useYoloDayApp() {
                 .filter((note: Note | null): note is Note => note !== null);
               applyRemoteCollection(notesSync(), remote, stamp);
               notesSyncReadyRef.current = true;
-            } else if (event.type === 'countdowns-updated') {
-              const remote = payload
-                .map(normalizeCountdown)
-                .filter((cd: Countdown | null): cd is Countdown => cd !== null);
-              applyRemoteCollection(countdownsSync(), remote, stamp);
-              countdownsSyncReadyRef.current = true;
             } else {
               const remote = payload
                 .map(normalizeTagDef)
@@ -1459,7 +1340,6 @@ export function useYoloDayApp() {
           } else {
             // Payload-less event: pull canonical state.
             if (event.type === 'notes-updated') void pullNotes(token, stamp);
-            else if (event.type === 'countdowns-updated') void pullCountdowns(token, stamp);
             else void pullTags(token, stamp);
           }
           return;
@@ -1483,14 +1363,12 @@ export function useYoloDayApp() {
     const poll = setInterval(() => {
       void pullTasks(token);
       void pullNotes(token);
-      void pullCountdowns(token);
       void pullTags(token);
     }, 60_000);
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void pullTasks(token);
         void pullNotes(token);
-        void pullCountdowns(token);
         void pullTags(token);
       } else if (state === 'background') {
         // Hand off to WorkManager before JS suspension: one pull now,
@@ -1730,7 +1608,6 @@ export function useYoloDayApp() {
       setAuth('ready');
       void pullTasks(token);
       void pullNotes(token);
-      void pullCountdowns(token);
       void pullTags(token);
     } finally {
       setBusy(null);
@@ -1785,7 +1662,6 @@ export function useYoloDayApp() {
       const result = await setWallpaper(tasks, target, {
         dateLabel: formatDateLabel(lang),
         date: dateKey(),
-        countdownLabel: lockCountdownLabel(countdowns, t, dateKey()),
         pinnedNote: lockPinnedNote(notes),
         tagColors: lockTagColors(tagDefs),
       });
@@ -1972,62 +1848,6 @@ export function useYoloDayApp() {
     showToast(note.pinned ? t.unpin : t.pinned);
   };
 
-  const openCountdownEditor = (countdown?: Countdown) => {
-    setCountdownEditor({ id: countdown?.id ?? null });
-    setCountdownTitle(countdown?.title ?? '');
-    setCountdownDate(countdown?.targetDate ?? addDaysKey(todayKey, 7));
-  };
-
-  const saveCountdown = () => {
-    const title = countdownTitle.trim();
-    if (!title) {
-      showToast(t.enterTitle, 'error');
-      return;
-    }
-    const targetDate = countdownDate.trim();
-    if (!isDateKey(targetDate)) {
-      showToast(t.enterValidDate, 'error');
-      return;
-    }
-    const now = Date.now();
-    touchCountdowns();
-    if (countdownEditor?.id) {
-      const id = countdownEditor.id;
-      setCountdowns((v) =>
-        sortCountdowns(
-          v.map((cd) =>
-            cd.id === id ? { ...cd, title, targetDate, updatedAt: now } : cd,
-          ),
-          todayKey,
-        ),
-      );
-    } else {
-      setCountdowns((v) =>
-        sortCountdowns(
-          [
-            {
-              id: Crypto.randomUUID(),
-              title,
-              targetDate,
-              createdAt: now,
-              updatedAt: now,
-            },
-            ...v,
-          ],
-          todayKey,
-        ),
-      );
-    }
-    setCountdownEditor(null);
-    showToast(t.countdownSaved);
-  };
-
-  const deleteCountdown = (id: string) => {
-    touchCountdowns();
-    setCountdowns((v) => v.filter((cd) => cd.id !== id));
-    setCountdownEditor(null);
-    showToast(t.countdownDeleted);
-  };
   /** Set registry state and its ref together: gated pushes read the ref
    *  synchronously, before React re-renders and the persist effect runs. */
   const applyTagDefs = (next: TagDef[]) => {
@@ -2782,8 +2602,6 @@ export function useYoloDayApp() {
   const done = selectedTasks.filter((task) => task.done).length;
   const today = formatDateLabel(lang);
   const sortedNotes = sortNotes(notes);
-  const sortedCountdowns = sortCountdowns(countdowns, todayKey);
-  const previewCountdownLabel = lockCountdownLabel(countdowns, t, todayKey);
   const previewPinnedNote = lockPinnedNote(notes);
   const integrationDetail = integrationDetailKey
     ? integrations.find((i) => i.key === integrationDetailKey)
@@ -2942,8 +2760,6 @@ export function useYoloDayApp() {
     shiftMonth,
     visibleDone,
     togglePinNote,
-    openCountdownEditor,
-    sortedCountdowns,
     setTagNameDraft,
     setTagColorDraft,
     openTagEditor,
@@ -2985,7 +2801,6 @@ export function useYoloDayApp() {
     todayTasks,
     lockPreviewTasks,
     lockPreviewHidden,
-    previewCountdownLabel,
     previewPinnedNote,
     setDetailId,
     detailTitle,
@@ -3019,14 +2834,6 @@ export function useYoloDayApp() {
     saveNote,
     deleteNote,
     editorDateChips,
-    countdownEditor,
-    setCountdownEditor,
-    countdownTitle,
-    setCountdownTitle,
-    countdownDate,
-    setCountdownDate,
-    saveCountdown,
-    deleteCountdown,
     tagEditor,
     setTagEditor,
     tagNameDraft,
