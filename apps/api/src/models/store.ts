@@ -5,7 +5,7 @@ import { getDb, mongoConfigured } from '../config/db';
 /**
  * Storage: MongoDB when MONGO_URL/MONGODB_URI/DATABASE_URL (mongodb…) is
  * set, else JSON files in DATA_DIR for dev/smoke (users, tasks, notes,
- * tags, graph relationships, orders, integrations, options, hooks,
+ * tags, orders, integrations, options, hooks,
  * slack links).
  */
 
@@ -90,7 +90,6 @@ export type SyncRecord<K extends string> = { [P in K]: unknown[] } & {
 export type TaskSyncRecord = SyncRecord<'tasks'>;
 export type NoteSyncRecord = SyncRecord<'notes'>;
 export type TagSyncRecord = SyncRecord<'tags'>;
-export type GraphSyncRecord = SyncRecord<'relationships'>;
 
 export interface OrderRecord {
   id: string;
@@ -129,7 +128,6 @@ const LEGACY_PROFILES_FILE = path.join(DATA_DIR, 'profiles.json');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const NOTES_FILE = path.join(DATA_DIR, 'notes.json');
 const TAGS_FILE = path.join(DATA_DIR, 'tags.json');
-const GRAPH_RELATIONSHIPS_FILE = path.join(DATA_DIR, 'graph-relationships.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations.json');
 const WEBHOOKS_FILE = path.join(DATA_DIR, 'webhooks.json');
@@ -380,7 +378,7 @@ const usersStore = new CollectionStore<User[]>(
 );
 
 /**
- * Per-user sync payload store (tasks/notes/tags/graph): JSON file {
+ * Per-user sync payload store (tasks/notes/tags): JSON file {
  * [userId]: { <field>, updatedAt } }, or a Mongo collection with one
  * document per user { _id: userId, userId, <field>, updatedAt }.
  */
@@ -432,12 +430,6 @@ function syncRecordStore<K extends string>(file: string, collection: string, fie
 const tasksStore = syncRecordStore(TASKS_FILE, 'tasks', 'tasks');
 const notesStore = syncRecordStore(NOTES_FILE, 'notes', 'notes');
 const tagsStore = syncRecordStore(TAGS_FILE, 'tags', 'tags');
-// Graph edges only (graph.ts); one sync record per user, like notes/tags.
-const graphRelationshipsStore = syncRecordStore(
-  GRAPH_RELATIONSHIPS_FILE,
-  'graphRelationships',
-  'relationships',
-);
 
 const ordersStore = new CollectionStore<OrderRecord[]>(
   ORDERS_FILE,
@@ -659,7 +651,5 @@ export const loadNotes = () => notesStore.load();
 export const saveNotes = () => notesStore.save();
 export const loadTags = () => tagsStore.load();
 export const saveTags = () => tagsStore.save();
-export const loadGraphRelationships = () => graphRelationshipsStore.load();
-export const saveGraphRelationships = () => graphRelationshipsStore.save();
 export const loadOrders = () => ordersStore.load();
 export const saveOrders = () => ordersStore.save();

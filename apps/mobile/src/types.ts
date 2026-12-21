@@ -1,7 +1,7 @@
 import type { TagColorKey } from './theme';
 
 export type ViewMode = 'day' | 'week';
-export type Page = 'today' | 'calendar' | 'notes' | 'tags' | 'graph' | 'settings' | 'profile' | 'lock' | 'privacy' | 'help' | 'language';
+export type Page = 'today' | 'calendar' | 'notes' | 'tags' | 'settings' | 'profile' | 'lock' | 'privacy' | 'help' | 'language';
 
 export interface Task {
   id: string;

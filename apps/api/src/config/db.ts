@@ -58,9 +58,6 @@ async function ensureIndexes(database: Db): Promise<void> {
     database.collection('tasks').createIndex({ userId: 1 }, { unique: true }),
     database.collection('notes').createIndex({ userId: 1 }, { unique: true }),
     database.collection('tags').createIndex({ userId: 1 }, { unique: true }),
-    database
-      .collection('graphRelationships')
-      .createIndex({ userId: 1 }, { unique: true }),
     database.collection('orders').createIndex({ userId: 1 }),
     database
       .collection('orders')

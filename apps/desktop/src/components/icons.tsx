@@ -39,14 +39,6 @@ export function NavIcon({ view }: { view: View }) {
         <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
       </>
     ),
-    graph: (
-      <>
-        <circle cx="6" cy="6" r="2.6" />
-        <circle cx="18" cy="8" r="2.6" />
-        <circle cx="10" cy="18" r="2.6" />
-        <path d="m8.3 7 7.1.6M7.2 8.4l1.7 7M16.3 10.2l-4.2 5.6" />
-      </>
-    ),
     settings: (
       <>
         <circle cx="12" cy="12" r="3.2" />
