@@ -41,6 +41,7 @@ export async function openScreensaverSettings(): Promise<OpenScreensaverSettings
 export const SCREENSAVER_TASKS_EVENT = 'yoloday://screensaver-tasks';
 export const SCREENSAVER_READY_EVENT = 'yoloday://screensaver-ready';
 export const SCREENSAVER_DISMISSED_EVENT = 'yoloday://screensaver-dismissed';
+export const SCREENSAVER_SHOWN_EVENT = 'yoloday://screensaver-shown';
 
 export const SCREENSAVER_DELAY_OPTIONS = [1, 5, 10, 15] as const;
 export type ScreensaverDelayMinutes =

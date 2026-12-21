@@ -30,9 +30,15 @@ pub const SCREENSAVER_LABEL: &str = "screensaver";
 #[tauri::command]
 pub fn show_screensaver_window(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(SCREENSAVER_LABEL) {
+        // Reuse the single overlay window (never create a second one) and
+        // reset every piece of window state a previous show/hide, an
+        // unlock, or the window manager may have disturbed — stale
+        // decorations/fullscreen/always-on-top state is what made the
+        // overlay glitch when revealed after GNOME unlock.
+        let _ = window.set_decorations(false);
+        let _ = window.set_skip_taskbar(true);
+        let _ = window.unminimize();
         window.show().map_err(|e| e.to_string())?;
-        // Re-assert on every show: the user may have un-fullscreened it, and
-        // always-on-top can be dropped by some window managers on hide.
         let _ = window.set_fullscreen(true);
         let _ = window.set_always_on_top(true);
         let _ = window.set_focus();
@@ -64,6 +70,10 @@ pub fn show_screensaver_window(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn hide_screensaver_window(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(SCREENSAVER_LABEL) {
+        // Hide, never close: the window is reused on the next show.
+        // Clear always-on-top/fullscreen first so the hidden window can't
+        // resurface in a half-fullscreen state after unlock.
+        let _ = window.set_always_on_top(false);
         let _ = window.set_fullscreen(false);
         window.hide().map_err(|e| e.to_string())?;
     }

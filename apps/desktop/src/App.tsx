@@ -18,6 +18,7 @@ import {
   SCREENSAVER_DELAY_OPTIONS,
   SCREENSAVER_DISMISSED_EVENT,
   SCREENSAVER_READY_EVENT,
+  SCREENSAVER_SHOWN_EVENT,
   SCREENSAVER_TASKS_EVENT,
   getSystemIdleMs,
   hideScreensaverWindow,
@@ -585,6 +586,15 @@ export default function App() {
   const overlayOpen = useRef(false);
   const overlayByIdle = useRef(false);
   const lastActivityAt = useRef(Date.now());
+  // Idle-transition tracking. The overlay may only appear when idle time
+  // is *observed crossing* the threshold while the session is active.
+  // If we first observe idle already far past the threshold (app started,
+  // prefs changed, or the machine was blanked/locked/suspended), we stay
+  // disarmed until activity resets idle below the threshold — otherwise
+  // the overlay pops up under the GNOME lock screen and is revealed,
+  // glitching, right after the user unlocks.
+  const prevIdleMs = useRef<number | null>(null);
+  const suppressOverlayUntil = useRef(0);
   const overlayPrefsRef = useRef(overlayPrefs);
   overlayPrefsRef.current = overlayPrefs;
 
@@ -612,6 +622,14 @@ export default function App() {
       }
       try {
         await showScreensaverWindow();
+        // The overlay window/component is reused across shows; tell it to
+        // reset its dismiss grace period and mouse baseline for this show.
+        try {
+          const { emit } = await import('@tauri-apps/api/event');
+          await emit(SCREENSAVER_SHOWN_EVENT);
+        } catch {
+          // Overlay also resets on focus/visibility change.
+        }
         await emitOverlayTasks();
         setOverlayError(false);
       } catch (err) {
@@ -681,41 +699,84 @@ export default function App() {
       events.forEach((name) => window.removeEventListener(name, mark));
   }, []);
 
-  // Idle watcher: poll every 2s while signed in with the screensaver on.
+  // Idle watcher: poll every 2s while signed in with the screensaver on,
+  // tightening to 500ms while the overlay is shown so an unlock/activity
+  // reset hides it almost immediately instead of lingering for seconds.
   useEffect(() => {
     if (phase !== 'ready' || !overlayPrefs.on) {
       if (overlayOpen.current && overlayByIdle.current) void hideOverlay();
+      prevIdleMs.current = null;
       return;
     }
+    // Fresh baseline whenever the watcher (re)starts: never trigger from
+    // idle time that accumulated before we were watching.
+    prevIdleMs.current = null;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
     const poll = async () => {
-      const systemIdle = await getSystemIdleMs();
-      if (cancelled) return;
-      const idleMs =
-        systemIdle ?? Math.max(0, Date.now() - lastActivityAt.current);
-      setIdleSource((prev) => {
-        const next = systemIdle != null ? 'system' : 'app';
-        return prev === next ? prev : next;
-      });
-      const threshold = overlayPrefsRef.current.minutes * 60_000;
-      if (idleMs >= threshold && !overlayOpen.current) {
-        void showOverlay(true);
-      } else if (
-        idleMs < 5_000 &&
-        overlayOpen.current &&
-        overlayByIdle.current
-      ) {
-        // User is active again (possibly on another monitor/workspace,
-        // where the overlay never saw the input): dismiss as a backup to
-        // the overlay's own input handlers.
-        void hideOverlay();
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const systemIdle = await getSystemIdleMs();
+        if (cancelled) return;
+        const idleMs =
+          systemIdle ?? Math.max(0, Date.now() - lastActivityAt.current);
+        setIdleSource((prev) => {
+          const next = systemIdle != null ? 'system' : 'app';
+          return prev === next ? prev : next;
+        });
+        const threshold = overlayPrefsRef.current.minutes * 60_000;
+        const prevIdle = prevIdleMs.current;
+        const now = Date.now();
+
+        // Activity resumed after a long idle stretch — this is also what
+        // unlocking looks like (idle collapses to near zero while the
+        // password is typed). Hide any idle-shown overlay at once and
+        // suppress re-showing for 30s so the overlay never appears right
+        // after unlock.
+        const activityResumed =
+          prevIdle != null && prevIdle >= 5_000 && idleMs < 2_000;
+        if (activityResumed) {
+          suppressOverlayUntil.current = now + 30_000;
+          lastActivityAt.current = now;
+          if (overlayOpen.current && overlayByIdle.current) {
+            void hideOverlay();
+          }
+        } else if (
+          idleMs < 2_000 &&
+          overlayOpen.current &&
+          overlayByIdle.current
+        ) {
+          // Backup dismiss: user active again (possibly on another
+          // monitor/workspace, where the overlay never saw the input).
+          void hideOverlay();
+        } else if (!overlayOpen.current && idleMs >= threshold) {
+          // Only an observed crossing counts: previous sample below the
+          // threshold, this sample at/just past it. First observation
+          // already past the threshold, or a big jump past it (blanked /
+          // locked / suspended between polls), stays disarmed until idle
+          // resets below the threshold.
+          const crossed =
+            prevIdle != null &&
+            prevIdle < threshold &&
+            idleMs < threshold + 15_000;
+          if (crossed && now >= suppressOverlayUntil.current) {
+            void showOverlay(true);
+          }
+        }
+        prevIdleMs.current = idleMs;
+      } finally {
+        inFlight = false;
+        if (!cancelled) {
+          timer = setTimeout(() => void poll(), overlayOpen.current ? 500 : 2000);
+        }
       }
     };
     void poll();
-    const timer = setInterval(() => void poll(), 2000);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
     };
   }, [phase, overlayPrefs.on, showOverlay, hideOverlay]);
 
@@ -723,6 +784,10 @@ export default function App() {
     setOverlayPrefs(prefs);
     saveScreensaverOverlayPrefs(prefs);
     lastActivityAt.current = Date.now();
+    // Changing delay/toggle restarts the idle baseline: the overlay must
+    // not fire immediately from idle time accumulated under the old prefs.
+    prevIdleMs.current = null;
+    suppressOverlayUntil.current = Date.now() + 30_000;
     setOverlayError(false);
     setOverlayStatus(
       prefs.on
@@ -1536,11 +1601,15 @@ export default function App() {
                 </button>
               </div>
               <p className="muted small">
-                Tip: keep this delay shorter than GNOME's blank-screen delay
-                (Privacy &gt; Screen Lock), or GNOME will blank/lock first
-                and you'll never see the screensaver. Lock-when-idle and
-                blank timing stay in GNOME Settings — YoloDay doesn't
-                duplicate them.
+                For this screensaver instead of a blank/locked screen, open
+                GNOME Screen Lock settings and set Blank Screen Delay to
+                Never (or longer than the YoloDay delay above) and turn
+                Automatic Screen Lock off. If you keep GNOME locking, set
+                the YoloDay delay shorter than GNOME's blank delay —
+                otherwise GNOME blanks/locks first and the screensaver
+                can't show until you unlock. Lock-when-idle and blank
+                timing stay in GNOME Settings — YoloDay doesn't duplicate
+                them.
               </p>
               {idleSource === 'app' && overlayPrefs.on && (
                 <p className="muted small">

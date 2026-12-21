@@ -5,6 +5,7 @@ import { isTauri } from './external';
 import {
   SCREENSAVER_DISMISSED_EVENT,
   SCREENSAVER_READY_EVENT,
+  SCREENSAVER_SHOWN_EVENT,
   SCREENSAVER_TASKS_EVENT,
   hideScreensaverWindow,
 } from './screensaver';
@@ -90,14 +91,36 @@ export default function ScreensaverOverlay({
     void (async () => {
       try {
         const { emit, listen } = await import('@tauri-apps/api/event');
-        const off = await listen<Task[]>(SCREENSAVER_TASKS_EVENT, (event) => {
-          if (Array.isArray(event.payload)) setTasks(event.payload);
-        });
+        const resetShowState = () => {
+          // Window/component are reused across shows (and the main window
+          // can hide us without our dismiss path running, e.g. on unlock):
+          // every show starts with a fresh grace period and mouse baseline.
+          dismissed.current = false;
+          shownAt.current = Date.now();
+          firstMouse.current = null;
+        };
+        const offs = await Promise.all([
+          listen<Task[]>(SCREENSAVER_TASKS_EVENT, (event) => {
+            if (Array.isArray(event.payload)) setTasks(event.payload);
+          }),
+          listen(SCREENSAVER_SHOWN_EVENT, resetShowState),
+        ]);
+        const onVisibility = () => {
+          if (!document.hidden) resetShowState();
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+        window.addEventListener('focus', resetShowState);
         if (cancelled) {
-          off();
+          offs.forEach((off) => off());
+          document.removeEventListener('visibilitychange', onVisibility);
+          window.removeEventListener('focus', resetShowState);
           return;
         }
-        unlisten = off;
+        unlisten = () => {
+          offs.forEach((off) => off());
+          document.removeEventListener('visibilitychange', onVisibility);
+          window.removeEventListener('focus', resetShowState);
+        };
         await emit(SCREENSAVER_READY_EVENT);
       } catch {
         // Overlay still shows the localStorage snapshot.
