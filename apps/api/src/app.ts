@@ -138,22 +138,9 @@ export {
 } from './razorpay';
 
 /**
- * YoloDay API — production auth / entitlement / payments / sync.
- *
- * Auth: email+password (signup verified by Brevo code, password reset
- * by emailed link or 6-digit code), legacy email
- * 6-digit code, Google/GitHub OAuth via a server-side bounce (one
- * registered callback URI per provider; mobile deep-links back,
- * desktop polls an auth session) → JWT
- * (HS256, 30d) sent as `Authorization: Bearer <token>`. Login first,
- * then the client checks entitlement.lifetime via GET /api/me and
- * redirects unpaid users to the website pricing page.
- *
- * Entitlement: ₹99 lifetime, account-wise, granted ONLY by verified
- * Razorpay checkout signature or webhook — never client-settable.
- *
- * Legacy profile API (/api/profile/*, x-device-token) keeps working on
- * the same user store; see README for the migration notes.
+ * YoloDay API — production auth / entitlement / payments / sync. Auth:
+ * email+password (signup verified by Brevo code, password reset by emailed
+ * link or 6-digit code), legacy email 6-digit code.
  */
 
 const emailCodes = new EmailCodeStore();
@@ -266,10 +253,9 @@ function validateSettings(
 }
 
 /**
- * Validate shared profile fields for POST /api/profile, PUT
- * /api/profile/:id and PUT /api/me. `entitlement` is rejected: it is
- * granted only by verified payment. `allowEmail` is false for /api/me
- * (email is the login identity; changing it needs a verified flow).
+ * Validate shared profile fields for POST /api/profile, PUT /api/profile/:id
+ * and PUT /api/me. `entitlement` is rejected: it is granted only by verified
+ * payment.
  */
 function validateProfileFields(
   body: Record<string, unknown>,
@@ -424,10 +410,8 @@ type IssueCodeResult =
   | { kind: 'rate_limited' | 'not_configured' | 'send_failed' };
 
 /**
- * Issue + email a 6-digit code for a purpose. The stored code is
- * discarded when sending fails / email is unconfigured. `dev` (code
- * returned to the caller) only happens outside production with no
- * Brevo key configured.
+ * Issue + email a 6-digit code for a purpose. The stored code is discarded
+ * when sending fails / email is unconfigured.
  */
 async function issueCode(
   req: Request,
@@ -470,10 +454,8 @@ function issueCodeError(res: Response, result: IssueCodeResult) {
 }
 
 /**
- * Public base URL of this API, used to build the OAuth callback URIs
- * (which must match the single URI registered with each provider
- * exactly). API_PUBLIC_URL wins; otherwise derive from the request
- * (trust proxy is on, so req.protocol honours X-Forwarded-Proto).
+ * Public base URL of this API, used to build the OAuth callback URIs (which
+ * must match the single URI registered with each provider exactly).
  */
 function apiPublicUrl(req: Request): string {
   const configured = (process.env.API_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
@@ -487,12 +469,13 @@ function oauthCallbackUrl(req: Request, provider: OAuthProvider): string {
   return `${apiPublicUrl(req)}/api/auth/${provider}/callback`;
 }
 
+// Mirrors packages/shared/src/constants.ts.
 export const DEFAULT_WEB_URL = 'https://yoloday.onrender.com';
 
 /**
- * Public website base URL for emailed links (password reset). WEB_URL
- * may hold a comma-separated CORS origin list — the first entry is the
- * canonical site. Unset/invalid → the production website default.
+ * Public website base URL for emailed links (password reset). WEB_URL may
+ * hold a comma-separated CORS origin list — the first entry is the canonical
+ * site.
  */
 function webBaseUrl(): string {
   const first = (process.env.WEB_URL ?? '')
@@ -530,7 +513,7 @@ class AuthFlowError extends Error {
 /**
  * Find-or-create an account for a verified identity. Matching order:
  * provider id first, then email (links the provider to the existing
- * account). Callers must only pass provider-verified emails.
+ * account).
  */
 async function upsertIdentityUser(identity: {
   email: string;
@@ -597,7 +580,7 @@ app.use(
         !origin ||
         webOrigins.length === 0 ||
         webOrigins.includes(origin) ||
-        origin === 'https://yoloday.onrender.com' ||
+        origin === DEFAULT_WEB_URL ||
         origin === 'tauri://localhost' ||
         origin === 'https://tauri.localhost' ||
         origin === 'http://tauri.localhost' ||
@@ -663,12 +646,8 @@ app.post(
 );
 
 
-// Slack slash command: signature is over the exact raw form body, so
-// this route is registered before the body parsers (like Razorpay).
-// One fixed Request URL for every workspace —
-//   ${API_PUBLIC_URL}/api/slack/command
-// (Socket Mode must be OFF in the Slack app or Slack never calls it.)
-// The generic per-user webhook (/api/hooks/:token) stays as fallback.
+// Slack slash command: signature is over the exact raw form body, so this
+// route is registered before the body parsers (like Razorpay).
 app.post(
   '/api/slack/command',
   express.raw({ type: '*/*', limit: '64kb' }),
@@ -744,9 +723,8 @@ app.post(
       if (!user) {
         return ephemeral('Your linked YoloDay account no longer exists. Disconnect Slack in YoloDay Settings and link again.');
       }
-      // The linked account's Slack options (default tag/date);
-      // settable in Settings even for link-code members, who have
-      // no integration record.
+      // The linked account's Slack options (default tag/date); settable in
+      // Settings even for link-code members, who have no integration record.
       const slackOptions = optionsForUser(
         await loadIntegrationOptions(),
         user.id,
@@ -835,11 +813,9 @@ interface AuthedRequest extends Request {
 }
 
 /**
- * JWT auth. `allowQueryToken` is ONLY for GET /api/tasks/stream:
- * browser EventSource (and some React Native SSE clients) cannot set
- * an Authorization header, so that one endpoint also accepts
- * `?token=<jwt>`. Every other endpoint stays Bearer-only (query
- * tokens can end up in proxy/server logs — prefer the header).
+ * JWT auth. `allowQueryToken` is ONLY for GET /api/tasks/stream: browser
+ * EventSource (and some React Native SSE clients) cannot set an
+ * Authorization header, so that one endpoint also accepts `?token=<jwt>`.
  */
 function requireAuthWith(opts: { allowQueryToken?: boolean } = {}) {
   return async (req: AuthedRequest, res: Response, next: NextFunction) => {
@@ -939,9 +915,8 @@ app.post('/api/auth/signup', async (req, res, next) => {
     }
 
     // Hash before issuing the code; the pending signup (never the raw
-    // password) lives in memory until the code is verified (10 min,
-    // same TTL as the code). An existing passwordless account (legacy
-    // email-code / OAuth) gets the password attached on verify.
+    // password) lives in memory until the code is verified (10 min, same TTL
+    // as the code).
     const passwordHash = await hashPassword(password);
     const result = await issueCode(req, email, 'signup');
     const error = issueCodeError(res, result);
@@ -1046,10 +1021,9 @@ app.post('/api/auth/password/forgot', async (req, res, next) => {
     const email = validateEmail(body.email);
     if (!email) return fail(res, 400, 'INVALID_EMAIL', 'A valid email is required.');
 
-    // Always ok — never reveal whether the account exists. Rate limits
-    // are consumed either way; a code is only issued/emailed when the
-    // account exists. Also serves legacy passwordless accounts:
-    // resetting is how they set their first password.
+    // Always ok — never reveal whether the account exists. Rate limits are
+    // consumed either way; a code is only issued/emailed when the account
+    // exists.
     const users = await loadUsers();
     const exists = users.some((u) => u.email === email);
     if (!exists) {
@@ -1114,11 +1088,8 @@ app.post('/api/auth/password/reset', async (req, res, next) => {
 });
 
 // --- Password reset LINK flow ---
-//
 // POST /api/auth/forgot-password emails `${WEB_URL}/reset-password?token=…`
 // (1-hour, single-use; only the SHA-256 hash is stored on the user).
-// The code-based /password/forgot + /password/reset above keep working
-// alongside it. Both share the email-code rate limits.
 
 const FORGOT_PASSWORD_MESSAGE =
   'If an account exists for that email, a password reset link has been sent.';
@@ -1163,9 +1134,9 @@ app.post('/api/auth/forgot-password', async (req, res, next) => {
       sent = 'not_configured'; // handled below: clear + generic 200
     }
     if (sent === 'dev') {
-      // Dev only (NODE_ENV != production and no Brevo key): hand the
-      // token back for testing. This does reveal existence in dev —
-      // never in production, where the response is always generic.
+      // Dev only (NODE_ENV != production and no Brevo key): hand the token
+      // back for testing. This does reveal existence in dev — never in
+      // production, where the response is always generic.
       console.log(`[dev] YoloDay password reset link for ${email}: ${resetLink}`);
       return generic({ devResetToken: token });
     }
@@ -1252,15 +1223,9 @@ app.post('/api/auth/reset-password', async (req, res, next) => {
 });
 
 // --- Google / GitHub OAuth ---
-//
-// Primary flow is the server-side "bounce": clients open
-// GET /api/auth/<provider>/start and the provider redirects back to
-// the single registered callback URI
-//   ${API_PUBLIC_URL}/api/auth/google/callback
-//   ${API_PUBLIC_URL}/api/auth/github/callback
-// Mobile then deep-links to yoloday://auth?token=…; desktop completes
-// an auth session the app polls. The legacy POST code-exchange
-// endpoints stay for clients that obtain a code themselves.
+// Server-side "bounce": GET /api/auth/<provider>/start, one registered
+// callback URI per provider; mobile deep-links back, desktop polls an auth
+// session. Legacy POST code-exchange stays.
 
 interface OAuthIdentity {
   email: string;
@@ -1666,8 +1631,8 @@ app.put('/api/me', requireAuth, async (req: AuthedRequest, res, next) => {
 
 /**
  * Register/refresh a device enforcing the 1-mobile + 1-desktop limit.
- * Returns an error payload instead of mutating when a different device
- * of the same platform is registered and `replace` is not set.
+ * Returns an error payload instead of mutating when a different device of
+ * the same platform is registered and `replace` is not set.
  */
 function registerDevice(
   user: User,
@@ -1761,28 +1726,10 @@ app.delete('/api/devices/:id', requireAuth, async (req: AuthedRequest, res, next
 });
 
 // --- Tasks / notes / countdowns / tags sync (last-write-wins) ---
-//
-// Realtime: GET /api/tasks/stream is a per-user SSE channel shared
-// by all four sync lists. A successful (non-conflict) PUT
-// /api/tasks broadcasts a `tasks-updated` event (likewise
-// PUT /api/notes -> `notes-updated`, PUT /api/countdowns ->
-// `countdowns-updated`, PUT /api/tags -> `tags-updated`) to that
-// user's OTHER stream subscribers so
-// e.g. ticking a task on desktop updates mobile without a refresh.
-// The event carries the full tasks payload (bounded by the 512kb
-// JSON body limit, sent only to the same account's subscribers), so
-// clients can apply it directly when its updatedAt is newer than
-// local state — no follow-up GET needed, though pulling
-// GET /api/tasks instead is equally valid. Echo avoidance: clients
-// identify themselves with a stable device id (stream: `?deviceId=`
-// or `x-device-id` header; PUT: `originDeviceId` body field or
-// `x-device-id` header) and ignore events whose originDeviceId is
-// their own; a client may also pass a per-connection id (stream:
-// `?connectionId=` or `x-connection-id` header, echoed in the
-// `ready` event; PUT: `originConnectionId` body field or
-// `x-connection-id` header) and the server then skips that exact
-// connection. The registry is in-memory: single-instance only, like
-// the email-code/auth-session stores.
+// GET /api/tasks/stream is the shared per-user SSE channel; a fresh PUT
+// broadcasts `<key>-updated` (full payload) to the user's other subscribers,
+// skipping the origin device/connection. In-memory registry: single-instance
+// only.
 
 const TASK_STREAM_HEARTBEAT_MS = 15_000;
 /** Generous cap (1 mobile + 1 desktop + tabs/reconnect overlap). */
@@ -1879,22 +1826,10 @@ registerTasksBroadcaster(broadcastTasksUpdated);
 registerTagsBroadcaster(broadcastTagsUpdated);
 
 /**
- * Auto-register tag-registry entries for task tag names that have
- * none yet (default colours — source tags get their fixed colour,
- * see tags.ts; existing entries are never removed or recoloured).
- * Called whenever tasks enter/change server-side: PUT /api/tasks,
- * integration sync (integrationSync.ts has its own copy of this
- * flow), the Slack slash command and the webhook hook. Only saves
- * and broadcasts `tags-updated` when something was added, with the
- * registry updatedAt bumped past the stored version so
- * last-write-wins clients pull/apply it. Origin ids are null: this
- * is a server-generated change, so every device (including the one
- * whose write introduced the tag) should apply it.
- *
- * Never called from PUT /api/tags itself: that handler cascades
- * renames/deletes onto tasks instead, so a tag deleted in that
- * request cannot be resurrected by auto-register in the same
- * request.
+ * Auto-register tag entries for task tag names that have none (default
+ * colours; existing never removed/recoloured). Saves + broadcasts
+ * `tags-updated` only when something was added. Never from PUT /api/tags, so
+ * a deleted tag stays deleted.
  */
 async function autoRegisterTaskTags(
   userId: string,
@@ -1956,10 +1891,8 @@ app.get(
     req.socket.setTimeout(0);
     req.socket.setNoDelay(true);
 
-    // Register before reading current state so a PUT landing during
-    // setup is broadcast to this connection rather than missed (the
-    // `ready` event may then follow a `tasks-updated`; clients
-    // compare updatedAt either way).
+    // Register before reading current state so a PUT landing during setup is
+    // broadcast to this connection rather than missed.
     let subscribers = taskStreamSubscribers.get(user.id);
     if (!subscribers) {
       subscribers = new Set();
@@ -2003,12 +1936,9 @@ app.get(
       ]);
       writeSseEvent(res, 'ready', {
         serverTime: new Date().toISOString(),
-        // Current stored tasks version (null before first sync):
-        // clients compare with local state and pull GET /api/tasks
-        // if this is newer (covers anything missed while offline).
-        // notesUpdatedAt / countdownsUpdatedAt / tagsUpdatedAt are
-        // the same signal for GET /api/notes, GET /api/countdowns
-        // and GET /api/tags (additive — older clients ignore them).
+        // Stored tasks version (null before first sync); clients pull GET
+        // /api/tasks if newer. notes/countdowns/tagsUpdatedAt are the same
+        // signal for those lists.
         updatedAt: all[user.id]?.updatedAt ?? null,
         notesUpdatedAt: allNotes[user.id]?.updatedAt ?? null,
         countdownsUpdatedAt: allCountdowns[user.id]?.updatedAt ?? null,
@@ -2053,8 +1983,8 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
       return fail(res, 400, 'VALIDATION', 'tasks must be an array of task objects (max 5000).');
     }
     // Canonical model {id,title,done,date,time,tags,createdAt,source?,
-    // externalId?}; legacy box migrates to tags:[box], missing date
-    // becomes today (user timezone), unknown fields are dropped.
+    // externalId?}; legacy box migrates to tags:[box], missing date becomes
+    // today (user timezone), unknown fields are dropped.
     const { tasks: normalizedTasks, invalidIndex } = normalizeTasks(
       body.tasks,
       todayInTimezone(user.timezone),
@@ -2094,18 +2024,14 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
       return res.json({ tasks: storedTasks, updatedAt: stored.updatedAt, conflict: true });
     }
     all[user.id] = { tasks: normalizedTasks, updatedAt };
-    // Auto-register registry entries for any task tags the registry
-    // does not know yet (default colours; existing entries are never
-    // recoloured). Broadcasts tags-updated before tasks-updated so
-    // other devices can colour the incoming tasks immediately. A
-    // stale/conflict write above registers nothing.
+    // Auto-register registry entries for any task tags the registry does not
+    // know yet (default colours; existing entries are never recoloured).
     await autoRegisterTaskTags(
       user.id,
       normalizedTasks.flatMap((t) => t.tags),
     );
     // Broadcast BEFORE the Mongo write: realtime clients (wallpaper,
     // screensaver, other device) must not wait on database latency.
-    // Cache already holds the new state; persistence follows immediately.
     broadcastTasksUpdated(user.id, {
       tasks: normalizedTasks,
       updatedAt,
@@ -2122,25 +2048,9 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
 
 
 // --- Notes / countdowns / tags sync ---
-//
-// Same last-write-wins contract as PUT /api/tasks above, per list:
-// GET -> { <key>, updatedAt } (updatedAt null before first sync);
-// PUT { <key>, updatedAt?, originDeviceId?, originConnectionId? }
-// -> { <key>, updatedAt, conflict }. A stale write returns the
-// stored copy with conflict:true and broadcasts nothing; a fresh
-// write stores, broadcasts `<key>-updated` on the shared SSE
-// stream (skipping the origin connection), and returns
-// conflict:false. Models/normalization live in notes.ts / tags.ts:
-// a note's invalid/missing date becomes null (never a 400); a
-// countdown without a valid targetDate and a tag with an empty
-// name or unknown colour are 400 naming the index/field.
-//
-// Tags additionally cascade onto tasks on a successful PUT (see
-// tagsSyncConfig.prepareSideEffects): a renamed tag (same id, new
-// name) renames that tag on all the user's tasks, a deleted tag
-// (id gone, name not present under another id) is removed from all
-// tasks; changed tasks are persisted with a bumped updatedAt and
-// broadcast as tasks-updated with the tags PUT's origin ids.
+// Same last-write-wins contract as tasks: stale PUT returns stored copy +
+// conflict:true, broadcasts nothing; fresh PUT stores, broadcasts
+// `<key>-updated`, and tags cascade renames/deletes onto tasks.
 
 const NOTES_MAX = 1000;
 const COUNTDOWNS_MAX = 200;
@@ -2167,11 +2077,9 @@ interface SyncListConfig<T> {
     payload: SyncBroadcastPayload & Record<string, unknown>,
   ) => void;
   /**
-   * Optional, fresh writes only: given the new items and the
-   * previously stored ones, prepare a side effect (mutating other
-   * caches is fine — they are the in-memory source of truth). The
-   * handler broadcasts the list first, then sideEffect.broadcast(),
-   * then persists both. Returning null means nothing extra.
+   * Optional, fresh writes only: given the new items and the previously
+   * stored ones, prepare a side effect (mutating other caches is fine — they
+   * are the in-memory source of truth).
    */
   prepareSideEffects?: (ctx: {
     user: User;
@@ -2250,9 +2158,9 @@ function syncListPutHandler<T>(config: SyncListConfig<T>) {
           conflict: true,
         });
       }
-      // Side effects (tags cascade) are prepared against the
-      // previously stored list before it is overwritten. A stale
-      // write above never reaches here, so it cascades nothing.
+      // Side effects (tags cascade) are prepared against the previously stored
+      // list before it is overwritten. A stale write above never reaches here,
+      // so it cascades nothing.
       let sideEffect: SyncListSideEffect | null = null;
       if (config.prepareSideEffects) {
         const { items: previousItems } = config.normalize(
@@ -2269,9 +2177,9 @@ function syncListPutHandler<T>(config: SyncListConfig<T>) {
         });
       }
       all[user.id] = { [config.key]: items, updatedAt };
-      // Broadcast BEFORE the Mongo write, like tasks: realtime
-      // clients must not wait on database latency. Cache already
-      // holds the new state; persistence follows immediately.
+      // Broadcast BEFORE the Mongo write, like tasks: realtime clients must
+      // not wait on database latency. Cache already holds the new state;
+      // persistence follows immediately.
       config.broadcast(user.id, {
         [config.key]: items,
         updatedAt,
@@ -2342,9 +2250,7 @@ const tagsSyncConfig: SyncListConfig<TagDef> = {
       payload as unknown as SyncBroadcastPayload & { tags: TagDef[] },
     ),
   // Cascade renames/deletes onto the user's tasks (by tag id; see
-  // cascadeTagDefsToTasks in tags.ts). Runs only on a successful
-  // (non-conflict) PUT, and auto-register is deliberately NOT run
-  // here, so a tag deleted in this request stays deleted.
+  // cascadeTagDefsToTasks in tags.ts).
   prepareSideEffects: async ({
     user,
     items,
@@ -2389,10 +2295,9 @@ app.put('/api/countdowns', requireAuth, syncListPutHandler(countdownsSyncConfig)
 app.get('/api/tags', requireAuth, syncListGetHandler(tagsSyncConfig));
 app.put('/api/tags', requireAuth, syncListPutHandler(tagsSyncConfig));
 
-// --- Sync integrations (Google Calendar / Jira / Notion sync; Slack
-// slash command; Confluence, GitHub, Outlook connect-only) ---
-// See integrations.ts for the framework, encryption and provider
-// registry, README for per-provider app creation + redirect URIs.
+// --- Sync integrations (Google Calendar / Jira / Notion sync; Slack slash command; Confluence, GitHub, Outlook connect-only) ---
+// See integrations.ts for the framework, encryption and provider registry,
+// README for per-provider app creation + redirect URIs.
 
 function integrationCallbackUrl(req: Request, provider: IntegrationProvider): string {
   return `${apiPublicUrl(req)}/api/integrations/${provider.id}/callback`;
@@ -2412,13 +2317,9 @@ function integrationStatus(
     id: provider.id,
     name: provider.name,
     configured,
-    // A needs-reconnect account still has a stored record, so
-    // `connected` stays true for existing clients; `status` /
-    // `needsReconnect` carry the actionable state (prompt the user
-    // to reconnect). Transient sync failures never set this — only
-    // a revoked/invalid refresh grant does.
-    // Slack: connected when this account is linked to a workspace
-    // member (installer via OAuth, or member via link code).
+    // A needs-reconnect account still has a stored record, so `connected`
+    // stays true for existing clients; `status` / `needsReconnect` carry the
+    // actionable state (prompt the user to reconnect).
     connected: Boolean(record) || Boolean(slackLink),
     needsReconnect,
     /** Sync imports tasks (Google Calendar, Jira, Notion). */
@@ -2729,8 +2630,6 @@ app.delete(
       await clearIntegrationCache(user.id, provider.id);
       // Idempotent: disconnecting a not-connected provider is a no-op.
       // Already-imported tasks are kept (they are the user's tasks now).
-      // Options are kept too — a user preference, not connection
-      // state — so reconnecting restores the same sync behaviour.
       return res.json({
         ok: true,
         integration: integrationStatus(
@@ -2748,17 +2647,9 @@ app.delete(
 
 
 /**
- * PUT /api/integrations/:provider/options { options: {...partial} }
- * — per-user integration options (integrationOptions.ts). Partial
- * merge over the stored value; unknown keys dropped; a bad
- * boolean/enum/type is 400 INVALID_OPTIONS naming the field.
- * Persisted even when the provider is not connected (Slack
- * link-code members have no integration record) and kept on
- * disconnect. Connect-only providers (confluence/github/outlook)
- * accept the call as a {} no-op. No provider-env requirement:
- * options are a preference, settable before the server is even
- * configured for that provider. Returns the full normalized
- * options plus the provider's status object.
+ * PUT /api/integrations/:provider/options — partial merge, unknown keys
+ * dropped, bad value is 400 INVALID_OPTIONS. Persisted even when not
+ * connected, kept on disconnect; connect-only providers are a {} no-op.
  */
 app.put(
   '/api/integrations/:provider/options',
@@ -2828,10 +2719,8 @@ app.put(
 );
 
 
-// Notion database picker: list databases shared with the connection,
-// then store the user's pick on the integration record. Sync (manual
-// + hourly) imports that database only; disconnect deletes the
-// record, which stops the job.
+// Notion database picker: list databases shared with the connection, then
+// store the user's pick on the integration record.
 async function notionRecordOrFail(
   req: AuthedRequest,
   res: Response,
@@ -2854,9 +2743,11 @@ async function notionRecordOrFail(
   return { provider, record };
 }
 
-/** Run `fn` with a fresh Notion access token: refresh on expiry,
- * persist rotated tokens before use, one forced refresh on 401 —
- * the same contract as sync (integrationSync.ts). */
+/**
+ * Run `fn` with a fresh Notion access token: refresh on expiry, persist
+ * rotated tokens before use, one forced refresh on 401 — the same contract
+ * as sync (integrationSync.ts).
+ */
 async function withNotionToken<T>(
   provider: IntegrationProvider,
   record: IntegrationRecord,
@@ -2947,9 +2838,9 @@ app.put(
       if (!databaseId || databaseId.length > 100) {
         return fail(res, 400, 'INVALID_DATABASE', 'Choose a Notion database.');
       }
-      // Verify against the live list: the pick must be a database
-      // actually shared with this connection, and the stored name
-      // comes from Notion, not the client.
+      // Verify against the live list: the pick must be a database actually
+      // shared with this connection, and the stored name comes from Notion,
+      // not the client.
       const databases = await withNotionToken(found.provider, found.record, (token) =>
         listNotionDatabases(token),
       );
@@ -3018,8 +2909,8 @@ app.post(
         });
       }
       // Shared with the hourly scheduler (integrationSync.ts):
-      // refresh-on-expiry, transient retry, needs-reconnect only on
-      // a revoked grant, provider API-call counting, SSE broadcast.
+      // refresh-on-expiry, transient retry, needs-reconnect only on a revoked
+      // grant, provider API-call counting, SSE broadcast.
       try {
         const result = await syncIntegration({
           user,
@@ -3050,10 +2941,9 @@ app.post(
 
 
 /**
- * POST /api/slack/link { code } — redeem the one-time code an
- * unlinked workspace member got from /yoloday, linking that Slack
- * (team, user) to the signed-in account. Codes are hashed at rest,
- * expire in 15 minutes, single-use, attempt-capped.
+ * POST /api/slack/link { code } — redeem the one-time code an unlinked
+ * workspace member got from /yoloday, linking that Slack (team, user) to the
+ * signed-in account.
  */
 app.post('/api/slack/link', requireAuth, async (req: AuthedRequest, res, next) => {
   try {
@@ -3122,7 +3012,6 @@ app.post('/api/slack/link', requireAuth, async (req: AuthedRequest, res, next) =
 // --- Generic webhook / API token ---
 // One personal URL any tool can POST to add a task (Slack slash
 // command/workflow, GitHub Actions, Zapier/Make, shortcuts, curl).
-// Token hashed at rest, shown once on create/rotate; see hooks.ts.
 
 function webhookStatus(record: { tokenHint: string; createdAt: string; rotatedAt: string | null; lastUsedAt: string | null } | undefined) {
   return record
@@ -3195,12 +3084,8 @@ app.delete('/api/webhook', requireAuth, async (req: AuthedRequest, res, next) =>
 
 /**
  * POST /api/hooks/:token — add a task. Accepts JSON
- * {title,date?,time?,tags?,source?,externalId?}, Slack slash-command
- * form (text field; replies in Slack's ephemeral format), or
- * text/plain. Free text may end in today/tomorrow and a clock time
- * ("gym tomorrow 6pm #home").
- * Dedupe: (source, externalId / Idempotency-Key / Slack trigger_id)
- * merges instead of duplicating, so retries are safe.
+ * {title,date?,time?,tags?,source?,externalId?}, Slack slash-command form
+ * (text field; replies in Slack's ephemeral format), or text/plain.
  */
 app.post('/api/hooks/:token', async (req, res, next) => {
   try {
@@ -3276,9 +3161,8 @@ app.post('/api/hooks/:token', async (req, res, next) => {
 // --- Razorpay payments (₹99 lifetime) ---
 
 /**
- * Mark an account lifetime-paid and record the payment claim so the
- * same payment can never unlock a second account (replay protection).
- * Returns 'payment_claimed_by_other' without mutating the user then.
+ * Mark an account lifetime-paid and record the payment claim so the same
+ * payment can never unlock a second account (replay protection).
  */
 async function grantLifetime(
   user: User,
@@ -3390,9 +3274,9 @@ app.post('/api/payments/razorpay/verify', requireAuth, async (req: AuthedRequest
     ) {
       return fail(res, 400, 'INVALID_SIGNATURE', 'Payment signature verification failed.');
     }
-    // A known order must belong to this account; an unknown order is
-    // accepted on signature validity alone (e.g. order created before a
-    // data reset), but the payment claim check still blocks replays.
+    // A known order must belong to this account; an unknown order is accepted
+    // on signature validity alone (e.g. order created before a data reset),
+    // but the payment claim check still blocks replays.
     const orders = await loadOrders();
     const known = orders.find((o) => o.id === orderId);
     if (known && known.userId !== user.id) {
@@ -3409,14 +3293,9 @@ app.post('/api/payments/razorpay/verify', requireAuth, async (req: AuthedRequest
 });
 
 // --- Legacy profile API (x-device-token), same user store ---
-//
-// Kept for existing clients. Differences from the MVP: profiles are
-// users in users.json; entitlement is no longer client-settable; an
-// email already registered to another account returns 409; device
-// platforms android/ios/web are mapped to mobile/desktop and the
-// 1-mobile + 1-desktop limit applies (send replace:true to switch).
-// A Bearer JWT for the same account is also accepted instead of
-// x-device-token.
+// Kept for existing clients. Differences from the MVP: profiles are users in
+// users.json; entitlement is no longer client-settable; an email already
+// registered to another account returns 409.
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');

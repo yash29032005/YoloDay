@@ -3,20 +3,8 @@ import { normalizeTagName } from './tags';
 
 /**
  * Canonical task model shared by every surface:
- *   { id, title, done, date: 'YYYY-MM-DD', time: 'HH:mm'|null,
- *     tags: string[], createdAt: epoch-ms number, source?,
- *     externalId? }
- *
- * `time` is an optional local wall-clock start time (24h HH:mm)
- * on `date`; null means all-day / no specific time.
- *
- * `createdAt` is epoch milliseconds (the desktop client's model);
- * ISO strings are accepted on input and normalized to epoch ms.
- * Legacy tasks ({ box: 'now'|'important'|'later'|'someday', ... },
- * no date/tags) are migrated on read and write: box -> tags:[box]
- * (only when tags is empty, matching the desktop client) and a
- * missing/invalid date -> today in the user's timezone. Unknown
- * fields are dropped so stored tasks always match the model above.
+ * {id,title,done,date,time,tags,createdAt,source?,externalId?}. Legacy box
+ * migrates to tags:[box].
  */
 
 export interface Task {
@@ -49,9 +37,9 @@ export function isTimeKey(value: unknown): value is string {
 }
 
 /**
- * Normalize a raw time to HH:mm, or null (all-day) when absent or
- * invalid. Only the canonical HH:mm shape is accepted — free-text
- * forms like "6pm" are parsed by hooks.ts, not here.
+ * Normalize a raw time to HH:mm, or null (all-day) when absent or invalid.
+ * Only the canonical HH:mm shape is accepted — free-text forms like "6pm"
+ * are parsed by hooks.ts, not here.
  */
 export function normalizeTime(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -130,9 +118,9 @@ export function normalizeTags(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
   for (const v of raw) {
-    // Same normalization as registry names (tags.ts) so a task tag
-    // always matches its TagDef name: trim, lowercase, strip
-    // leading #, whitespace -> '-', max 40.
+    // Same normalization as registry names (tags.ts) so a task tag always
+    // matches its TagDef name: trim, lowercase, strip leading #, whitespace ->
+    // '-', max 40.
     const tag = normalizeTagName(v);
     if (tag && !out.includes(tag)) out.push(tag);
     if (out.length >= 20) break;
@@ -199,9 +187,9 @@ export function normalizeTask(raw: unknown, today: string): Task | null {
 }
 
 /**
- * Normalize a task list, deduping by id and by (source, externalId)
- * — last write wins, first position kept. `invalidIndex` is the
- * first entry with no usable title, or -1.
+ * Normalize a task list, deduping by id and by (source, externalId) — last
+ * write wins, first position kept. `invalidIndex` is the first entry with no
+ * usable title, or -1.
  */
 export function normalizeTasks(
   raw: unknown[],
@@ -247,10 +235,9 @@ export interface MergeCounts {
 }
 
 /**
- * Merge imported tasks into the existing list, deduped by
- * (source, externalId). Existing tasks keep their id, done state and
- * createdAt; title/date/time/tags follow the source system. Unchanged
- * imports count as skipped. Pure — exported for smoke tests.
+ * Merge imported tasks into the existing list, deduped by (source,
+ * externalId). Existing tasks keep their id, done state and createdAt;
+ * title/date/time/tags follow the source system.
  */
 export function mergeImportedTasks(
   existing: Task[],

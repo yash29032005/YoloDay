@@ -1,18 +1,9 @@
 import { createClient } from 'redis';
 
 /**
- * Optional Redis cache (REDIS_URL). MongoDB / the JSON store remains
- * the source of truth for integration records; Redis only caches the
- * AES-256-GCM-encrypted token payload (same ciphertext as stored —
- * never a plaintext access token) and a write-through copy of the
- * integration status, so a second API instance can reuse a token
- * another instance just refreshed instead of refreshing again.
- *
- * Everything here is best-effort and non-fatal: unset REDIS_URL, an
- * unreachable server, or a slow command all degrade to "no cache"
- * and the API works exactly as without Redis. The client connects
- * lazily on first use; failures back off for a cooldown instead of
- * retrying on every request.
+ * Optional Redis cache (REDIS_URL): only the encrypted token payload + a
+ * status copy; Mongo/JSON stays source of truth. Best-effort — any failure
+ * degrades to no cache.
  */
 
 const COMMAND_TIMEOUT_MS = 2_000;
@@ -50,8 +41,8 @@ async function getClient(): Promise<RedisClient | null> {
           socket: {
             connectTimeout: COMMAND_TIMEOUT_MS,
             // No reconnect loop: a dead Redis must not churn in the
-            // background. The next cache use after the cooldown
-            // tries a fresh connection.
+            // background. The next cache use after the cooldown tries a fresh
+            // connection.
             reconnectStrategy: () => false,
           },
         });

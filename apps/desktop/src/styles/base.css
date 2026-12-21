@@ -1,0 +1,30 @@
+/* Colours + font: packages/shared/src/theme.ts (single source of truth). */
+:root {
+  /* Dark native controls (select popups, date picker, scrollbars) —
+     without this WebKitGTK renders dropdowns white-on-white. */
+  color-scheme: dark;
+  --black: #0A0A0A;
+  --surface: #1C1C1C;
+  --yellow: #F7D774;
+  --white: #FFFFFF;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --muted: rgba(255, 255, 255, 0.58);
+  --faint: rgba(255, 255, 255, 0.38);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --hover: rgba(255, 255, 255, 0.055);
+  --active: rgba(255, 255, 255, 0.09);
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+body {
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.5;
+  background: var(--black);
+  color: var(--white);
+  -webkit-font-smoothing: antialiased;
+}
+
+.shell { display: flex; min-height: 100vh; }

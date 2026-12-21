@@ -1,8 +1,7 @@
 @import "tailwindcss";
 
 /* Colours + font: packages/shared/src/theme.ts (single source of truth).
-   Fixed palette only: black, light-black (surface), light-yellow, white.
-   Everything else is white at low opacity — hairline borders, muted text. */
+   Fixed palette only: black, light-black (surface), light-yellow, white. */
 
 @theme {
   --color-black: #0A0A0A;
@@ -68,9 +67,8 @@ h2 { line-height: 1.15; }
   background: rgb(28 28 28 / 0.55);
 }
 
-/* Dark theme everywhere, including native controls. No <select> is used
-   today, but any future dropdown must stay readable: dark surface, white
-   text, and color-scheme: dark so the opened option list is dark too. */
+/* Dark theme everywhere, including native controls: any future
+   dropdown must stay readable (dark surface, white text). */
 :root { color-scheme: dark; }
 
 select {

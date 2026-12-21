@@ -1,14 +1,9 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 
 /**
- * Multi-user Slack integration: one Slack app installed into many
- * workspaces. `/yoloday <task>` posts to POST /api/slack/command,
- * verified with the app signing secret (never a per-user URL — the
- * generic webhook in hooks.ts remains as a fallback for other
- * tools). Each Slack (team, user) pair is linked to one YoloDay
- * account: the installer is linked automatically by the OAuth
- * callback; other workspace members get a one-time link code from
- * the slash command and enter it in YoloDay Settings.
+ * Multi-user Slack: one app, many workspaces. `/yoloday <task>` posts to
+ * POST /api/slack/command, verified with the signing secret. Installer
+ * auto-linked by OAuth; other members link via one-time code.
  */
 
 export const SLACK_SIGNING_SECRET_ENV = 'SLACK_SIGNING_SECRET';
@@ -17,11 +12,9 @@ export const SLACK_SIGNING_SECRET_ENV = 'SLACK_SIGNING_SECRET';
 export const SLACK_SIGNATURE_MAX_AGE_SECONDS = 5 * 60;
 
 /**
- * Verify Slack's `v0` request signature:
- * HMAC-SHA256(signingSecret, `v0:${timestamp}:${rawBody}`), hex,
- * sent as `x-slack-signature: v0=...` with `x-slack-request-timestamp`.
- * The raw body must be the exact bytes Slack sent — re-serializing
- * parsed form fields would break the signature.
+ * Verify Slack's `v0` request signature: HMAC-SHA256(signingSecret,
+ * `v0:${timestamp}:${rawBody}`), hex, sent as `x-slack-signature: v0=...`
+ * with `x-slack-request-timestamp`.
  */
 export function verifySlackSignature(
   rawBody: Buffer | string,

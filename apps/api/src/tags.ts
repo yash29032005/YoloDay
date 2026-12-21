@@ -1,23 +1,9 @@
 import { randomUUID } from 'crypto';
 
 /**
- * Canonical custom-tag registry model shared by every surface:
- *   TagDef: { id, name, color, createdAt: epoch-ms, updatedAt: epoch-ms }
- *
- * A task carries tag *names* (`task.tags: string[]`); the registry
- * gives each name a stable id and a colour key. `color` is one of
- * TAG_COLORS exactly (clients map keys to their own palette values).
- * `name` is normalized exactly like a task tag (see normalizeTagName,
- * also used by tasks.ts): trim, lowercase, strip leading `#`,
- * whitespace runs become `-`, max 40 chars, non-empty after
- * normalization. An entry with an empty name or a colour outside
- * TAG_COLORS is invalid (PUT rejects with 400 naming index/field;
- * stored-data reads drop it).
- *
- * Normalization (read and write, like notes.ts): unknown fields are
- * dropped, ISO-string timestamps become epoch ms (epoch seconds are
- * scaled up), and duplicates by id OR by name collapse with the last
- * write winning (first position kept).
+ * Canonical tag registry shared by every surface: TagDef
+ * {id,name,color,createdAt,updatedAt}; tasks carry tag names. Rules in the
+ * normalizers below.
  */
 
 export const TAG_COLORS = [
@@ -49,9 +35,8 @@ export interface TagDef {
 }
 
 /**
- * Normalize a tag name (registry entries and task tags alike):
- * trim, lowercase, strip leading `#`, whitespace -> `-`, max 40.
- * Returns '' when nothing usable remains.
+ * Normalize a tag name (registry entries and task tags alike): trim,
+ * lowercase, strip leading `#`, whitespace -> `-`, max 40.
  */
 export function normalizeTagName(raw: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -93,9 +78,9 @@ function normalizeColor(raw: unknown): TagColor | null {
 }
 
 /**
- * Normalize one raw tag definition. Returns null when the name is
- * empty after normalization or the colour is not a TAG_COLORS key
- * (callers decide: PUT rejects, stored-data reads drop).
+ * Normalize one raw tag definition. Returns null when the name is empty
+ * after normalization or the colour is not a TAG_COLORS key (callers decide:
+ * PUT rejects, stored-data reads drop).
  */
 export function normalizeTagDef(
   raw: unknown,
@@ -113,8 +98,8 @@ export function normalizeTagDef(
 
 /**
  * Normalize a tag registry; see module header for the rules. Pure.
- * `invalidIndex`/`invalidField` name the first invalid entry
- * ('name' checked before 'color'), or -1/null when all are valid.
+ * `invalidIndex`/`invalidField` name the first invalid entry ('name' checked
+ * before 'color'), or -1/null when all are valid.
  */
 export function normalizeTagDefs(
   raw: unknown[],
@@ -136,9 +121,9 @@ export function normalizeTagDefs(
       }
       return;
     }
-    // Dedupe by id and by name: last write wins, first position
-    // kept. An entry can match one slot by id and another by name;
-    // both collapse into the earlier slot.
+    // Dedupe by id and by name: last write wins, first position kept. An entry
+    // can match one slot by id and another by name; both collapse into the
+    // earlier slot.
     const matchIndexes = tags
       .map((existing, idx) =>
         existing.id === tag.id || existing.name === tag.name ? idx : -1,
@@ -167,9 +152,9 @@ const SOURCE_TAG_COLORS: Record<string, TagColor> = {
 };
 
 /**
- * Default colour for a tag name: source tags get their fixed colour
- * (above); anything else is picked deterministically from TAG_COLORS
- * by hashing the normalized name, so every surface/server agrees.
+ * Default colour for a tag name: source tags get their fixed colour (above);
+ * anything else is picked deterministically from TAG_COLORS by hashing the
+ * normalized name, so every surface/server agrees.
  */
 export function defaultColorForTag(name: string): TagColor {
   const normalized = normalizeTagName(name);
@@ -185,11 +170,9 @@ export function defaultColorForTag(name: string): TagColor {
 }
 
 /**
- * Ensure registry entries exist for `names` (auto-register): missing
- * names are appended with defaultColorForTag; existing entries are
- * never removed or recoloured. Names are normalized, empties and
- * duplicates skipped, and the registry never grows past TAGS_MAX.
- * Pure — `changed` tells the caller whether to save/broadcast.
+ * Ensure registry entries exist for `names` (auto-register): missing names
+ * are appended with defaultColorForTag; existing entries are never removed
+ * or recoloured.
  */
 export function ensureTagDefs(
   existing: TagDef[],
@@ -217,17 +200,8 @@ export function ensureTagDefs(
 }
 
 /**
- * Cascade a registry change onto task tag names, comparing the
- * previous registry with the new one BY ID:
- *  - renamed (same id, name changed): tasks carrying the old name
- *    get the new name (deduped if the task already has it);
- *  - deleted (id gone AND the name exists under no other id in the
- *    new registry): the name is removed from tasks. A name that
- *    still exists under a different id is NOT deleted — tasks keep
- *    it untouched.
- * Renames apply simultaneously on each task's original names, so a
- * name swap (work->office, home->work) lands correctly instead of
- * chaining. Pure; `changed` is true when any task's tags differ.
+ * Cascade a registry change onto task tag names, comparing previous vs new
+ * registry by id (rename/delete; see below).
  */
 export function cascadeTagDefsToTasks<T extends { tags: string[] }>(
   tasks: T[],

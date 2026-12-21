@@ -35,25 +35,10 @@ import { ensureTagDefs, normalizeTagDefs, TagDef } from './tags';
 import { mergeImportedTasks, normalizeTasks, Task, todayInTimezone } from './tasks';
 
 /**
- * One sync path for manual (`POST /api/integrations/:provider/sync`)
- * and scheduled syncs, plus the hourly background scheduler. Both
- * load the user's integration options (integrationOptions.ts) here,
- * so the hourly job honours them exactly like a manual sync.
- *
- * Failure contract (see integrations.ts): transient provider
- * failures retry with backoff and never disconnect the account;
- * only a revoked/invalid refresh grant sets `needsReconnect` on the
- * record, which the status endpoint exposes as
- * `status: "needs_reconnect"`. The scheduler skips needs-reconnect
- * accounts (no point hammering a dead grant hourly) until the user
- * reconnects; a manual sync still attempts and clears the flag on
- * success.
- *
- * Redis (optional, REDIS_URL): the encrypted token payload and a
- * status copy are cached write-through; a cached payload with a
- * later expiry than the stored one (refreshed by another instance)
- * is adopted and persisted. The store stays authoritative and
- * everything works with Redis absent or down.
+ * One sync path for manual + scheduled syncs, plus the hourly scheduler;
+ * both honour per-user options. Transient failures retry and never
+ * disconnect; only a revoked grant sets needsReconnect (scheduler skips
+ * those accounts).
  */
 
 export type TasksBroadcaster = (
@@ -104,11 +89,9 @@ export interface SyncResult {
   providerApiCalls: number;
 }
 
-// Per-account lock: a manual sync and the scheduler (or two manual
-// syncs) must not refresh concurrently — Atlassian rotates the
-// refresh token on every refresh, so a race could invalidate the
-// stored grant and falsely mark the account needs-reconnect.
-// In-process only, matching the single-instance deployment.
+// Per-account lock: a manual sync and the scheduler (or two manual syncs) must
+// not refresh concurrently — Atlassian rotates the refresh token on every
+// refresh.
 const syncLocks = new Map<string, Promise<unknown>>();
 
 function withSyncLock<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -168,11 +151,8 @@ export async function clearIntegrationCache(
 }
 
 /**
- * Sync one connected account. Caller guarantees the provider is
- * configured, sync-implemented, and `record` exists. Throws
- * IntegrationError with the HTTP status/code the manual route
- * returns; the record's lastSyncError / needsReconnect /
- * lastSyncApiCalls are updated and persisted either way.
+ * Sync one connected account. Caller guarantees the provider is configured,
+ * sync-implemented, and `record` exists.
  */
 export async function syncIntegration(input: {
   user: User;
@@ -229,10 +209,8 @@ export async function syncIntegration(input: {
       await saveIntegrations();
       await cacheIntegrationState(record, fresh);
     };
-    // Per-user options, re-read on every sync (manual + hourly
-    // share this path) so a Settings change applies to the next
-    // run with no reconnect. A read failure falls back to defaults
-    // rather than failing the sync.
+    // Per-user options, re-read on every sync (manual + hourly share this
+    // path) so a Settings change applies to the next run with no reconnect.
     const optionRecords = await loadIntegrationOptions().catch(() => []);
     const options = optionsForUser(optionRecords, user.id, provider.id);
     const fetchImported = (accessToken: string, cloudId?: string | null) =>
@@ -301,13 +279,9 @@ export async function syncIntegration(input: {
       Math.max(Date.now(), (stored ? Date.parse(stored.updatedAt) : 0) + 1),
     ).toISOString();
     all[user.id] = { tasks, updatedAt };
-    // Auto-register registry entries for the imported tasks' tags
-    // (source tags like jira/calendar/notion plus any provider
-    // tags) so clients get colours without creating them by hand.
-    // Only saves/broadcasts when something was actually added; the
-    // registry updatedAt is bumped past the stored version so
-    // last-write-wins clients pull/apply it. Origin ids are null —
-    // this is a server-generated change every device should apply.
+    // Auto-register registry entries for the imported tasks' tags (source tags
+    // like jira/calendar/notion plus any provider tags) so clients get colours
+    // without creating them by hand.
     const allTags = await loadTags();
     const storedTags = allTags[user.id];
     const { tags: existingTags } = normalizeTagDefs(
@@ -385,9 +359,8 @@ let lastRunAt: string | null = null;
 let lastSummary: ScheduledSyncSummary | null = null;
 
 /**
- * SYNC_INTERVAL_MINUTES: default 60, 0 disables, values under 1
- * minute clamp to 1 (no hammering providers), invalid values fall
- * back to the default.
+ * SYNC_INTERVAL_MINUTES: default 60, 0 disables, values under 1 minute clamp
+ * to 1 (no hammering providers), invalid values fall back to the default.
  */
 export function parseSyncIntervalMinutes(
   env: NodeJS.ProcessEnv = process.env,
@@ -432,13 +405,9 @@ export interface ScheduledSyncDeps {
 }
 
 /**
- * Sync every connected Google Calendar + Jira + Notion account once
- * (Notion accounts with no database picked yet are skipped — a
- * manual sync tells the user to choose one),
- * sequentially (rate-limit friendly; one account's failure never
- * blocks the rest). No overlapping runs: a tick that fires while a
- * run is still going is skipped. Logs counts only — no user ids,
- * emails, account labels, or tokens.
+ * Sync every connected Google Calendar + Jira + Notion account once (Notion
+ * accounts with no database picked yet are skipped — a manual sync tells the
+ * user to choose one), sequentially.
  */
 export async function runScheduledSync(
   deps: ScheduledSyncDeps = {},
@@ -514,16 +483,8 @@ export async function runScheduledSync(
 
 /**
  * Start the background scheduler. First run shortly after boot
- * (min(interval, 5 min) + up to 60s jitter, so a waking Render free
- * instance syncs soon instead of waiting a full interval), then
- * every interval with jitter. Returns a stop function.
- *
- * Single-instance assumption: on Render free there is one instance,
- * so the in-process no-overlap guard is sufficient. Running more
- * than one instance would double-sync (harmless but wasteful —
- * imports dedupe — except concurrent refresh-token rotation, which
- * the per-account lock only serializes within one process; use
- * SYNC_INTERVAL_MINUTES=0 on all but one instance if you scale out).
+ * (min(interval, 5 min) + up to 60s jitter, so a waking Render free instance
+ * syncs soon instead of waiting a full interval).
  */
 export function startSyncScheduler(
   env: NodeJS.ProcessEnv = process.env,

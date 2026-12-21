@@ -4,12 +4,9 @@ import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import IntegrationBadges from '../components/IntegrationBadges.astro';
 
-// Build-time public config (Astro exposes PUBLIC_* to the browser).
-// PUBLIC_API_URL overrides the production API default in
-// src/lib/auth-client.ts (https://yoloday-api.onrender.com), so checkout
-// works with no env set. PUBLIC_RAZORPAY_KEY_ID is the publishable key
-// id only — never the secret; if it (and the key returned with the
-// order) is missing, checkout shows an honest not-configured message.
+// Build-time public config. PUBLIC_API_URL overrides the API default in
+// auth-client.ts. PUBLIC_RAZORPAY_KEY_ID is publishable only — never the
+// secret.
 const razorpayKeyId = import.meta.env.PUBLIC_RAZORPAY_KEY_ID ?? '';
 
 const features = [
@@ -116,6 +113,9 @@ const features = [
 
   const root = document.getElementById('checkout');
   const envKeyId = root?.dataset.razorpayKeyId ?? '';
+  // Mirror packages/shared/src/constants.ts.
+  const PAY_LABEL = 'Pay ₹99';
+  const FALLBACK_AMOUNT_PAISE = 9900;
 
   const $ = (id) => document.getElementById(id);
   const steps = ['step-auth', 'step-loading', 'step-pay', 'step-done'];
@@ -202,7 +202,7 @@ const features = [
       await loadRazorpay();
       const checkout = new window.Razorpay({
         key: keyId,
-        amount: order?.amount ?? 9900,
+        amount: order?.amount ?? FALLBACK_AMOUNT_PAISE,
         currency: order?.currency ?? 'INR',
         order_id: orderId,
         name: 'YoloDay',
@@ -211,7 +211,7 @@ const features = [
         theme: { color: '#F7D774' },
         modal: {
           ondismiss: () => {
-            setBusy(button, false, 'Pay ₹99');
+            setBusy(button, false, PAY_LABEL);
             setStatus('Cancelled. Nothing charged.', false);
           },
         },
@@ -234,12 +234,12 @@ const features = [
               'Keep payment id, contact support — don’t pay again.',
             );
           } finally {
-            setBusy(button, false, 'Pay ₹99');
+            setBusy(button, false, PAY_LABEL);
           }
         },
       });
       checkout.on('payment.failed', (response) => {
-        setBusy(button, false, 'Pay ₹99');
+        setBusy(button, false, PAY_LABEL);
         setStatus(response?.error?.description || 'Payment failed. Nothing charged — retry.');
       });
       checkout.open();
@@ -256,7 +256,7 @@ const features = [
         setStatus(err.message);
       }
     } finally {
-      if (button.textContent === 'Creating order…') setBusy(button, false, 'Pay ₹99');
+      if (button.textContent === 'Creating order…') setBusy(button, false, PAY_LABEL);
     }
   }
 

@@ -1,12 +1,15 @@
 import { Response } from 'express';
 
+// Theme colours (mirror packages/shared/src/theme.ts).
+const BLACK = '#0A0A0A';
+const SURFACE = '#1C1C1C';
+const YELLOW = '#F7D774';
+const WHITE = '#FFFFFF';
+const DUCK_INK = '#111111';
+
 /**
- * Browser result page shown after an OAuth callback (sign-in and
- * integration connect), success or error. Fixed YoloDay theme:
- * black background (#0A0A0A), light-black card (#1C1C1C), white
- * text, light-yellow accent (#F7D774). Success gets a big green
- * tick in a circle with a subtle draw-in animation; errors get a
- * matching red mark. Minimal, no emoji, no gradients.
+ * Browser result page shown after an OAuth callback (sign-in and integration
+ * connect), success or error.
  */
 
 export function escapeHtml(value: string): string {
@@ -17,14 +20,7 @@ export function escapeHtml(value: string): string {
 }
 
 /** Simple duck silhouette in a light-yellow rounded square. */
-const DUCK_MARK =
-  '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-  '<path fill="#111111" d="M3.5 12.5 7 9.8v4.4z"/>' +
-  '<ellipse cx="11" cy="15.5" rx="7" ry="4.3" fill="#111111"/>' +
-  '<circle cx="16.6" cy="8.2" r="3.6" fill="#111111"/>' +
-  '<path fill="#111111" d="M19.6 7.4 23 9l-3.4 1.6z"/>' +
-  '<circle cx="17.6" cy="7.4" r="0.95" fill="#F7D774"/>' +
-  '</svg>';
+const DUCK_MARK = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path fill="${DUCK_INK}" d="M3.5 12.5 7 9.8v4.4z"/><ellipse cx="11" cy="15.5" rx="7" ry="4.3" fill="${DUCK_INK}"/><circle cx="16.6" cy="8.2" r="3.6" fill="${DUCK_INK}"/><path fill="${DUCK_INK}" d="M19.6 7.4 23 9l-3.4 1.6z"/><circle cx="17.6" cy="7.4" r="0.95" fill="${YELLOW}"/></svg>`;
 
 /** Big green tick in a circle; ring + check draw in via CSS. */
 const SUCCESS_MARK =
@@ -45,10 +41,8 @@ const ERROR_MARK =
 export type ResultPageKind = 'success' | 'error';
 
 /**
- * Friendlier display copy for the known success callers, without
- * changing their titles/messages: integration connect passes
- * "Connected" / "<Provider> connected — you can close this tab.",
- * sign-in passes "Signed in" / "Signed in — you can close this tab."
+ * Friendlier heading for the known success callers ("Connected" / "Signed
+ * in"); titles/messages unchanged.
  */
 function displayCopy(title: string, message: string, kind: ResultPageKind): { heading: string; body: string } {
   if (kind === 'success' && title === 'Connected') {
@@ -79,8 +73,8 @@ export function resultPageHtml(title: string, message: string, kind: ResultPageK
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #0A0A0A;
-    color: #FFFFFF;
+    background: ${BLACK};
+    color: ${WHITE};
     padding: 24px 16px;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -88,7 +82,7 @@ export function resultPageHtml(title: string, message: string, kind: ResultPageK
   main {
     width: 100%;
     max-width: 420px;
-    background: #1C1C1C;
+    background: ${SURFACE};
     border: 1px solid #2B2B2B;
     border-radius: 24px;
     padding: 40px 36px 44px;
@@ -107,14 +101,14 @@ export function resultPageHtml(title: string, message: string, kind: ResultPageK
     width: 36px;
     height: 36px;
     border-radius: 10px;
-    background: #F7D774;
+    background: ${YELLOW};
     display: flex;
     align-items: center;
     justify-content: center;
     flex: none;
   }
-  .logo-text { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: #FFFFFF; }
-  .logo-text span { color: #F7D774; }
+  .logo-text { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: ${WHITE}; }
+  .logo-text span { color: ${YELLOW}; }
   .mark {
     width: 96px;
     height: 96px;
@@ -151,7 +145,7 @@ export function resultPageHtml(title: string, message: string, kind: ResultPageK
     line-height: 1.2;
     font-weight: 700;
     letter-spacing: -0.02em;
-    color: #FFFFFF;
+    color: ${WHITE};
     text-wrap: balance;
   }
   p {
@@ -166,7 +160,7 @@ export function resultPageHtml(title: string, message: string, kind: ResultPageK
     width: 36px;
     height: 3px;
     border-radius: 999px;
-    background: #F7D774;
+    background: ${YELLOW};
     margin: 28px auto 0;
   }
   @keyframes rise {

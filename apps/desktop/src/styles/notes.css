@@ -1,0 +1,72 @@
+/* Notes + countdowns */
+.notes-card { margin-bottom: 16px; }
+.notes-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; margin-bottom: 8px;
+}
+.notes-head h2 { margin-bottom: 0; }
+.countdown-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  width: 100%; padding: 11px 2px; border: 0; border-top: 1px solid var(--border);
+  background: none; color: var(--white); cursor: pointer; text-align: left;
+}
+.countdown-row:first-of-type { border-top: 0; }
+.countdown-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.countdown-title {
+  font-size: 15px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.countdown-row:hover .countdown-title { color: var(--yellow); }
+.countdown-pill {
+  flex-shrink: 0; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--yellow); color: var(--yellow);
+  font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.note-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 11px 2px; border-top: 1px solid var(--border);
+}
+.note-row:first-of-type { border-top: 0; }
+.pin-btn {
+  flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--black); color: var(--muted);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+.pin-btn:hover { border-color: var(--yellow); color: var(--yellow); }
+.pin-on { color: var(--yellow); border-color: var(--yellow); }
+.note-main {
+  flex: 1; min-width: 0; border: 0; background: none; color: var(--white);
+  cursor: pointer; text-align: left; padding: 2px 0;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.note-title-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.note-title {
+  font-size: 15px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.note-main:hover .note-title { color: var(--yellow); }
+.note-body {
+  font-size: 14px; line-height: 1.45; white-space: pre-wrap;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.modal-body {
+  width: 100%; padding: 11px 14px; font-size: 15px; line-height: 1.5;
+  color: var(--white); background: var(--black);
+  border: 1px solid var(--border); border-radius: 12px; outline: none;
+  resize: vertical; font-family: var(--font);
+}
+.modal-body:focus { border-color: var(--yellow); }
+.modal-body::placeholder { color: var(--muted); }
+.modal-date { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Screensaver: nearest countdown + pinned note under the summary */
+.screensaver-countdown {
+  margin-top: 14px; font-size: clamp(17px, 2.2vw, 22px);
+  font-weight: 700; color: var(--yellow);
+  max-width: 860px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.screensaver-pinned {
+  margin-top: 8px; font-size: clamp(15px, 1.8vw, 19px); color: var(--white);
+  max-width: 860px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}

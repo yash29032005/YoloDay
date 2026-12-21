@@ -36,52 +36,10 @@ export type {
 } from './integrationOptions';
 
 /**
- * Sync integrations framework.
- *
- * Providers: Google Calendar, Jira and Notion are fully implemented
- * (OAuth connect + sync importing items as tasks; Notion syncs the
- * database the user picks after connecting). Slack is a
- * multi-user slash-command integration (install + account linking
- * + signed /yoloday command — see slack.ts; no item sync).
- * Confluence, GitHub and Outlook are registered with
- * real OAuth connect (authorize URL + code exchange + encrypted
- * token storage) but no sync yet — sync returns 501 NOT_IMPLEMENTED,
- * never a fake success. A provider whose env is missing reports
- * `not_configured` and connect/sync return 503 NOT_CONFIGURED with
- * the exact missing env names.
- *
- * Tokens are stored AES-256-GCM encrypted (see store.ts
- * `integrations` collection / integrations.json) under
- * INTEGRATION_ENCRYPTION_KEY (32 bytes, hex or base64). Connecting
- * fails closed when the key is missing/invalid — tokens are never
- * stored in plaintext. Generate a key: `openssl rand -hex 32`.
- * Rotating the key invalidates stored tokens (users reconnect).
- *
- * Connect flow: POST /api/integrations/:provider/connect (Bearer)
- * returns { authUrl }; the client opens it in a browser; the
- * provider redirects to GET /api/integrations/:provider/callback
- * (the redirect URI to register — see README) carrying a signed,
- * 10-minute `state` that binds the flow to the account. The client
- * then polls GET /api/integrations until `connected: true` (the
- * auth-session poll is not reused: it hands out a JWT, which an
- * integration connect must never do).
- *
- * Sessions persist: Google (`access_type=offline` + `prompt=consent`),
- * Jira (`offline_access` scope) and Notion (refresh token in the
- * token response, rotating on refresh) return a refresh token,
- * stored encrypted alongside the access token. Sync refreshes an
- * expired/expiring access token automatically (persisting a rotated
- * refresh token when the provider issues one). Transient failures
- * (network, 408/429/5xx) retry with backoff and NEVER disconnect the
- * account; only a revoked/invalid refresh grant (`invalid_grant`)
- * marks it `needs_reconnect` (see integrationSync.ts). The hourly
- * background sync lives in integrationSync.ts; Redis caching of the
- * encrypted token payload is optional (redisCache.ts).
- *
- * Per-user options (integrationOptions.ts) shape each sync: Jira
- * JQL (assignee/project/done/order), Notion undated/done pages,
- * Calendar range/all-day, Slack default tag/date. Manual and
- * hourly syncs share syncIntegration, so both honour them.
+ * Sync integrations framework. Google Calendar, Jira, Notion: OAuth + sync
+ * as tasks. Slack: slash command only (slack.ts). Confluence/GitHub/Outlook:
+ * connect-only, sync is 501. Missing env: not_configured / 503. Tokens
+ * AES-256-GCM encrypted; connect fails closed without the key.
  */
 
 export type IntegrationProviderId =
@@ -110,9 +68,11 @@ export interface IntegrationProvider {
   authorizeParams?: Record<string, string>;
   /** How the token endpoint wants the request. */
   tokenStyle: 'form' | 'json' | 'basic-json';
-  /** Sync providers that must return a refresh token at connect.
-   * Notion is exempt: older public integrations may return only a
-   * long-lived access token, which still persists encrypted. */
+  /**
+   * Sync providers that must return a refresh token at connect. Notion is
+   * exempt: older public integrations may return only a long-lived access
+   * token, which still persists encrypted.
+   */
   refreshTokenRequired?: boolean;
   /** Whether the token request includes scope (Microsoft). */
   tokenIncludesScope?: boolean;
@@ -163,9 +123,9 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     clientSecretEnv: 'SLACK_CLIENT_SECRET',
     authorizeUrl: 'https://slack.com/oauth/v2/authorize',
     tokenUrl: 'https://slack.com/api/oauth.v2.access',
-    // Bot scopes: `commands` enables /yoloday; `chat:write` lets the
-    // bot post confirmations later. No message-reading scopes — tasks
-    // are only created from what a user explicitly types.
+    // Bot scopes: `commands` enables /yoloday; `chat:write` lets the bot post
+    // confirmations later. No message-reading scopes — tasks are only created
+    // from what a user explicitly types.
     scopes: ['commands', 'chat:write'],
     // Slash commands are verified with the signing secret; without
     // it Connect stays disabled rather than installing a broken app.
@@ -245,8 +205,8 @@ export function resolveProvider(raw: string): IntegrationProvider | null {
 export const ENCRYPTION_KEY_ENV = 'INTEGRATION_ENCRYPTION_KEY';
 
 /**
- * Parse a 32-byte key from hex (64 chars) or base64/base64url.
- * Returns null when missing or not exactly 32 bytes.
+ * Parse a 32-byte key from hex (64 chars) or base64/base64url. Returns null
+ * when missing or not exactly 32 bytes.
  */
 export function parseEncryptionKey(value: string | undefined | null): Buffer | null {
   if (!value) return null;
@@ -325,9 +285,8 @@ export interface IntegrationTokens {
 
 /**
  * Encrypt a token payload. Format: `v1.<iv>.<authTag>.<ciphertext>`
- * (base64url parts). `keyValue` defaults to the env key; explicit
- * values exist for smoke tests. Throws when no valid key — callers
- * must fail closed, never fall back to plaintext.
+ * (base64url parts). `keyValue` defaults to the env key; explicit values
+ * exist for smoke tests.
  */
 export function encryptTokens(
   tokens: IntegrationTokens,
@@ -418,9 +377,11 @@ export function parseIntegrationState(state: string, secret: string): Integratio
 // --- OAuth authorize / token exchange / refresh ---
 
 export class IntegrationError extends Error {
-  /** True only for a revoked/invalid refresh grant: the one failure
-   * that marks an account needs-reconnect. Transient failures and
-   * provider/config errors never set this. */
+  /**
+   * True only for a revoked/invalid refresh grant: the one failure that
+   * marks an account needs-reconnect. Transient failures and provider/config
+   * errors never set this.
+   */
   public needsReconnect: boolean;
   /** True for network/408/429/5xx failures worth retrying later. */
   public transient: boolean;
@@ -462,12 +423,9 @@ export function isTransientProviderStatus(status: number): boolean {
 }
 
 /**
- * True when a token-endpoint error means the refresh grant itself is
- * dead (revoked by the user, expired, or already rotated away):
- * OAuth `invalid_grant`, plus Atlassian's wording for the same.
- * Deliberately NOT `invalid_client`/`unauthorized_client` — that is
- * server misconfiguration, not the user's grant, and must not mark
- * every account needs-reconnect.
+ * True when a token-endpoint error means the refresh grant itself is dead
+ * (revoked by the user, expired, or already rotated away): OAuth
+ * `invalid_grant`, plus Atlassian's wording for the same.
  */
 export function isRevokedGrantError(data: any): boolean {
   const error = typeof data?.error === 'string' ? data.error : '';
@@ -494,12 +452,7 @@ export function retryAfterMs(headers: Headers): number | null {
 const BACKOFF_BASE_MS = 500;
 const BACKOFF_CAP_MS = 15_000;
 
-/**
- * Exponential backoff with jitter for attempt `attempt` (0-based
- * retry index). A provider Retry-After wins but is capped so a
- * manual sync cannot hang for minutes; the hourly job simply tries
- * again next run.
- */
+/** Exponential backoff with jitter for attempt `attempt` (0-based retry index). */
 export function providerBackoffMs(attempt: number, retryAfter: number | null = null): number {
   if (retryAfter !== null) return Math.min(retryAfter, BACKOFF_CAP_MS);
   const exponential = BACKOFF_BASE_MS * 2 ** attempt;
@@ -648,14 +601,7 @@ async function tokenRequest(
   throw transientError(provider, 502);
 }
 
-/**
- * One provider data call with transient retry (network/408/429/5xx,
- * Retry-After honoured). Returns the parsed body for every
- * non-transient status so callers keep their own error mapping
- * (401 -> force refresh, Google 403 -> plain-language fix, ...).
- * Throws PROVIDER_UNAVAILABLE / PROVIDER_RATE_LIMITED (transient)
- * when retries are exhausted — never a disconnect.
- */
+/** One provider data call with transient retry (network/408/429/5xx, Retry-After honoured). */
 async function providerDataRequest(
   provider: IntegrationProvider,
   url: string,
@@ -730,12 +676,8 @@ export async function exchangeIntegrationCode(
     opts,
   );
   const tokens = tokensFromResponse(data);
-  // Sync providers must yield a refresh token, or the session would
-  // silently die when the access token expires (~1h). Google is
-  // asked with access_type=offline + prompt=consent and Jira with
-  // the offline_access scope, so a missing refresh token means the
-  // grant is incomplete — fail the connect loudly instead of
-  // storing a connection that cannot persist.
+  // Sync providers must yield a refresh token, or the session would silently
+  // die when the access token expires (~1h).
   if (provider.refreshTokenRequired && !tokens.refreshToken) {
     throw new IntegrationError(
       502,
@@ -811,18 +753,8 @@ async function atlassianSite(
 }
 
 /**
- * Return tokens with a fresh access token, refreshing when expired
- * or expiring within a minute (or `force` after a 401). `changed`
- * tells the caller to persist — including a rotated refresh token
- * (Atlassian rotates on every refresh; Google usually keeps the
- * same one and omits it, in which case the stored one is kept).
- *
- * Failure contract: transient failures retry with backoff inside
- * tokenRequest and then throw PROVIDER_UNAVAILABLE /
- * PROVIDER_RATE_LIMITED (connection kept); a revoked/invalid grant
- * throws NEEDS_RECONNECT — the only outcome that marks the account
- * needs-reconnect. An expired token with no refresh token stored
- * (pre-refresh-token connections) is also NEEDS_RECONNECT.
+ * Return tokens with a fresh access token, refreshing when expired or
+ * expiring within a minute (or `force` after a 401).
  */
 export async function ensureFreshTokens(
   provider: IntegrationProvider,
@@ -848,11 +780,8 @@ export async function ensureFreshTokens(
 // --- Imported date/time mapping ---
 
 /**
- * Split a provider date/datetime string into the task { date, time }
- * pair. Date-only -> time null (all-day). A datetime with an offset
- * (or Z) is an instant: converted to `timezone` when given, else
- * taken as written. A naive datetime (no offset) is a wall time and
- * is taken as written. Null when unusable.
+ * Split a provider date/datetime string into the task { date, time } pair.
+ * Date-only -> time null (all-day).
  */
 function dateTimeParts(
   raw: unknown,
@@ -883,15 +812,8 @@ function addDaysToDateKey(dateKey: string, days: number): string {
 }
 
 /**
- * Map one Calendar event to a task, dated by the event's start day
- * (in `timezone` for timed events; all-day events carry a plain
- * date). Timed events carry their start time as HH:mm in
- * `timezone` (as written when no timezone is given); all-day
- * events have time null. An event that started before `today` but
- * is still running (multi-day) is dated today, never in the past,
- * with time null — its start time belongs to the earlier day.
- * All-day events (start.date, no dateTime) are skipped when
- * includeAllDay is false. Exported for smoke tests.
+ * Map one Calendar event to a task, dated by the event's start day (in
+ * `timezone` for timed events; all-day events carry a plain date).
  */
 export function googleEventToTask(
   event: any,
@@ -941,11 +863,9 @@ export function googleEventToTask(
 }
 
 /**
- * Plain-language reason for a Google Calendar API failure. Google's
- * 403 covers two very different fixes — Calendar API not enabled in
- * the Cloud project vs. the calendar scope not granted at consent —
- * and the response body says which, so surface that instead of a
- * bare status code. Exported for smoke tests.
+ * Plain-language reason for a Google Calendar API failure. Google's 403
+ * covers two very different fixes — Calendar API not enabled in the Cloud
+ * project vs. the calendar scope not granted at consent.
  */
 export function googleCalendarErrorMessage(status: number, data: any): string {
   const err = data?.error ?? {};
@@ -972,12 +892,9 @@ export function googleCalendarErrorMessage(status: number, data: any): string {
 }
 
 /**
- * Primary-calendar events as tasks: today only by default, or
- * today + the next 6 days with options.rangeDays=7 (7 days total),
- * each dated by its event day. options.includeAllDay=false skips
- * all-day events. Provider API calls: 1 per page (maxResults 250,
- * up to 4 pages) — typically exactly 1, plus retries on transient
- * failures. Counted via opts.counter.
+ * Primary-calendar events as tasks: today only by default, or today + the
+ * next 6 days with options.rangeDays=7 (7 days total), each dated by its
+ * event day. options.includeAllDay=false skips all-day events.
  */
 export async function fetchGoogleCalendarTasks(
   accessToken: string,
@@ -1041,14 +958,8 @@ export async function fetchGoogleCalendarTasks(
 // --- Jira sync ---
 
 /**
- * SLA tag from a Jira issue's fields, best effort. The SLA custom
- * field id differs per Jira instance (customfield_xxxxx), so:
- * 1. If JIRA_SLA_FIELD_ID is set, that field is read directly.
- * 2. Otherwise every customfield_* value is scanned for the SLA
- *    shape Jira Service Management returns ({ ongoingCycle:
- *    { remainingTime: { millis }, breachTime }, completedCycles }).
- * Returns 'sla-breached' | 'sla-at-risk' (≤4h left) | 'sla' | null.
- * Exported for smoke tests.
+ * SLA tag from a Jira issue's fields, best effort (SLA field id differs per
+ * instance; see below).
  */
 function jiraSlaCandidates(fields: Record<string, any>): any[] {
   const candidates: any[] = [];
@@ -1082,8 +993,8 @@ export function jiraSlaTag(fields: Record<string, any>): string | null {
 }
 
 /**
- * The ongoing SLA cycle's breach datetime (ISO string), when the
- * SLA field carries one. Exported for smoke tests.
+ * The ongoing SLA cycle's breach datetime (ISO string), when the SLA field
+ * carries one. Exported for smoke tests.
  */
 export function jiraSlaBreachTime(fields: Record<string, any>): string | null {
   for (const value of jiraSlaCandidates(fields)) {
@@ -1098,12 +1009,9 @@ export function jiraSlaBreachTime(fields: Record<string, any>): string | null {
 }
 
 /**
- * Map one Jira issue to a task. `duedate` is normally date-only
- * (time null); when an instance returns a full datetime its time
- * is used (converted to `timezone` when given). Otherwise the SLA
- * breach time is used, but only when it falls on the task's date —
- * a breach on another day must not invent a time for this one.
- * Exported for smoke tests.
+ * Map one Jira issue to a task. `duedate` is normally date-only (time null);
+ * when an instance returns a full datetime its time is used (converted to
+ * `timezone` when given).
  */
 export function jiraIssueToTask(
   issue: any,
@@ -1150,14 +1058,9 @@ export function jiraIssueToTask(
 }
 
 /**
- * JQL from the user's Jira options. Defaults reproduce the
- * original query exactly. projectFilter is comma-separated
- * project keys, each sanitized to [A-Za-z0-9_-] (anything else is
- * stripped, empties dropped, max 20 keys, quoted in the IN list)
- * so user text can never break out of the clause. orderBy 'sla'
- * and 'due' both order by due date ('sla' additionally keeps the
- * SLA tags jiraIssueToTask adds); 'updated' is newest first.
- * Exported for smoke tests.
+ * JQL from the user's Jira options. Defaults reproduce the original query
+ * exactly. projectFilter is comma-separated project keys, each sanitized to
+ * [A-Za-z0-9_-].
  */
 export function buildJiraJql(
   rawOptions?: Partial<JiraIntegrationOptions> | null,
@@ -1188,11 +1091,8 @@ export function buildJiraJql(
 export const JIRA_JQL = buildJiraJql();
 
 /**
- * Issues as tasks, scoped by the user's Jira options (default:
- * open issues assigned to the user). Provider API calls:
- * 1 search request per page (maxResults 100, up to 5 pages) —
- * typically exactly 1, plus retries on transient failures.
- * Counted via opts.counter.
+ * Issues as tasks, scoped by the user's Jira options (default: open issues
+ * assigned to the user).
  */
 export async function fetchJiraTasks(
   accessToken: string,
@@ -1312,9 +1212,9 @@ function notionError(status: number, data: any, action: string): IntegrationErro
 }
 
 /**
- * Databases (data sources) shared with the connection, for the
- * Settings picker. Provider API calls: 1 search request per page
- * (page_size 100, up to 5 pages) — typically exactly 1.
+ * Databases (data sources) shared with the connection, for the Settings
+ * picker. Provider API calls: 1 search request per page (page_size 100, up
+ * to 5 pages) — typically exactly 1.
  */
 export async function listNotionDatabases(
   accessToken: string,
@@ -1358,18 +1258,8 @@ export async function listNotionDatabases(
 const NOTION_DONE = /^(done|completed|complete|finished|closed)$/i;
 
 /**
- * Map one Notion database page to a task. Title = the title
- * property; date = the due/deadline/date property (first date
- * property otherwise). A start with a time component becomes the
- * task time: offset-bearing values are converted to `timezone`
- * when given (date moves with it), naive values are taken as
- * written; date-only starts have time null. Archived pages are
- * always skipped. By
- * default undated pages and done/completed pages (checkbox or
- * status) are skipped too — an undated backlog page must not land
- * on today unasked; options.includeUndated imports undated pages
- * dated `today`, options.includeDone imports done pages as done
- * tasks. Exported for smoke tests.
+ * Map one Notion database page to a task. Title = the title property; date =
+ * the due/deadline/date property (first date property otherwise).
  */
 export function notionPageToTask(
   page: any,
@@ -1442,14 +1332,7 @@ export function notionPageToTask(
   };
 }
 
-/**
- * Pages of the chosen database as tasks (undated/done pages per
- * the user's Notion options). Provider API calls: 1
- * query request per page (page_size 100, up to 10 pages) —
- * typically exactly 1, plus retries on transient failures.
- * Counted via opts.counter. No database chosen is a plain 409,
- * never a silent empty sync.
- */
+/** Pages of the chosen database as tasks (undated/done pages per the user's Notion options). */
 export async function fetchNotionTasks(
   accessToken: string,
   databaseId: string | null | undefined,

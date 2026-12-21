@@ -12,11 +12,9 @@ import {
 } from './integrationOptions';
 
 /**
- * Generic webhook / API token: one personal URL per user that any
- * tool can POST to (Slack slash command or workflow, GitHub Actions,
- * Zapier/Make, phone shortcuts, curl) to add a task — no per-app
- * OAuth. The raw token is shown exactly once (create/rotate); only
- * its SHA-256 hash is stored (see store.ts WebhookRecord).
+ * Generic webhook / API token: one personal URL per user that any tool can
+ * POST to (Slack slash command or workflow, GitHub Actions, Zapier/Make,
+ * phone shortcuts, curl) to add a task — no per-app OAuth.
  */
 
 export const WEBHOOK_TOKEN_PREFIX = 'ydwh_';
@@ -88,13 +86,7 @@ function addDays(dateKey: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
-/**
- * Trailing clock time: "6pm", "6:30pm", "6:30 pm", "at 6pm",
- * "18:30", "6:30" (24h). A bare hour ("gym 6") is not a time —
- * too easily a count — and out-of-range values ("25:00", "13pm",
- * "6:99pm") are rejected so the title is left untouched.
- * Returns the HH:mm time and the text with the phrase removed.
- */
+/** Trailing clock time: "6pm", "6:30pm", "6:30 pm", "at 6pm", "18:30", "6:30" (24h). */
 function stripTrailingTime(
   text: string,
 ): { text: string; time: string } | null {
@@ -121,12 +113,8 @@ function stripTrailingTime(
 }
 
 /**
- * Pull `#tag` words, a trailing today/tomorrow and a trailing
- * clock time out of free text (Slack `/yoloday gym tomorrow 6pm
- * #home`). The date word and time may appear in either order
- * ("gym 6pm tomorrow" works too); at most one of each is taken.
- * Only trailing today/tomorrow/time count, so "call tomorrow's
- * client" and "flight 6:30am departure" stay intact.
+ * Pull `#tag` words, a trailing today/tomorrow and a trailing clock time out
+ * of free text (Slack `/yoloday gym tomorrow 6pm #home`).
  */
 function parseFreeText(
   raw: string,
@@ -177,18 +165,10 @@ function parseFreeText(
 }
 
 /**
- * Accept the three shapes callers actually send:
- *  - JSON { title, date?, time? (HH:mm), tags? (array or "a,b"),
- *    source?, externalId? }
- *  - Slack slash-command form { command, text, trigger_id, user_name }
- *  - text/plain body = the task title
- * Free text (all shapes' title/text) may carry #tags plus a
- * trailing today/tomorrow and clock time ("gym tomorrow 6pm");
- * an explicit JSON date/time field wins over the parsed one, and
- * an invalid JSON time falls back to the parsed time, else null.
- * Returns null when there is no usable title. `slackOptions` is
- * the account's Slack integration options (default tag/date),
- * applied only to the Slack slash-command shape.
+ * Accept JSON {title,date?,time?,tags?,source?,externalId?}, Slack
+ * slash-command form, or text/plain title. Free text may carry #tags +
+ * trailing today/tomorrow/clock time; explicit JSON date/time wins. Null
+ * when no usable title.
  */
 export function parseHookPayload(
   body: unknown,
@@ -215,11 +195,8 @@ export function parseHookPayload(
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
 
-  // Slack slash command: form-encoded, title in `text`. The user's
-  // Slack options apply: tags = [defaultTag] + explicit #tags
-  // (deduped; a custom defaultTag replaces the plain 'slack' tag),
-  // and defaultDate decides the date unless the command ended in
-  // an explicit today/tomorrow word, which always wins.
+  // Slack slash command: form-encoded, title in `text`. The user's Slack
+  // options apply: tags = [defaultTag] + explicit #tags.
   const isSlack = typeof b.command === 'string' && typeof b.text === 'string';
   if (isSlack) {
     const parsed = parseFreeText(b.text as string, today);

@@ -1,18 +1,10 @@
 import { Db, MongoClient } from 'mongodb';
 
 /**
- * MongoDB connection (official driver).
- *
- * Connection string env, in priority order:
- *   MONGO_URL      (same name as CodeTogether)
- *   MONGODB_URI
- *   DATABASE_URL   (only when it starts with mongodb:// or mongodb+srv://)
- *
- * When none is set the API falls back to the JSON file store for local
- * dev / smoke tests (see store.ts) and logs that clearly. When one is
- * set we never silently fall back to JSON — a failed connection is
- * retried in the background and requests fail until Mongo is reachable,
- * so accounts/payments can't split across two stores.
+ * MongoDB connection. Env priority: MONGO_URL, MONGODB_URI, DATABASE_URL
+ * (mongodb:// only). None set: JSON file store for dev/smoke. Set but
+ * unreachable: background retries, requests fail — never a silent JSON
+ * fallback.
  */
 
 export type DatabaseStatus = 'connected' | 'disconnected' | 'json-fallback';
@@ -92,9 +84,8 @@ function scheduleRetry(): void {
 }
 
 /**
- * Connect (idempotent). Resolves with the Db, rejects if Mongo is
- * configured but unreachable (a background retry is scheduled).
- * Returns null when no Mongo URL is configured (JSON fallback).
+ * Connect (idempotent). Resolves with the Db, rejects if Mongo is configured
+ * but unreachable (a background retry is scheduled).
  */
 export async function connectMongo(): Promise<Db | null> {
   const url = resolveMongoUrl();

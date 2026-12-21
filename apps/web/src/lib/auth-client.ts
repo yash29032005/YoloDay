@@ -1,15 +1,11 @@
-// Shared browser auth client for the YoloDay website.
-// Mirrors the mobile/desktop auth flows against the same API:
-// email+password sign-in, signup with a 6-digit verification code,
-// and Google/GitHub via a backend auth session that we poll
-// (the API only supports platform=mobile|desktop, so the website
-// uses the desktop session-poll flow: POST /api/auth/session, open
-// the returned start URL in a new tab, poll GET /api/auth/session/:id).
+// Shared browser auth client. Same API/flows as mobile/desktop; website uses
+// the desktop session-poll OAuth flow (platform=mobile|desktop only).
 
 const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
 
 // Default to the production API so auth + checkout work with no env set.
 // PUBLIC_API_URL still overrides (e.g. http://localhost:4000 in dev).
+// Default mirrors DEFAULT_API_URL in packages/shared/src/constants.ts.
 export const API_URL = (env.PUBLIC_API_URL || 'https://yoloday-api.onrender.com').replace(/\/$/, '');
 
 export const TOKEN_KEY = 'yoloday-token';
@@ -146,9 +142,8 @@ const providerLabel = (p: Provider) => (p === 'google' ? 'Google' : 'GitHub');
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Wire the [data-oauth-provider] buttons rendered by OAuthButtons.astro.
- * Opens the provider start URL in a new tab, polls the auth session,
- * and calls onSuccess(token) once the backend callback completes it.
+ * Wire [data-oauth-provider] buttons: open provider start URL in a new tab,
+ * poll the auth session, call onSuccess(token) when complete.
  */
 export function initOAuth({
   onSuccess,

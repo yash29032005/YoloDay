@@ -2,24 +2,8 @@ import { randomUUID } from 'crypto';
 import { isDateKey } from './tasks';
 
 /**
- * Canonical note / countdown models shared by every surface:
- *   Note:      { id, title, body, date: 'YYYY-MM-DD' | null, pinned,
- *                createdAt: epoch-ms, updatedAt: epoch-ms }
- *   Countdown: { id, title, targetDate: 'YYYY-MM-DD',
- *                createdAt: epoch-ms, updatedAt: epoch-ms }
- *
- * Normalization (read and write, like tasks.ts): unknown fields are
- * dropped, titles are trimmed, over-long title/body are truncated,
- * ISO-string timestamps become epoch ms (epoch seconds are scaled
- * up), and duplicates by id collapse with the last write winning
- * (first position kept).
- *
- * A note needs a non-empty title OR body. Its `date` is optional:
- * a missing/invalid date normalizes to null (never a 400) so a
- * client with a stale/garbled date cannot lose the note itself.
- * A countdown needs a non-empty title AND a valid `targetDate`;
- * either missing makes the entry invalid (PUT rejects with 400
- * naming the index; stored-data reads drop it).
+ * Canonical note/countdown models shared by every surface (shapes below).
+ * Invalid note date becomes null; countdown needs a valid targetDate.
  */
 
 export const NOTE_TITLE_MAX = 200;
@@ -70,8 +54,8 @@ function parseEpochMs(raw: unknown): number | null {
 }
 
 /**
- * createdAt falls back to `now`; updatedAt falls back to createdAt
- * (an entry never claims to be edited before it existed by default).
+ * createdAt falls back to `now`; updatedAt falls back to createdAt (an entry
+ * never claims to be edited before it existed by default).
  */
 function normalizeTimestamps(
   raw: Record<string, unknown>,
@@ -87,10 +71,9 @@ function normalizeTitle(raw: unknown, max: number): string {
 }
 
 /**
- * Normalize one raw note. Returns null when neither title nor body
- * has non-whitespace content (callers decide: PUT rejects,
- * stored-data reads drop). Body text is otherwise preserved as-is
- * (only truncated to NOTE_BODY_MAX).
+ * Normalize one raw note. Returns null when neither title nor body has
+ * non-whitespace content (callers decide: PUT rejects, stored-data reads
+ * drop).
  */
 export function normalizeNote(raw: unknown, now: number = Date.now()): Note | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -110,8 +93,8 @@ export function normalizeNote(raw: unknown, now: number = Date.now()): Note | nu
 }
 
 /**
- * Normalize one raw countdown. Returns null when the title is empty
- * or `targetDate` is not a valid YYYY-MM-DD day key.
+ * Normalize one raw countdown. Returns null when the title is empty or
+ * `targetDate` is not a valid YYYY-MM-DD day key.
  */
 export function normalizeCountdown(
   raw: unknown,

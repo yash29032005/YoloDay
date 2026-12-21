@@ -3,33 +3,9 @@ import path from 'path';
 import { getDb, mongoConfigured } from './db';
 
 /**
- * Storage: MongoDB when MONGO_URL / MONGODB_URI / DATABASE_URL
- * (mongodb…) is set — collections `users`, `tasks`, `notes`,
- * `countdowns`, `tags`, `orders` (see db.ts). Otherwise JSON files in
- * DATA_DIR (default apps/api/data, gitignored) for local dev /
- * smoke tests:
- *   users.json   — accounts (auth identity + profile + entitlement + devices)
- *   tasks.json   — per-user task sync payloads { [userId]: { tasks, updatedAt } }
- *   notes.json   — per-user note sync payloads { [userId]: { notes, updatedAt } }
- *   countdowns.json — per-user countdown payloads { [userId]: { countdowns, updatedAt } }
- *   tags.json    — per-user tag-registry payloads { [userId]: { tags, updatedAt } }
- *   orders.json  — Razorpay orders / claimed payments
- *   integrations.json — per-user provider connections (tokens are
- *                       AES-256-GCM encrypted; see integrations.ts)
- *   integration-options.json — per-user provider options (Settings
- *                       toggles; separate from connections so they
- *                       can be set before connecting and survive
- *                       disconnect; see integrationOptions.ts)
- *
- * Route handlers keep the load/save cache API: records are loaded
- * once into memory and every save writes the full set back (upserts +
- * deletes of removed ids), serialized per collection. Single-instance
- * assumption still applies for the in-memory cache.
- *
- * Legacy data/profiles.json (pre-auth profile API) is migrated on
- * first JSON load if users.json does not exist yet; the legacy file
- * is left untouched as a backup. Legacy device platforms are mapped
- * android/ios -> mobile, web -> desktop.
+ * Storage: MongoDB when MONGO_URL/MONGODB_URI/DATABASE_URL (mongodb…) is
+ * set, else JSON files in DATA_DIR for dev/smoke (users, tasks, notes,
+ * countdowns, tags, orders, integrations, options, hooks, slack links).
  */
 
 export type Language = 'en' | 'hi';
@@ -72,17 +48,19 @@ export interface User {
   avatarUrl: string | null;
   googleId: string | null;
   githubId: string | null;
-  /** scrypt password hash. Null for OAuth / legacy email-code-only
-   * accounts (they can set one via the password-reset flow).
-   * Never exposed in responses. */
+  /**
+   * scrypt password hash. Null for OAuth / legacy email-code-only accounts
+   * (they can set one via the password-reset flow).
+   */
   passwordHash: string | null;
   /** True once the email was proven (signup/reset code, email-code
    * login, or a provider-verified OAuth email). */
   emailVerified: boolean;
-  /** SHA-256 hex hash of the outstanding password-reset link token.
-   * The raw token is only ever emailed (never stored/returned, except
-   * devResetToken in dev with no Brevo key). Null when no reset link
-   * is outstanding. Never exposed in responses. */
+  /**
+   * SHA-256 hex hash of the outstanding password-reset link token. The raw
+   * token is only ever emailed (never stored/returned, except devResetToken
+   * in dev with no Brevo key).
+   */
   passwordResetTokenHash: string | null;
   /** ISO expiry of the outstanding reset link (1 hour after issue). */
   passwordResetExpiresAt: string | null;
@@ -171,18 +149,20 @@ export interface IntegrationRecord {
   updatedAt: string;
   lastSyncAt: string | null;
   lastSyncError: string | null;
-  /** True only after the provider revoked/invalidated the refresh
-   * grant (invalid_grant). Transient sync failures never set this;
-   * a successful sync or a reconnect clears it. The record (and its
-   * encrypted tokens) is kept so status can say needs_reconnect
-   * instead of silently looking disconnected. */
+  /**
+   * True only after the provider revoked/invalidated the refresh grant
+   * (invalid_grant). Transient sync failures never set this; a successful
+   * sync or a reconnect clears it.
+   */
   needsReconnect?: boolean;
   /** Provider API calls made by the last sync attempt (token
    * refresh + data pages + retries), for cost estimation. */
   lastSyncApiCalls?: number | null;
-  /** Notion only: workspace id + the database (data source) the
-   * user picked in Settings. Sync imports nothing until picked;
-   * disconnect deletes the record, which stops the hourly job. */
+  /**
+   * Notion only: workspace id + the database (data source) the user picked
+   * in Settings. Sync imports nothing until picked; disconnect deletes the
+   * record, which stops the hourly job.
+   */
   notionWorkspaceId?: string | null;
   notionDatabaseId?: string | null;
   notionDatabaseName?: string | null;
@@ -399,9 +379,9 @@ const usersStore = new CollectionStore<User[]>(
 );
 
 /**
- * Per-user sync payload store (tasks/notes/countdowns/tags): JSON file
- * { [userId]: { <field>, updatedAt } }, or a Mongo collection with
- * one document per user { _id: userId, userId, <field>, updatedAt }.
+ * Per-user sync payload store (tasks/notes/countdowns/tags): JSON file {
+ * [userId]: { <field>, updatedAt } }, or a Mongo collection with one
+ * document per user { _id: userId, userId, <field>, updatedAt }.
  */
 function syncRecordStore<K extends string>(file: string, collection: string, field: K) {
   return new CollectionStore<Record<string, SyncRecord<K>>>(
@@ -534,11 +514,11 @@ const webhooksStore = new CollectionStore<WebhookRecord[]>(
   },
 );
 
-/** One Slack (workspace, member) linked to one YoloDay account.
+/**
+ * One Slack (workspace, member) linked to one YoloDay account.
  * `encryptedBotToken` is the workspace bot token (AES-256-GCM,
- * integrations.ts) copied from the install; null when the member
- * linked by code before any install record was available (slash
- * replies do not need it). Never returned to clients. */
+ * integrations.ts) copied from the install.
+ */
 export interface SlackLinkRecord {
   /** `${teamId}:${slackUserId}` */
   id: string;
@@ -621,12 +601,10 @@ const slackLinkCodesStore = idKeyedCollection(
   normalizeSlackLinkCodeRecord,
 );
 
-/** Per-user integration options (integrationOptions.ts). Kept in
- * their own collection, keyed `${userId}:${provider}`, independent
- * of the connection record: settable before connecting (Slack
- * link-code members have no integration record) and kept on
- * disconnect (a user preference, not connection state). `options`
- * is stored normalized; reads re-normalize over the defaults. */
+/**
+ * Per-user integration options (integrationOptions.ts). Kept in their own
+ * collection, keyed `${userId}:${provider}`.
+ */
 export interface IntegrationOptionsRecord {
   /** `${userId}:${provider}` */
   id: string;

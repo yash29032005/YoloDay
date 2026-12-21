@@ -1,29 +1,10 @@
 import { normalizeTagName } from './tags';
 
 /**
- * Per-user integration options (Settings toggles), persisted
- * server-side per user+provider in their own collection
- * (store.ts `integrationOptions` / integration-options.json) —
- * separate from the connection record, so options can be set
- * before connecting (Slack link-code members have no integration
- * record at all) and they survive disconnect: they are a user
- * preference, not connection state.
- *
- * Contract (clients are built against this):
- *   jira:            { assignedToMeOnly: true, orderBy: 'sla'|'due'|'updated' = 'sla',
- *                      includeDone: false, projectFilter: '' }
- *   notion:          { includeUndated: false, includeDone: false }
- *   google-calendar: { rangeDays: 1|7 = 1, includeAllDay: true }
- *   slack:           { defaultTag: 'slack', defaultDate: 'today'|'tomorrow' = 'today' }
- *   confluence/github/outlook: {} (connect-only; PUT is a no-op)
- *
- * Every integration status object carries `options` fully
- * defaulted. PUT /api/integrations/:provider/options takes a
- * partial `{ options: {...} }` merged over the stored value:
- * unknown keys are dropped, a known key with a bad boolean/enum/
- * type is a 400 (never silently stored), strings are trimmed and
- * length-capped, and the Slack tag is normalized like any task
- * tag (lowercase, spaces -> '-', leading '#' stripped, max 40).
+ * Per-user integration options (Settings toggles), stored per user+provider
+ * separately from the connection record: settable before connecting, kept on
+ * disconnect. Defaults/normalization below; status objects carry options
+ * fully defaulted.
  */
 
 export interface JiraIntegrationOptions {
@@ -105,12 +86,9 @@ export function normalizeDefaultTag(value: unknown): string {
 }
 
 /**
- * Lenient normalization for stored data and sync paths: unknown
- * keys dropped, missing/bad values fall back to `base` (itself
- * normalized over the defaults), so a record written by an older
- * or newer client can never break a sync. The PUT route uses
- * validateIntegrationOptions instead, which 400s on bad input.
- * Exported for smoke tests.
+ * Lenient normalization for stored data and sync paths: unknown keys
+ * dropped, missing/bad values fall back to `base` (itself normalized over
+ * the defaults).
  */
 export function normalizeIntegrationOptions(
   provider: string,
@@ -174,13 +152,8 @@ const BOOLEAN_KEYS: Record<string, string[]> = {
 };
 
 /**
- * Strict validation for PUT: `partial` is merged over `current`
- * (the stored, already-normalized options). Unknown keys are
- * dropped; a known key with a wrong type / bad enum returns an
- * error naming the field. Enum values are case-insensitive and
- * rangeDays accepts "1"/"7" as well as numbers — sensible
- * coercion — but booleans must be real booleans and strings real
- * strings. Connect-only providers accept anything as a {} no-op.
+ * Strict validation for PUT: `partial` is merged over `current` (the stored,
+ * already-normalized options).
  */
 export function validateIntegrationOptions(
   provider: string,

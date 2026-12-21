@@ -1,0 +1,56 @@
+/* Content: Notion-like page. Every page (Today/Notes/Tags/Settings */
+.main { flex: 1; padding: 44px 0 64px; min-width: 0; }
+.main-inner {
+  width: 60%;
+  min-width: min(640px, calc(100% - 40px));
+  max-width: 1120px;
+  margin: 0 auto;
+}
+.head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 26px; }
+.head h1 { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.foot { margin-top: 20px; }
+
+.add-row { display: flex; gap: 8px; margin-bottom: 14px; margin-top: 22px; }
+.add-btn-wrap { position: relative; flex-shrink: 0; }
+.duck-peek {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  top: -24px; width: 42px; height: 26px; object-fit: contain;
+  pointer-events: none; z-index: 2;
+}
+.add-row input {
+  flex: 1; padding: 8px 12px; font-size: 15px; color: var(--white);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; outline: none;
+}
+.add-row input:focus { border-color: var(--yellow); box-shadow: 0 0 0 2px rgba(247, 215, 116, 0.25); }
+.add-btn {
+  min-width: 72px; padding: 8px 16px; border: 0; border-radius: 6px;
+  background: var(--yellow); color: var(--black); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.add-btn:hover { filter: brightness(1.05); }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 18px 20px;
+}
+.card h2 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 10px; }
+.task {
+  display: flex; gap: 9px; align-items: flex-start; padding: 5px 8px;
+  border-radius: 6px; cursor: pointer; font-size: 15px;
+}
+.task:hover { background: var(--hover); }
+.task input { accent-color: var(--yellow); width: 16px; height: 16px; margin-top: 3px; flex-shrink: 0; cursor: pointer; }
+.task .done { text-decoration: line-through; color: var(--muted); }
+
+.connect {
+  flex-shrink: 0; padding: 6px 13px; border: 1px solid var(--border-strong); border-radius: 6px;
+  background: transparent; color: var(--white); font-weight: 500; font-size: 13.5px; cursor: pointer;
+}
+.connect:hover { background: var(--hover); }
+.notice {
+  background: var(--surface); color: var(--white); border: 1px solid var(--border); border-radius: 8px;
+  padding: 13px 16px; margin-bottom: 20px; font-size: 14px;
+}
+
+.add-row input::placeholder { color: var(--faint); }

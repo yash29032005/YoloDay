@@ -1,0 +1,47 @@
+/* Task detail modal */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, 0.65);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+  animation: cal-in 0.18s ease both;
+}
+.modal {
+  width: 100%; max-width: 440px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 18px; padding: 24px;
+  display: flex; flex-direction: column; gap: 16px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+}
+.modal-title {
+  width: 100%; padding: 11px 14px; font-size: 17px; font-weight: 600; color: var(--white);
+  background: var(--black); border: 1px solid var(--border); border-radius: 12px; outline: none;
+}
+.modal-title:focus { border-color: var(--yellow); }
+.modal-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 14px; font-weight: 600; }
+.modal-row input[type='date'] {
+  padding: 8px 11px; color: var(--white); background: var(--black);
+  border: 1px solid var(--border); border-radius: 10px; outline: none; color-scheme: dark;
+}
+.modal-row input[type='date']:focus { border-color: var(--yellow); }
+.modal-check input { accent-color: var(--yellow); width: 18px; height: 18px; }
+.modal-tags-row { align-items: flex-start; }
+.tag-editor { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 300px; }
+.tag-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px 4px 10px;
+  border-radius: 999px; background: var(--black); border: 1px solid var(--border);
+  color: var(--yellow); font-size: 13px; font-weight: 600;
+}
+.tag-chip button { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 2px; }
+.tag-chip button:hover { color: var(--white); }
+.tag-editor input {
+  width: 96px; padding: 6px 10px; font-size: 13px; color: var(--white);
+  background: var(--black); border: 1px solid var(--border); border-radius: 999px; outline: none;
+}
+.tag-editor input:focus { border-color: var(--yellow); }
+.modal-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.modal-actions-right { display: flex; gap: 10px; align-items: center; }
+.modal-actions .add-btn { min-width: 0; padding: 10px 22px; font-size: 14px; }
+.modal-actions .add-btn:disabled { opacity: 0.55; cursor: default; }
+.btn-danger {
+  background: none; border: 0; color: var(--muted); font-size: 14px; font-weight: 600;
+  cursor: pointer; padding: 6px 2px;
+}
+.btn-danger:hover { color: var(--yellow); }

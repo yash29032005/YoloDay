@@ -10,10 +10,7 @@ import { promisify } from 'util';
 
 /**
  * Auth primitives: HS256 JWT (manual, no dependency), scrypt password
- * hashing, email 6-digit codes (hashed, expiring, rate-limited,
- * in-memory), password-reset link tokens (SHA-256 hash + expiry stored
- * on the user), signed OAuth state, desktop auth sessions, Brevo
- * sending.
+ * hashing, email 6-digit codes (hashed, expiring, rate-limited, in-memory).
  */
 
 export const isProduction = () => process.env.NODE_ENV === 'production';
@@ -24,8 +21,7 @@ let warnedDevSecret = false;
 
 /**
  * JWT signing secret. In production JWT_SECRET is required (null when
- * missing → auth endpoints return 503). Outside production a fixed dev
- * fallback is used with a loud warning so local dev works zero-config.
+ * missing → auth endpoints return 503).
  */
 export function getJwtSecret(): string | null {
   const secret = process.env.JWT_SECRET;
@@ -109,10 +105,9 @@ const SCRYPT_KEYLEN = 64;
 const SCRYPT_MAXMEM = 64 * 1024 * 1024;
 
 /**
- * Hash a password with scrypt + random salt.
- * Stored format: `scrypt$<N>$<r>$<p>$<salt base64>$<hash base64>`
- * (params embedded so they can be raised later without breaking
- * existing hashes).
+ * Hash a password with scrypt + random salt. Stored format:
+ * `scrypt$<N>$<r>$<p>$<salt base64>$<hash base64>` (params embedded so they
+ * can be raised later without breaking existing hashes).
  */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -186,10 +181,8 @@ function hashCode(purpose: CodePurpose, email: string, code: string): string {
 
 /**
  * In-memory code store. Codes are stored only as SHA-256 hashes, expire
- * after 10 minutes, allow 5 verify attempts, and requests are rate
- * limited per email and per IP (shared across purposes, so switching
- * purpose does not reset the limit). Single-instance only (like the
- * JSON store); move to Redis/Postgres when scaling out.
+ * after 10 minutes, allow 5 verify attempts, and requests are rate limited
+ * per email and per IP.
  */
 export class EmailCodeStore {
   private codes = new Map<string, CodeRecord>();
@@ -204,9 +197,8 @@ export class EmailCodeStore {
 
   /**
    * Consume one rate-limit slot without issuing a code. Used by
-   * forgot-password for unknown emails, so rate limiting behaves
-   * identically whether or not the account exists (no enumeration)
-   * and no email is sent. Returns false when rate limited.
+   * forgot-password for unknown emails, so rate limiting behaves identically
+   * whether or not the account exists (no enumeration) and no email is sent.
    */
   consumeRateLimit(email: string, ip: string): boolean {
     const now = Date.now();
@@ -283,9 +275,8 @@ export function hashResetToken(token: string): string {
 }
 
 /**
- * Mint a reset-link token: 256-bit random, base64url. Only its hash
- * and expiry are persisted on the user; the raw token goes in the
- * emailed link. A new request replaces any previous token.
+ * Mint a reset-link token: 256-bit random, base64url. Only its hash and
+ * expiry are persisted on the user; the raw token goes in the emailed link.
  */
 export function createResetToken(): {
   token: string;
@@ -317,8 +308,8 @@ export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 /**
  * Sign the OAuth `state` parameter (HMAC-SHA256 with the JWT secret).
- * Carries platform + optional auth-session id through the provider
- * redirect so a single registered callback URI serves every client.
+ * Carries platform + optional auth-session id through the provider redirect
+ * so a single registered callback URI serves every client.
  */
 export function signOAuthState(
   input: { platform: AuthPlatform; sessionId?: string | null },
@@ -370,12 +361,9 @@ interface AuthSession {
 }
 
 /**
- * In-memory sessions for the desktop OAuth flow: the desktop app
- * creates a session, opens the start URL in the system browser, and
- * polls until the provider callback completes the session. The token
- * (or error) is returned exactly once, then the session is consumed.
- * Session ids are 256-bit random — knowing the id is what authorizes
- * polling, so treat it like a secret. Single-instance only.
+ * In-memory sessions for the desktop OAuth flow: the desktop app creates a
+ * session, opens the start URL in the system browser, and polls until the
+ * provider callback completes the session.
  */
 export class AuthSessionStore {
   private sessions = new Map<string, AuthSession>();
@@ -427,8 +415,8 @@ export class AuthSessionStore {
   }
 
   /**
-   * Poll a session. `complete`/`error` results are consumed (deleted)
-   * so the token is handed out exactly once. Null = unknown/expired.
+   * Poll a session. `complete`/`error` results are consumed (deleted) so the
+   * token is handed out exactly once. Null = unknown/expired.
    */
   poll(
     sessionId: string,
@@ -484,10 +472,9 @@ const CODE_EMAIL_COPY: Record<CodePurpose, { subject: string; intro: string }> =
 };
 
 /**
- * Send one transactional email via Brevo's HTTPS API (Render blocks
- * SMTP ports). Without BREVO_API_KEY: production → 'not_configured';
- * otherwise dev fallback (caller logs/returns the secret, never in
- * production). Throws on Brevo API/network failure.
+ * Send one email via Brevo HTTPS API (Render blocks SMTP). No BREVO_API_KEY:
+ * 'not_configured' in production, dev fallback otherwise (never in
+ * production). Throws on Brevo/network failure.
  */
 async function sendBrevoEmail(
   email: string,
@@ -551,9 +538,8 @@ function escapeHtml(value: string): string {
 
 /**
  * Send the password-reset link email. The link is
- * `${WEB_URL}/reset-password?token=…` (built by the caller) and
- * expires in 1 hour. See sendBrevoEmail for the dev fallback — in dev
- * the caller returns the token as devResetToken instead.
+ * `${WEB_URL}/reset-password?token=…` (built by the caller) and expires in 1
+ * hour.
  */
 export async function sendPasswordResetEmail(
   email: string,

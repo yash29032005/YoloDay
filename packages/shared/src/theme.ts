@@ -1,9 +1,6 @@
 /**
- * YoloDay shared theme — single source of truth for colours and typography.
- * Mobile (React Native), desktop (Tauri), and web (Astro) all use these
- * exact values. If a colour changes here, update the CSS variables in
- * apps/desktop/src/styles.css and apps/web/src/styles/global.css, and the
- * palette in apps/mobile/App.tsx, to match.
+ * Shared theme — single source of truth for colours/typography. Keep
+ * web/desktop CSS variables and the mobile palette matching these values.
  */
 export const colors = {
   black: '#0A0A0A',

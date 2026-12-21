@@ -5,6 +5,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
  * verification. Amount is fixed server-side: ₹99 lifetime = 9900 paise.
  */
 
+// Mirrors packages/shared/src/constants.ts.
 export const LIFETIME_AMOUNT_PAISE = 9900;
 export const LIFETIME_CURRENCY = 'INR';
 
@@ -20,8 +21,8 @@ function safeEqualHex(expectedHex: string, actual: unknown): boolean {
 }
 
 /**
- * Verify a Razorpay Checkout success signature:
- * HMAC-SHA256(`${razorpay_order_id}|${razorpay_payment_id}`, key_secret).
+ * Verify a Razorpay Checkout success signature: HMAC-
+ * SHA256(`${razorpay_order_id}|${razorpay_payment_id}`, key_secret).
  */
 export function verifyRazorpayCheckoutSignature(
   orderId: string,
@@ -34,9 +35,8 @@ export function verifyRazorpayCheckoutSignature(
 }
 
 /**
- * Verify a Razorpay webhook signature:
- * HMAC-SHA256(raw request body, webhook secret), sent as
- * the `x-razorpay-signature` header. Must use the exact raw bytes.
+ * Verify a Razorpay webhook signature: HMAC-SHA256(raw request body, webhook
+ * secret), sent as the `x-razorpay-signature` header.
  */
 export function verifyRazorpayWebhookSignature(
   rawBody: Buffer | string,
