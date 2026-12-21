@@ -17,6 +17,28 @@ html {
 
 body { background: var(--color-black); color: #FFFFFF; }
 
+/* Dark theme everywhere, including native controls. No <select> is used
+   today, but any future dropdown must stay readable: dark surface, white
+   text, and color-scheme: dark so the opened option list is dark too. */
+:root { color-scheme: dark; }
+
+select {
+  background-color: var(--color-surface);
+  color: #FFFFFF;
+  border: 1px solid rgb(255 255 255 / 0.15);
+}
+
+select option,
+select optgroup {
+  background-color: var(--color-surface);
+  color: #FFFFFF;
+}
+
+select option:checked {
+  background-color: var(--color-yellow);
+  color: var(--color-black);
+}
+
 ::selection { background: var(--color-yellow); color: var(--color-black); }
 
 :focus-visible {

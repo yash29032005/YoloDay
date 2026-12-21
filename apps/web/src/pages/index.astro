@@ -2,6 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
+import IntegrationBadges from '../components/IntegrationBadges.astro';
 
 // Line icons (stroke, currentColor) — no emoji, matches the app's minimal look.
 const icon = (paths: string) =>
@@ -35,7 +36,7 @@ const features = [
   },
   {
     title: 'Calendar with tags',
-    text: 'Day, Week and Month views. Custom colored tags, filter by tag, and auto-tags from Jira, Slack, Notion and Calendar.',
+    text: 'Day, Week and Month views. Custom colored tags, filter by tag, and auto-tags from your connected tools.',
     svg: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="8" cy="14" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="14" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="14" r="1" fill="currentColor" stroke="none"/>'),
   },
 ];
@@ -66,7 +67,7 @@ const faqs = [
   },
   {
     q: 'How do integrations work?',
-    a: 'Connect Google Calendar, Jira, Notion and Slack in app Settings. Their tasks land on your lock screen with the rest of your day.',
+    a: 'Connect Google Calendar, Jira, Notion and Slack in app Settings — events, tickets, pages and /yoloday commands land on your lock screen. GitHub, Confluence and Outlook connect today, with sync on the way.',
   },
   {
     q: 'Do I pay before I can use it?',
@@ -194,14 +195,10 @@ const today = [
         <div class="max-w-lg">
           <h3 class="text-lg font-bold tracking-tight">Your tools, on your lock screen</h3>
           <p class="mt-2 leading-relaxed text-white/65">
-            Connect Google Calendar, Jira, Notion and Slack in app Settings — their tasks join your day automatically, with per-app sync options like Jira project filters and Calendar range.
+            Connect your tools in app Settings — their tasks join your day automatically, with per-app sync options like Jira project filters and Calendar range.
           </p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          {['Google Calendar', 'Jira', 'Notion', 'Slack'].map((name) => (
-            <span class="rounded-full border border-white/15 bg-black px-4 py-2 text-sm font-medium">{name}</span>
-          ))}
-        </div>
+        <IntegrationBadges class="lg:max-w-md lg:justify-end" />
       </article>
     </section>
 

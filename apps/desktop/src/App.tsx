@@ -4,6 +4,7 @@ import {
   API_URL,
   ApiError,
   Countdown,
+  Device,
   Integration,
   IntegrationOptions,
   NotionDatabase,
@@ -57,7 +58,7 @@ import ScreensaverOverlay from './ScreensaverOverlay';
 import { isTauri, openExternal } from './external';
 import { setWallpaper } from './wallpaper';
 
-type View = 'today' | 'notes' | 'settings';
+type View = 'today' | 'notes' | 'tags' | 'settings';
 type ToastKind = 'success' | 'error';
 interface Toast { id: number; message: string; kind: ToastKind }
 type Phase = 'loading' | 'login' | 'paywall' | 'ready';
@@ -71,78 +72,120 @@ interface IntegrationDef {
   provider: string;
   name: string;
   hint: string;
-  /** Initial letter drawn on the brand mark. */
-  letter: string;
-  /** Brand-ish colour for the mark (no external assets). */
-  color: string;
   sync: boolean;
 }
 const INTEGRATION_DEFS: IntegrationDef[] = [
-  { provider: 'google-calendar', name: 'Google Calendar', hint: 'Events into your day', letter: 'G', color: '#6EA8FE', sync: true },
-  { provider: 'jira', name: 'Jira', hint: 'Tickets assigned to you', letter: 'J', color: '#4C9AFF', sync: true },
-  { provider: 'slack', name: 'Slack', hint: '/yoloday in Slack adds tasks', letter: 'S', color: '#C86DD7', sync: false },
-  { provider: 'notion', name: 'Notion', hint: 'Database pages with a due date', letter: 'N', color: '#E8E8E8', sync: true },
-  { provider: 'confluence', name: 'Confluence', hint: 'Connect-only for now', letter: 'C', color: '#5B9BD5', sync: false },
-  { provider: 'github', name: 'GitHub', hint: 'Connect-only for now', letter: 'G', color: '#D6D6D6', sync: false },
-  { provider: 'outlook', name: 'Outlook', hint: 'Connect-only for now', letter: 'O', color: '#28A8EA', sync: false },
+  { provider: 'google-calendar', name: 'Google Calendar', hint: 'Events into your day', sync: true },
+  { provider: 'jira', name: 'Jira', hint: 'Tickets assigned to you', sync: true },
+  { provider: 'slack', name: 'Slack', hint: '/yoloday in Slack adds tasks', sync: false },
+  { provider: 'notion', name: 'Notion', hint: 'Database pages with a due date', sync: true },
+  { provider: 'confluence', name: 'Confluence', hint: 'Connect-only for now', sync: false },
+  { provider: 'github', name: 'GitHub', hint: 'Connect-only for now', sync: false },
+  { provider: 'outlook', name: 'Outlook', hint: 'Connect-only for now', sync: false },
 ];
 
 /**
- * Simple geometric brand mark drawn inline: tinted tile, a shape that
- * hints at the app, and its initial letter. No external images.
+ * Real brand mark drawn inline (no external assets or hotlinks): each
+ * provider's glyph in its brand colours on a neutral dark tile.
+ * Glyphs use a 24x24 grid (simple-icons style); GitHub is the
+ * simple-icons path, the rest are faithful redraws of the brand marks
+ * (multi-colour where the brand is multi-colour).
  */
 function IntegrationMark({ def, size = 42 }: { def: IntegrationDef; size?: number }) {
-  const c = def.color;
-  const shape = (() => {
+  const glyph = (() => {
     switch (def.provider) {
-      case 'google-calendar': // calendar page
+      case 'google-calendar':
+        // White calendar page, blue header, red/yellow binder rings,
+        // blue "31" and a green corner fold (Google's four colours).
         return (
           <>
-            <rect x="9" y="11" width="22" height="20" rx="3" fill="none" stroke={c} strokeWidth="2.4" />
-            <path d="M9 18h22M15 8v6M25 8v6" stroke={c} strokeWidth="2.4" strokeLinecap="round" />
+            <rect x="2" y="3" width="20" height="19" rx="3" fill="#FFFFFF" />
+            <path d="M2 6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v3H2Z" fill="#4285F4" />
+            <rect x="6.4" y="1.4" width="2.2" height="4.4" rx="1.1" fill="#EA4335" />
+            <rect x="15.4" y="1.4" width="2.2" height="4.4" rx="1.1" fill="#FBBC04" />
+            <text x="11.2" y="19.6" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#4285F4">31</text>
+            <path d="M16.8 22 22 16.8v2.2a3 3 0 0 1-3 3Z" fill="#34A853" />
           </>
         );
-      case 'jira': // diamond
-        return <path d="M20 7l11 13-11 13L9 20Z" fill="none" stroke={c} strokeWidth="2.4" strokeLinejoin="round" />;
-      case 'slack': // four speech-bubble dots
+      case 'jira':
+        // Layered blue chevrons forming the Jira diamond.
         return (
           <>
-            <circle cx="14" cy="14" r="4" fill={c} opacity="0.85" />
-            <circle cx="26" cy="14" r="4" fill={c} opacity="0.55" />
-            <circle cx="14" cy="26" r="4" fill={c} opacity="0.55" />
-            <circle cx="26" cy="26" r="4" fill={c} opacity="0.85" />
+            <path d="M12 2.2 18 8.2h-2.8L12 5 8.8 8.2H6Z" fill="#4C9AFF" />
+            <path d="M4.4 9.8h2.9L12 14.5l4.7-4.7h2.9L12 17.2Z" fill="#2684FF" />
+            <path d="M8 18.2h2.2L12 20l1.8-1.8H16L12 22.2Z" fill="#0065FF" />
           </>
         );
-      case 'notion': // page outline
-        return <rect x="11" y="8" width="18" height="24" rx="2" fill="none" stroke={c} strokeWidth="2.4" />;
-      case 'confluence': // two arcs
+      case 'slack': {
+        // Four-colour pinwheel: a lozenge + dot per colour, rotated.
+        const arm = (color: string, rotate: number) => (
+          <g key={color} transform={`rotate(${rotate} 12 12)`} fill={color}>
+            <rect x="6.6" y="2.4" width="4.4" height="7.6" rx="2.2" />
+            <circle cx="14.4" cy="4.4" r="2.1" />
+          </g>
+        );
         return (
           <>
-            <path d="M27 11a11 11 0 1 0 0 18" fill="none" stroke={c} strokeWidth="2.6" strokeLinecap="round" />
-            <path d="M31 15a7 7 0 1 0 0 10" fill="none" stroke={c} strokeWidth="2.2" strokeLinecap="round" opacity="0.6" />
+            {arm('#36C5F0', 0)}
+            {arm('#2EB67D', 90)}
+            {arm('#ECB22E', 180)}
+            {arm('#E01E5A', 270)}
           </>
         );
-      case 'github': // circle (octocat silhouette is not drawable simply)
-        return <circle cx="20" cy="20" r="12" fill="none" stroke={c} strokeWidth="2.4" />;
-      case 'outlook': // envelope
+      }
+      case 'notion':
+        // Black "N" on a white page.
         return (
           <>
-            <rect x="8" y="12" width="24" height="17" rx="3" fill="none" stroke={c} strokeWidth="2.4" />
-            <path d="M9 14l11 8 11-8" fill="none" stroke={c} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            <rect x="3" y="2.4" width="18" height="19.2" rx="2.4" fill="#FFFFFF" />
+            <path d="M17.2 2.4 21 6.2h-3.8Z" fill="#D9D9D9" />
+            <path
+              d="M7.4 17.6V6.6h2.7l4.1 6.3V6.6h2.7v11h-2.7l-4.1-6.3v6.3Z"
+              fill="#111111"
+            />
+          </>
+        );
+      case 'confluence':
+        // Two interlocking blue "C" arcs.
+        return (
+          <>
+            <path
+              d="M18.9 5.9A7.6 7.6 0 1 0 20.1 15"
+              fill="none" stroke="#2684FF" strokeWidth="3.3" strokeLinecap="round"
+            />
+            <path
+              d="M5.1 18.1A7.6 7.6 0 1 0 3.9 9"
+              fill="none" stroke="#4C9AFF" strokeWidth="3.3" strokeLinecap="round"
+            />
+          </>
+        );
+      case 'github':
+        // Octocat mark (simple-icons path), white on the dark tile.
+        return (
+          <path
+            transform="translate(0.96 0.96) scale(0.92)"
+            fill="#FFFFFF"
+            d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12Z"
+          />
+        );
+      case 'outlook':
+        // Blue envelope with the "O" tile overlapping its left edge.
+        return (
+          <>
+            <rect x="6.4" y="5.2" width="15.6" height="13.6" rx="2" fill="#28A8EA" />
+            <path d="M6.4 7.2 14.2 13l7.8-5.8V7a1.8 1.8 0 0 0-1.8-1.8H8.2A1.8 1.8 0 0 0 6.4 7Z" fill="#0F6CBD" />
+            <rect x="2" y="6.8" width="10.4" height="10.4" rx="2" fill="#0A5CAB" />
+            <circle cx="7.2" cy="12" r="3" fill="none" stroke="#FFFFFF" strokeWidth="2" />
           </>
         );
       default:
-        return <circle cx="20" cy="20" r="12" fill="none" stroke={c} strokeWidth="2.4" />;
+        return <circle cx="12" cy="12" r="9" fill="none" stroke="#FFFFFF" strokeWidth="2" />;
     }
   })();
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" className="integration-mark">
-      <rect x="1" y="1" width="38" height="38" rx="10" fill={`${c}1F`} stroke={`${c}59`} />
-      {shape}
-      <text x="20" y="25" textAnchor="middle" fontSize="13" fontWeight="800"
-        fill="#FFFFFF" style={{ paintOrder: 'stroke', stroke: 'rgba(10,10,10,0.55)', strokeWidth: 3 }}>
-        {def.letter}
-      </text>
+      <rect x="1" y="1" width="38" height="38" rx="10" fill="#202020" stroke="rgba(255,255,255,0.14)" />
+      <g transform="translate(8 8)">{glyph}</g>
     </svg>
   );
 }
@@ -174,15 +217,6 @@ function tagChipStyle(hex: string, strong = false): React.CSSProperties {
     background: `${hex}${strong ? '3D' : '1F'}`,
     borderColor: `${hex}${strong ? 'B3' : '59'}`,
   };
-}
-
-function PencilIcon() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-    </svg>
-  );
 }
 
 /**
@@ -753,7 +787,7 @@ export default function App() {
   const [detailId, setDetailId] = useState<string | null>(null);
   // Tag filter for the calendar views (null = All).
   const [tagFilter, setTagFilter] = useState<string | null>(null);
-  // Settings > Tags: create form, inline rename, recolour row, delete target.
+  // Tags view: create form, inline rename, recolour row, delete target.
   const [newTagName, setNewTagName] = useState('');
   const [newTagColor, setNewTagColor] = useState<TagColor>('yellow');
   const [renamingTagId, setRenamingTagId] = useState<string | null>(null);
@@ -768,11 +802,16 @@ export default function App() {
   // logout clears them through this ref.
   const clearCollectionsRef = useRef<() => void>(() => {});
   const [dragOver, setDragOver] = useState<string | null>(null);
-  // Settings: profile edit + integrations.
-  const [editingProfile, setEditingProfile] = useState(false);
+  // Settings: profile page (edit + connected devices) + integrations.
+  const [profileOpen, setProfileOpen] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [profileAvatar, setProfileAvatar] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [devicesError, setDevicesError] = useState('');
+  const [deviceBusy, setDeviceBusy] = useState('');
+  const [disconnectDeviceTarget, setDisconnectDeviceTarget] =
+    useState<Device | null>(null);
   const [integrations, setIntegrations] = useState<Integration[] | null>(null);
   const [integrationsError, setIntegrationsError] = useState('');
   const [integrationBusy, setIntegrationBusy] = useState('');
@@ -889,6 +928,10 @@ export default function App() {
     setWebhookDetailsOpen(false);
     setWebhookConfirm(null);
     setSelectedIntegration(null);
+    setProfileOpen(false);
+    setDevices(null);
+    setDevicesError('');
+    setDisconnectDeviceTarget(null);
     setDisconnectTarget(null);
     setOptionTextDrafts({});
     setIntegrations(null);
@@ -2061,7 +2104,7 @@ export default function App() {
     showToast(`Tag "${name}" created.`);
   };
 
-  // Register names typed on a task so they appear in Settings/filter with
+  // Register names typed on a task so they appear in Tags/filter with
   // the deterministic default colour. No-op for already-registered names.
   const ensureTagsRegistered = (names: string[]) => {
     const missing = names.filter((name) => !tagByName.has(name));
@@ -2193,6 +2236,8 @@ export default function App() {
   const openToday = () => {
     setAnchor(todayKey());
     setCalMode('day');
+    setSelectedIntegration(null);
+    setProfileOpen(false);
     setView('today');
   };
   const openDay = (key: string) => {
@@ -2215,11 +2260,51 @@ export default function App() {
     }
   };
 
-  // --- Settings: profile -------------------------------------------------------
-  const startEditProfile = () => {
+  // --- Settings: profile page --------------------------------------------------
+  const loadDevices = async () => {
+    const currentToken = tokenRef.current;
+    if (!currentToken) return;
+    try {
+      const list = await api.listDevices(currentToken);
+      if (tokenRef.current !== currentToken) return;
+      setDevices(list);
+      setDevicesError('');
+    } catch (err) {
+      if (tokenRef.current !== currentToken) return;
+      if (err instanceof ApiError && err.status === 401) logout();
+      else {
+        setDevicesError(
+          err instanceof Error ? err.message : 'Could not load your devices.',
+        );
+      }
+    }
+  };
+  const openProfile = () => {
     setProfileName(user?.name ?? '');
     setProfileAvatar(user?.avatarUrl ?? '');
-    setEditingProfile(true);
+    setProfileOpen(true);
+    void loadDevices();
+  };
+  const disconnectDevice = async (device: Device) => {
+    if (!token) return;
+    setDeviceBusy(device.id);
+    try {
+      const list = await api.disconnectDevice(token, device.id);
+      setDevices(list);
+      setDevicesError('');
+      setDisconnectDeviceTarget(null);
+      showToast(`Disconnected ${device.name}.`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) logout();
+      else {
+        showToast(
+          err instanceof Error ? err.message : 'Could not disconnect the device.',
+          'error',
+        );
+      }
+    } finally {
+      setDeviceBusy('');
+    }
   };
   const saveProfile = async () => {
     if (!token || !profileName.trim()) return;
@@ -2238,7 +2323,6 @@ export default function App() {
       };
       setUser(next);
       storage.setUser(next);
-      setEditingProfile(false);
       showToast('Profile saved.');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
@@ -3240,6 +3324,139 @@ export default function App() {
     );
   };
 
+  // Settings > Profile: edit form, connected devices, account actions.
+  // A sub-view of Settings, like the integration detail page.
+  const renderProfile = () => {
+    const ownDeviceId = storage.getDeviceId();
+    const profileDirty =
+      profileName.trim() !== (user?.name ?? '')
+      || profileAvatar.trim() !== (user?.avatarUrl ?? '');
+    const deviceLabel = (device: Device) =>
+      device.platform === 'mobile'
+        ? 'Mobile'
+        : device.platform === 'desktop'
+          ? 'Laptop'
+          : device.platform || 'Device';
+    const lastSeen = (device: Device) => {
+      if (!device.lastSeenAt) return null;
+      const at = new Date(device.lastSeenAt);
+      return Number.isNaN(at.getTime())
+        ? null
+        : at.toLocaleString('en-IN', {
+          day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+        });
+    };
+    return (
+      <div className="integration-detail">
+        <button type="button" className="back-btn"
+          onClick={() => setProfileOpen(false)}>
+          <span className="back-chevron" aria-hidden="true"><ChevronIcon /></span>
+          Settings
+        </button>
+        <header className="integration-detail-head">
+          {user?.avatarUrl
+            ? <img className="avatar avatar-lg" src={user.avatarUrl} alt="" />
+            : <span className="avatar avatar-lg avatar-fallback" aria-hidden="true">{initials}</span>}
+          <div className="integration-detail-meta">
+            <h1>{user?.name || 'Your profile'}</h1>
+            {user?.email && <p className="muted small">{user.email}</p>}
+            <p className="muted small">Lifetime plan · {PRICE} once · 1 phone + 1 laptop</p>
+          </div>
+        </header>
+
+        <section className="card settings-card">
+          <h2>Profile</h2>
+          <div className="profile-form">
+            <label>
+              <span>Name</span>
+              <input value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void saveProfile()}
+                placeholder="Your name" />
+            </label>
+            <label>
+              <span>Avatar URL</span>
+              <input value={profileAvatar}
+                onChange={(e) => setProfileAvatar(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void saveProfile()}
+                placeholder="https://…" />
+            </label>
+            <div className="screensaver-actions">
+              <button className="add-btn" onClick={() => void saveProfile()}
+                disabled={profileBusy || !profileName.trim() || !profileDirty}>
+                {profileBusy ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="card settings-card">
+          <h2>Connected devices</h2>
+          <p className="muted small">Your plan covers 1 phone + 1 laptop.</p>
+          {devicesError ? (
+            <p className="gate-error">
+              {devicesError}{' '}
+              <button type="button" className="gate-link" onClick={() => void loadDevices()}>Retry</button>
+            </p>
+          ) : devices === null ? (
+            <p className="muted small">Loading devices…</p>
+          ) : devices.length === 0 ? (
+            <p className="muted small">No devices connected yet.</p>
+          ) : (
+            <div className="device-list">
+              {devices.map((device) => {
+                const isOwn = device.id === ownDeviceId;
+                const seen = lastSeen(device);
+                return (
+                  <div key={device.id} className="device-row">
+                    <span className="device-icon" aria-hidden="true">
+                      {device.platform === 'mobile' ? (
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                          stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                          <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+                          <path d="M11 18.5h2" />
+                        </svg>
+                      ) : (
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+                          stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
+                          strokeLinejoin="round">
+                          <rect x="5" y="4.5" width="14" height="10" rx="1.5" />
+                          <path d="M2.5 19.5h19l-1.8-3H4.3Z" />
+                        </svg>
+                      )}
+                    </span>
+                    <span className="device-meta">
+                      <span className="device-name">
+                        {device.name}
+                        {isOwn && <span className="device-own-pill">This device</span>}
+                      </span>
+                      <span className="muted small">
+                        {deviceLabel(device)}{seen ? ` · Last seen ${seen}` : ''}
+                      </span>
+                    </span>
+                    <button type="button" className="btn-danger device-disconnect"
+                      disabled={deviceBusy === device.id}
+                      onClick={() => setDisconnectDeviceTarget(device)}>
+                      {deviceBusy === device.id ? 'Disconnecting…' : 'Disconnect'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="card settings-card">
+          <h2>Account</h2>
+          {syncStatus && syncStatus !== 'Synced' && (
+            <p className="muted small">{syncStatus}</p>
+          )}
+          <button className="connect" onClick={logout}>Log out</button>
+        </section>
+      </div>
+    );
+  };
+
   const renderTagSwatches = (selected: TagColor, onPick: (color: TagColor) => void) => (
     <span className="tag-swatches" role="radiogroup" aria-label="Tag colour">
       {TAG_COLOR_KEYS.map((key) => (
@@ -3348,6 +3565,12 @@ export default function App() {
     (t) => visibleKeys.includes(t.date) && (!tagFilter || t.tags.includes(tagFilter)),
   );
   const visibleDone = visibleTasks.filter((t) => t.done).length;
+  // Tags page: every task with the selected tag, soonest first.
+  const tagFilterTasks = tagFilter
+    ? tasks
+      .filter((t) => t.tags.includes(tagFilter))
+      .sort((a, b) => a.date.localeCompare(b.date) || Number(a.done) - Number(b.done))
+    : [];
 
   const renderCalendar = () => (
     <>
@@ -3488,8 +3711,9 @@ export default function App() {
         </div>
         <nav>
           <button className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>Today</button>
-          <button className={view === 'notes' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setView('notes'); }}>Notes</button>
-          <button className={view === 'settings' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setView('settings'); }}>Settings</button>
+          <button className={view === 'notes' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('notes'); }}>Notes</button>
+          <button className={view === 'tags' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('tags'); }}>Tags</button>
+          <button className={view === 'settings' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('settings'); }}>Settings</button>
         </nav>
         <p className="side-date">{today}</p>
       </aside>
@@ -3574,63 +3798,14 @@ export default function App() {
           </>
         )}
 
-        {view === 'settings' && selectedIntegrationDef
-          ? renderIntegrationDetail(selectedIntegrationDef)
-          : view === 'settings' && (
+        {view === 'tags' && (
           <>
-            <header className="head"><h1>Settings</h1></header>
+            <header className="head"><h1>Tags</h1></header>
 
-            <section className="card settings-card">
-              <div className="profile-head">
-                {user?.avatarUrl
-                  ? <img className="avatar" src={user.avatarUrl} alt="" />
-                  : <span className="avatar avatar-fallback" aria-hidden="true">{initials}</span>}
-                <div className="profile-meta">
-                  <h2>{user?.name || 'Your profile'}</h2>
-                  {user?.email && <p className="muted small">{user.email}</p>}
-                  <p className="muted small">Lifetime plan · {PRICE} once · 1 phone + 1 laptop</p>
-                </div>
-                {!editingProfile && (
-                  <button type="button" className="icon-btn" aria-label="Edit profile"
-                    title="Edit profile" onClick={startEditProfile}>
-                    <PencilIcon />
-                  </button>
-                )}
-              </div>
-              {editingProfile ? (
-                <div className="profile-form">
-                  <label>
-                    <span>Name</span>
-                    <input value={profileName} autoFocus
-                      onChange={(e) => setProfileName(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && void saveProfile()}
-                      placeholder="Your name" />
-                  </label>
-                  <label>
-                    <span>Avatar URL</span>
-                    <input value={profileAvatar}
-                      onChange={(e) => setProfileAvatar(e.target.value)}
-                      placeholder="https://…" />
-                  </label>
-                  <div className="screensaver-actions">
-                    <button className="add-btn" onClick={() => void saveProfile()}
-                      disabled={profileBusy || !profileName.trim()}>
-                      {profileBusy ? 'Saving…' : 'Save'}
-                    </button>
-                    <button className="connect" onClick={() => setEditingProfile(false)}
-                      disabled={profileBusy}>Cancel</button>
-                  </div>
-                </div>
-              ) : (
-                <button className="connect" onClick={logout}>Log out</button>
-              )}
-              {syncStatus && syncStatus !== 'Synced' && <p className="muted small">{syncStatus}</p>}
-            </section>
-
-            <section className="card settings-card">
-              <h2>Tags</h2>
+            <section className="card settings-card tags-card">
+              <h2>Manage tags</h2>
               <p className="muted small">
-                Colour-code tasks. Renaming or deleting a tag updates every task.
+                Colour-code tasks. Select a tag to see its tasks. Renaming or deleting a tag updates every task.
               </p>
               <div className="tag-create">
                 <input value={newTagName} maxLength={40} placeholder="New tag"
@@ -3653,7 +3828,7 @@ export default function App() {
                       const count = tagCounts.get(def.name) ?? 0;
                       const renaming = renamingTagId === def.id;
                       return (
-                        <div key={def.id} className="tag-row">
+                        <div key={def.id} className={tagFilter === def.name ? 'tag-row tag-row-selected' : 'tag-row'}>
                           <div className="tag-row-main">
                             <button type="button" className="tag-dot-btn"
                               aria-label={`Recolour tag ${def.name}`}
@@ -3674,7 +3849,12 @@ export default function App() {
                                   if (e.key === 'Escape') setRenamingTagId(null);
                                 }} />
                             ) : (
-                              <span className="tag-row-name">{def.name}</span>
+                              <button type="button" className="tag-row-name tag-row-name-btn"
+                                aria-pressed={tagFilter === def.name}
+                                title={tagFilter === def.name ? `Clear ${def.name} filter` : `Show tasks tagged ${def.name}`}
+                                onClick={() => setTagFilter(tagFilter === def.name ? null : def.name)}>
+                                {def.name}
+                              </button>
                             )}
                             <span className="muted small">
                               {count} task{count === 1 ? '' : 's'}
@@ -3712,11 +3892,16 @@ export default function App() {
                   {allTagNames
                     .filter((name) => !tagByName.has(name))
                     .map((name) => (
-                      <div key={name} className="tag-row">
+                      <div key={name} className={tagFilter === name ? 'tag-row tag-row-selected' : 'tag-row'}>
                         <div className="tag-row-main">
                           <span className="tag-dot tag-dot-lg tag-dot-orphan"
                             style={{ background: tagHex(name, tagByName) }} />
-                          <span className="tag-row-name">{name}</span>
+                          <button type="button" className="tag-row-name tag-row-name-btn"
+                            aria-pressed={tagFilter === name}
+                            title={tagFilter === name ? `Clear ${name} filter` : `Show tasks tagged ${name}`}
+                            onClick={() => setTagFilter(tagFilter === name ? null : name)}>
+                            {name}
+                          </button>
                           <span className="muted small">
                             {tagCounts.get(name) ?? 0} task{(tagCounts.get(name) ?? 0) === 1 ? '' : 's'}
                           </span>
@@ -3734,6 +3919,65 @@ export default function App() {
                 </div>
               )}
             </section>
+
+            {tagFilter ? (
+              <section className="card settings-card tags-card">
+                <div className="notes-head">
+                  <h2>Tasks tagged &ldquo;{tagFilter}&rdquo;</h2>
+                  <button type="button" className="connect"
+                    onClick={() => setTagFilter(null)}>
+                    Clear filter
+                  </button>
+                </div>
+                {tagFilterTasks.length === 0 ? (
+                  <p className="muted small">No tasks tagged &ldquo;{tagFilter}&rdquo; yet.</p>
+                ) : (
+                  <div className="tag-task-list">
+                    {tagFilterTasks.map((t) => (
+                      <div key={t.id} className="tag-task-row">
+                        {renderTask(t)}
+                        <span className="muted small tag-task-date">
+                          {t.date === todayKey() ? 'Today' : shortDate(t.date)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <p className="muted small">Select a tag above to see its tasks here.</p>
+            )}
+          </>
+        )}
+
+        {view === 'settings' && selectedIntegrationDef
+          ? renderIntegrationDetail(selectedIntegrationDef)
+          : view === 'settings' && profileOpen
+            ? renderProfile()
+            : view === 'settings' && (
+          <>
+            <header className="head"><h1>Settings</h1></header>
+
+            <button type="button" className="card settings-card profile-card"
+              onClick={openProfile}
+              aria-label={`Profile: ${user?.name || 'Your profile'}`}>
+              <span className="profile-head">
+                {user?.avatarUrl
+                  ? <img className="avatar" src={user.avatarUrl} alt="" />
+                  : <span className="avatar avatar-fallback" aria-hidden="true">{initials}</span>}
+                <span className="profile-meta">
+                  <span className="profile-card-name">{user?.name || 'Your profile'}</span>
+                  {user?.email && <span className="muted small">{user.email}</span>}
+                  <span className="muted small">Lifetime plan · {PRICE} once · 1 phone + 1 laptop</span>
+                  {syncStatus && syncStatus !== 'Synced' && (
+                    <span className="muted small">{syncStatus}</span>
+                  )}
+                </span>
+                <span className="integration-card-chevron" aria-hidden="true">
+                  <ChevronIcon />
+                </span>
+              </span>
+            </button>
 
             <section className="card settings-card">
               <h2>Integrations</h2>
@@ -3920,11 +4164,15 @@ export default function App() {
                 your desktop background. Updates when they change, including
                 from your phone.
               </p>
-              <label className="wallpaper-toggle">
-                <input type="checkbox" checked={wallpaperOn}
-                  onChange={(e) => toggleWallpaper(e.target.checked)} />
+              <div className="toggle-row">
                 <span>Keep wallpaper updated</span>
-              </label>
+                <button type="button" role="switch" aria-checked={wallpaperOn}
+                  aria-label="Keep wallpaper updated"
+                  className={wallpaperOn ? 'switch switch-on' : 'switch'}
+                  onClick={() => toggleWallpaper(!wallpaperOn)}>
+                  <span className="switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
               <button className="connect" onClick={() => void applyWallpaper(true)} disabled={wallpaperBusy}>
                 {wallpaperBusy ? 'Setting…' : 'Set wallpaper now'}
               </button>
@@ -3936,11 +4184,15 @@ export default function App() {
                 Fullscreen tasks, nearest countdown and pinned note when
                 this computer is idle. Move the mouse or press a key to dismiss.
               </p>
-              <label className="wallpaper-toggle">
-                <input type="checkbox" checked={overlayPrefs.on}
-                  onChange={(e) => updateOverlayPrefs({ ...overlayPrefs, on: e.target.checked })} />
+              <div className="toggle-row">
                 <span>Show screensaver when idle</span>
-              </label>
+                <button type="button" role="switch" aria-checked={overlayPrefs.on}
+                  aria-label="Show screensaver when idle"
+                  className={overlayPrefs.on ? 'switch switch-on' : 'switch'}
+                  onClick={() => updateOverlayPrefs({ ...overlayPrefs, on: !overlayPrefs.on })}>
+                  <span className="switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
               <label className="screensaver-delay">
                 <span>Idle delay</span>
                 <select value={overlayPrefs.minutes}
@@ -4027,6 +4279,34 @@ export default function App() {
                     void disconnectIntegration(provider);
                   }}>
                   Disconnect
+                </button>
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+      {disconnectDeviceTarget && (
+        <div className="modal-backdrop" onClick={() => setDisconnectDeviceTarget(null)}>
+          <div className="modal" role="alertdialog" aria-modal="true"
+            aria-label={`Disconnect ${disconnectDeviceTarget.name}`}
+            onClick={(e) => e.stopPropagation()}>
+            <h2 className="modal-confirm-title">
+              Disconnect {disconnectDeviceTarget.name}?
+            </h2>
+            <p className="muted small">
+              {disconnectDeviceTarget.id === storage.getDeviceId()
+                ? 'This is the device you are using. It will be removed from your account and will register again next time YoloDay starts on it.'
+                : 'This device will be removed from your account. It will register again next time YoloDay starts on it.'}
+            </p>
+            <div className="modal-actions">
+              <span />
+              <span className="modal-actions-right">
+                <button type="button" className="connect"
+                  onClick={() => setDisconnectDeviceTarget(null)}>Cancel</button>
+                <button type="button" className="btn-delete-confirm"
+                  disabled={deviceBusy === disconnectDeviceTarget.id}
+                  onClick={() => void disconnectDevice(disconnectDeviceTarget)}>
+                  {deviceBusy === disconnectDeviceTarget.id ? 'Disconnecting…' : 'Disconnect'}
                 </button>
               </span>
             </div>

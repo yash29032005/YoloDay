@@ -189,6 +189,34 @@ export interface User {
   [key: string]: unknown;
 }
 
+/** A connected device (GET /api/devices): 1 mobile + 1 desktop max. */
+export interface Device {
+  id: string;
+  /** 'mobile' | 'desktop' from the API; kept open for future platforms. */
+  platform: string;
+  name: string;
+  lastSeenAt?: string;
+}
+
+function parseDevices(body: unknown): Device[] {
+  const list = Array.isArray(body)
+    ? body
+    : Array.isArray((body as { devices?: unknown })?.devices)
+      ? (body as { devices: unknown[] }).devices
+      : [];
+  return list.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return [];
+    const d = raw as Record<string, unknown>;
+    if (typeof d.id !== 'string' || !d.id) return [];
+    return [{
+      id: d.id,
+      platform: typeof d.platform === 'string' ? d.platform : '',
+      name: typeof d.name === 'string' && d.name ? d.name : 'Device',
+      lastSeenAt: typeof d.lastSeenAt === 'string' ? d.lastSeenAt : undefined,
+    }];
+  });
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -910,6 +938,18 @@ export const api = {
         }),
       },
       token,
+    ),
+
+  listDevices: async (token: string): Promise<Device[]> =>
+    parseDevices(await request<unknown>('/api/devices', { method: 'GET' }, token)),
+
+  disconnectDevice: async (token: string, id: string): Promise<Device[]> =>
+    parseDevices(
+      await request<unknown>(
+        `/api/devices/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+        token,
+      ),
     ),
 
   pullTasksSnapshot: async (token: string): Promise<TasksSnapshot> => {

@@ -2,6 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
+import IntegrationBadges from '../components/IntegrationBadges.astro';
 
 // Build-time public config (Astro exposes PUBLIC_* to the browser).
 // PUBLIC_API_URL overrides the production API default in
@@ -13,11 +14,11 @@ const razorpayKeyId = import.meta.env.PUBLIC_RAZORPAY_KEY_ID ?? '';
 
 const features = [
   'Lock screen wallpaper, widget & screensaver',
-  'Day / Week / Month calendar — custom colored tags, filter by tag, auto-tags from Jira, Slack, Notion & Calendar',
+  'Day / Week / Month calendar — custom colored tags, filter by tag, auto-tags from connected tools',
   'Notes & countdowns synced — pinned note on lock screen',
   'Realtime sync — 1 mobile + 1 laptop',
   'Linux desktop wallpaper & screensaver',
-  'Integrations via app Settings (Google Calendar, Jira & more)',
+  'Integrations via app Settings',
 ];
 ---
 
@@ -45,6 +46,10 @@ const features = [
             </li>
           ))}
         </ul>
+        <div class="mt-6 border-t border-white/10 pt-5">
+          <p class="text-xs font-semibold uppercase tracking-[0.16em] text-white/50">Connect in Settings</p>
+          <IntegrationBadges compact class="mt-3" />
+        </div>
       </div>
 
       <div id="checkout" class="rounded-3xl border border-white/5 bg-surface p-7" data-razorpay-key-id={razorpayKeyId}>

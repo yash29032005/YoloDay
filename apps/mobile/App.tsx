@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   AppState,
   BackHandler,
@@ -17,6 +16,7 @@ import {
   TextInput,
   ToastAndroid,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -50,7 +50,7 @@ const debugSync = (...args: unknown[]) => { if (DEBUG_SYNC) console.log('[sync]'
 
 type Lang = 'en' | 'hi';
 type ViewMode = 'day' | 'week' | 'month';
-type Page = 'today' | 'notes' | 'settings' | 'lock' | 'privacy' | 'help' | 'language';
+type Page = 'today' | 'notes' | 'tags' | 'settings' | 'profile' | 'lock' | 'privacy' | 'help' | 'language';
 
 interface Palette {
   bg: string;
@@ -84,7 +84,7 @@ const COLORS: Palette = {
   chipOnBg: '#F7D774',
   chipOnText: '#0A0A0A',
   track: 'rgba(255,255,255,0.18)',
-  toggleOff: '#1C1C1C',
+  toggleOff: 'rgba(255,255,255,0.16)',
   shadow: '#0A0A0A',
 };
 
@@ -162,6 +162,20 @@ const STRINGS = {
     deviceLimitTitle: 'Another mobile is linked',
     deviceLimitBody: 'Your account allows 1 mobile. Replace the other mobile with this one?',
     replaceDevice: 'Replace other mobile',
+    connectedDevices: 'Connected devices',
+    thisDevice: 'This device',
+    mobileDevice: 'Mobile',
+    desktopDevice: 'Laptop',
+    lastSeen: 'Last seen {date}',
+    disconnectDevice: 'Disconnect',
+    disconnectDeviceTitle: 'Disconnect {name}?',
+    disconnectDeviceBody: 'It will need to sign in again to sync your day.',
+    disconnectCurrentBody: 'This is this phone. Disconnecting it will log you out here.',
+    deviceDisconnected: 'Device disconnected.',
+    deviceDisconnectFailed: 'Could not disconnect the device. Try again.',
+    devicesLoadFailed: 'Could not load connected devices.',
+    noDevices: 'No connected devices.',
+    retry: 'Retry',
     lockScreen: 'Lock screen',
     wallpaper: 'Auto-update wallpaper',
     widget: 'Widget',
@@ -224,6 +238,8 @@ const STRINGS = {
     noTasksWithTag: 'No tasks with this tag.',
     tagsConflict: 'Tags changed on another device — showing the latest.',
     filterByTag: 'Filter by {name}',
+    tagsScreenNote: 'Tap a tag to see its tasks. Use Edit to rename or recolor it.',
+    edit: 'Edit',
     save: 'Save',
     cancel: 'Cancel',
     deleteTask: 'Delete task',
@@ -356,7 +372,7 @@ const STRINGS = {
       { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. Sign in, unlock Lifetime once (₹99), and your day syncs across 1 mobile + 1 laptop.' },
       { h: 'Adding tasks', b: 'Type in the Add a task field and tap Add — the task lands on the day you are viewing. Tap the circle to tick a task off; tap the task itself to edit its title, date, or tags. Your tasks are saved automatically on this device and synced to your account.' },
       { h: 'Day, Week, Month', b: 'Switch views at the top, like a calendar. Day shows one day, Week shows seven, and Month shows the whole month with dots on busy days. Tap any day in Week or Month to open it. Long-press a task to move it to tomorrow or another day.' },
-      { h: 'Tags', b: 'Tags are colored labels like work or home. Tap a tag on a task to filter by it, and create, rename or recolor tags in Settings > Tags. Tasks from Jira, Slack, Notion and Calendar are tagged automatically.' },
+      { h: 'Tags', b: 'Tags are colored labels like work or home. Tap a tag on a task to filter by it, and create, rename or recolor tags from Tags, next to Notes. Tasks from Jira, Slack, Notion and Calendar are tagged automatically.' },
       { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app — tapping the widget or screensaver opens YoloDay. The wallpaper refreshes automatically when your tasks change.' },
       { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance. Tap it to open YoloDay and tick tasks. Long-press your home screen, choose Widgets, and select YoloDay.' },
       { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. Tap it to open YoloDay and tick tasks. Turn it on in Android Settings > Display > Screen saver > YoloDay.' },
@@ -438,6 +454,20 @@ const STRINGS = {
     deviceLimitTitle: 'एक अन्य मोबाइल जुड़ा है',
     deviceLimitBody: 'आपके खाते में 1 मोबाइल अनुमत है। अन्य मोबाइल को इससे बदलें?',
     replaceDevice: 'अन्य मोबाइल बदलें',
+    connectedDevices: 'जुड़े डिवाइस',
+    thisDevice: 'यह डिवाइस',
+    mobileDevice: 'मोबाइल',
+    desktopDevice: 'लैपटॉप',
+    lastSeen: 'अंतिम बार {date}',
+    disconnectDevice: 'डिस्कनेक्ट करें',
+    disconnectDeviceTitle: '{name} डिस्कनेक्ट करें?',
+    disconnectDeviceBody: 'आपका दिन सिंक करने के लिए इसे फिर साइन इन करना होगा।',
+    disconnectCurrentBody: 'यह यही फ़ोन है। इसे डिस्कनेक्ट करने से आप यहाँ लॉग आउट हो जाएँगे।',
+    deviceDisconnected: 'डिवाइस डिस्कनेक्ट हो गया।',
+    deviceDisconnectFailed: 'डिवाइस डिस्कनेक्ट नहीं हुआ। फिर प्रयास करें।',
+    devicesLoadFailed: 'जुड़े डिवाइस लोड नहीं हुए।',
+    noDevices: 'कोई जुड़ा डिवाइस नहीं है।',
+    retry: 'फिर प्रयास करें',
     lockScreen: 'लॉक स्क्रीन',
     wallpaper: 'वॉलपेपर अपने आप बदलें',
     widget: 'विजेट',
@@ -500,6 +530,8 @@ const STRINGS = {
     noTasksWithTag: 'इस टैग का कोई कार्य नहीं है।',
     tagsConflict: 'टैग दूसरे डिवाइस पर बदले — नवीनतम दिखा रहे हैं।',
     filterByTag: '{name} से फ़िल्टर करें',
+    tagsScreenNote: 'कार्य देखने के लिए टैग पर टैप करें। नाम या रंग बदलने के लिए बदलें उपयोग करें।',
+    edit: 'बदलें',
     save: 'सहेजें',
     cancel: 'रद्द करें',
     deleteTask: 'कार्य हटाएँ',
@@ -632,7 +664,7 @@ const STRINGS = {
       { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। साइन इन करें, एक बार Lifetime (₹99) अनलॉक करें, और आपका दिन 1 मोबाइल + 1 लैपटॉप पर सिंक रहेगा।' },
       { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें और जोड़ें पर टैप करें — कार्य उसी दिन में जुड़ेगा जो आप देख रहे हैं। टिक करने के लिए गोले पर टैप करें; शीर्षक, तारीख़ या टैग बदलने के लिए कार्य पर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
       { h: 'दिन, सप्ताह, महीना', b: 'ऊपर से कैलेंडर की तरह दृश्य बदलें। दिन एक दिन, सप्ताह सात दिन और महीना पूरा महीना दिखाता है। सप्ताह या महीने में किसी दिन पर टैप करके उसे खोलें। कार्य को कल या दूसरे दिन ले जाने के लिए उसे देर तक दबाएँ।' },
-      { h: 'टैग', b: 'टैग work या home जैसे रंगीन लेबल हैं। फ़िल्टर करने के लिए कार्य पर टैग टैप करें, और सेटिंग्स > टैग में टैग बनाएँ, नाम या रंग बदलें। Jira, Slack, Notion और Calendar के कार्य अपने आप टैग होते हैं।' },
+      { h: 'टैग', b: 'टैग work या home जैसे रंगीन लेबल हैं। फ़िल्टर करने के लिए कार्य पर टैग टैप करें, और नोट्स के पास टैग में टैग बनाएँ, नाम या रंग बदलें। Jira, Slack, Notion और Calendar के कार्य अपने आप टैग होते हैं।' },
       { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप में टिक करें — विजेट या स्क्रीनसेवर पर टैप करने से YoloDay खुलेगा। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
       { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
       { h: 'स्क्रीनसेवर', b: 'फ़ोन चार्ज होते समय स्क्रीनसेवर आपका दिन पूरी स्क्रीन पर दिखाता है। कार्य टिक करने के लिए टैप करके YoloDay खोलें। इसे Android Settings > Display > Screen saver > YoloDay में चालू करें।' },
@@ -793,6 +825,38 @@ interface User {
   avatarUrl?: string;
   entitlement?: { lifetime?: boolean };
   lifetime?: boolean;
+}
+
+interface ConnectedDevice {
+  id: string;
+  platform: string;
+  name: string;
+  lastSeenAt?: string;
+  current?: boolean;
+}
+
+/** GET /api/devices -> { devices: [{id, platform, name, lastSeenAt}] }. */
+function normalizeDevices(data: unknown): ConnectedDevice[] {
+  const raw =
+    data && typeof data === 'object' && Array.isArray((data as { devices?: unknown }).devices)
+      ? ((data as { devices: unknown[] }).devices)
+      : Array.isArray(data)
+        ? data
+        : [];
+  const devices: ConnectedDevice[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    if (typeof obj.id !== 'string' || !obj.id) continue;
+    devices.push({
+      id: obj.id,
+      platform: typeof obj.platform === 'string' ? obj.platform : '',
+      name: typeof obj.name === 'string' ? obj.name : '',
+      lastSeenAt: typeof obj.lastSeenAt === 'string' ? obj.lastSeenAt : undefined,
+      current: obj.current === true || obj.isCurrent === true,
+    });
+  }
+  return devices;
 }
 
 function isLifetime(user: User | null): boolean {
@@ -1173,7 +1237,7 @@ function normalizeTagDef(raw: unknown): TagDef | null {
   };
 }
 
-/** Alphabetical, so Settings and the filter row are stable. */
+/** Alphabetical, so the Tags screen and the filter row are stable. */
 function sortTagDefs(tags: TagDef[]): TagDef[] {
   return [...tags].sort(
     (a, b) => a.name.localeCompare(b.name) || a.createdAt - b.createdAt,
@@ -1262,21 +1326,228 @@ interface IntegrationDef {
   key: string;
   label: string;
   aliases: string[];
-  /** Brand mark: initial letter(s) on a colored rounded square (no assets). */
-  mark: string;
-  markBg: string;
-  markText: string;
 }
 
 const INTEGRATION_DEFS: IntegrationDef[] = [
-  { key: 'google-calendar', label: 'Google Calendar', aliases: ['googlecalendar', 'google', 'gcal'], mark: 'G', markBg: '#4285F4', markText: '#FFFFFF' },
-  { key: 'jira', label: 'Jira', aliases: ['jira', 'atlassianjira'], mark: 'J', markBg: '#2684FF', markText: '#FFFFFF' },
-  { key: 'slack', label: 'Slack', aliases: ['slack'], mark: 'S', markBg: '#611F69', markText: '#FFFFFF' },
-  { key: 'confluence', label: 'Confluence', aliases: ['confluence', 'atlassianconfluence'], mark: 'C', markBg: '#1868DB', markText: '#FFFFFF' },
-  { key: 'notion', label: 'Notion', aliases: ['notion'], mark: 'N', markBg: '#FFFFFF', markText: '#0A0A0A' },
-  { key: 'github', label: 'GitHub', aliases: ['github'], mark: 'GH', markBg: '#24292F', markText: '#FFFFFF' },
-  { key: 'outlook', label: 'Outlook', aliases: ['outlook', 'microsoftoutlook', 'microsoft'], mark: 'O', markBg: '#0078D4', markText: '#FFFFFF' },
+  { key: 'google-calendar', label: 'Google Calendar', aliases: ['googlecalendar', 'google', 'gcal'] },
+  { key: 'jira', label: 'Jira', aliases: ['jira', 'atlassianjira'] },
+  { key: 'slack', label: 'Slack', aliases: ['slack'] },
+  { key: 'confluence', label: 'Confluence', aliases: ['confluence', 'atlassianconfluence'] },
+  { key: 'notion', label: 'Notion', aliases: ['notion'] },
+  { key: 'github', label: 'GitHub', aliases: ['github'] },
+  { key: 'outlook', label: 'Outlook', aliases: ['outlook', 'microsoftoutlook', 'microsoft'] },
 ];
+
+/**
+ * Brand glyphs drawn with Views/Text in brand colors — no image assets,
+ * no hotlinks, and no react-native-svg (not a dependency; adding it would
+ * need a native EAS rebuild). Each glyph is laid out on a 48-unit grid and
+ * scaled to `size`, so the grid card (40) and detail hero (56) match.
+ * Notion's serif N and Outlook's O are the brands' own letterforms; the
+ * rest are their geometric marks (Calendar page, Jira chevrons, Slack
+ * pinwheel, Confluence chevrons, GitHub Octocat head).
+ */
+function IntegrationBrandIcon({
+  providerKey,
+  size,
+}: {
+  providerKey: string;
+  size: number;
+}) {
+  const u = size / 48;
+  const box = (
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+    backgroundColor: string,
+    borderRadius = 0,
+    extra: ViewStyle = {},
+  ): ViewStyle => ({
+    position: 'absolute',
+    left: left * u,
+    top: top * u,
+    width: width * u,
+    height: height * u,
+    backgroundColor,
+    borderRadius: borderRadius * u,
+    ...extra,
+  });
+  const bar = (
+    left: number,
+    top: number,
+    width: number,
+    color: string,
+    rotate: string,
+    thickness = 5,
+  ): ViewStyle =>
+    box(left, top, width, thickness, color, thickness / 2, {
+      transform: [{ rotate }],
+    });
+  // Upward chevron (Jira): two bars meeting at the top centre.
+  const chevronUp = (cx: number, top: number, color: string, key: string) => (
+    <View key={key}>
+      <View style={bar(cx - 11, top + 5, 13, color, '-42deg')} />
+      <View style={bar(cx - 2, top + 5, 13, color, '42deg')} />
+    </View>
+  );
+
+  let tileBg = '#1C1C1C';
+  let glyph: React.ReactNode = null;
+  switch (providerKey) {
+    case 'google-calendar':
+      tileBg = '#FFFFFF';
+      glyph = (
+        <>
+          {/* Multicolor calendar frame around a white page. */}
+          <View style={box(6, 5, 30, 6, '#4285F4', 3)} />
+          <View style={box(33, 5, 9, 9, '#FBBC04', 3)} />
+          <View style={box(37, 11, 6, 26, '#34A853', 3)} />
+          <View style={box(12, 37, 31, 6, '#34A853', 3)} />
+          <View style={box(5, 34, 9, 9, '#EA4335', 3)} />
+          <View style={box(5, 11, 6, 26, '#4285F4', 3)} />
+          <Text
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: 14 * u,
+              textAlign: 'center',
+              fontSize: 17 * u,
+              fontWeight: '700',
+              color: '#4285F4',
+            }}
+          >
+            31
+          </Text>
+        </>
+      );
+      break;
+    case 'jira':
+      tileBg = '#0747A6';
+      glyph = (
+        <>
+          {chevronUp(24, 7, '#FFFFFF', 'j1')}
+          {chevronUp(24, 18, '#B3D4FF', 'j2')}
+          {chevronUp(24, 29, '#4C9AFF', 'j3')}
+        </>
+      );
+      break;
+    case 'slack':
+      tileBg = '#FFFFFF';
+      glyph = (
+        <>
+          {/* Four speech-bubble lozenges: pill + dot, pinwheel layout. */}
+          <View style={box(15, 6, 8, 17, '#E01E5A', 4)} />
+          <View style={box(15, 25, 8, 8, '#E01E5A', 4)} />
+          <View style={box(25, 15, 17, 8, '#2EB67D', 4)} />
+          <View style={box(25, 25, 8, 8, '#2EB67D', 4)} />
+          <View style={box(25, 25, 8, 17, '#36C5F0', 4)} />
+          <View style={box(25, 15, 8, 8, '#36C5F0', 4)} />
+          <View style={box(6, 25, 17, 8, '#ECB22E', 4)} />
+          <View style={box(15, 15, 8, 8, '#ECB22E', 4)} />
+        </>
+      );
+      break;
+    case 'confluence':
+      tileBg = '#1868DB';
+      glyph = (
+        <>
+          {/* Two interlocking chevrons facing each other. */}
+          <View style={bar(6, 14, 14, '#FFFFFF', '48deg', 6)} />
+          <View style={bar(6, 28, 14, '#FFFFFF', '-48deg', 6)} />
+          <View style={bar(28, 14, 14, '#B3D4FF', '-48deg', 6)} />
+          <View style={bar(28, 28, 14, '#B3D4FF', '48deg', 6)} />
+        </>
+      );
+      break;
+    case 'notion':
+      tileBg = '#FFFFFF';
+      glyph = (
+        <>
+          <View
+            style={box(7, 6, 34, 36, 'transparent', 4, {
+              borderWidth: Math.max(1.5, 2.5 * u),
+              borderColor: '#0A0A0A',
+            })}
+          />
+          <Text
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: 9 * u,
+              textAlign: 'center',
+              fontFamily: 'serif',
+              fontSize: 27 * u,
+              fontWeight: '900',
+              color: '#0A0A0A',
+            }}
+          >
+            N
+          </Text>
+        </>
+      );
+      break;
+    case 'github':
+      tileBg = '#24292F';
+      glyph = (
+        <>
+          {/* Octocat head: ears, round head, eyes, tentacle notch. */}
+          <View style={box(12, 9, 9, 9, '#FFFFFF', 2, { transform: [{ rotate: '45deg' }] })} />
+          <View style={box(27, 9, 9, 9, '#FFFFFF', 2, { transform: [{ rotate: '45deg' }] })} />
+          <View style={box(11, 14, 26, 26, '#FFFFFF', 13)} />
+          <View style={box(18, 25, 3.5, 5, '#24292F', 2)} />
+          <View style={box(26.5, 25, 3.5, 5, '#24292F', 2)} />
+          <View style={box(20.5, 37, 7, 6, '#24292F', 3.5)} />
+        </>
+      );
+      break;
+    case 'outlook':
+      tileBg = '#0A64C2';
+      glyph = (
+        <>
+          {/* Envelope behind the blue O square. */}
+          <View style={box(17, 13, 26, 22, '#D6EEFC', 3)} />
+          <View style={bar(20, 15, 14, '#0078D4', '28deg', 3)} />
+          <View style={bar(28, 15, 14, '#0078D4', '-28deg', 3)} />
+          <View style={box(5, 11, 24, 26, '#0078D4', 4)} />
+          <Text
+            style={{
+              position: 'absolute',
+              left: 5 * u,
+              width: 24 * u,
+              top: 14 * u,
+              textAlign: 'center',
+              fontSize: 19 * u,
+              fontWeight: '800',
+              color: '#FFFFFF',
+            }}
+          >
+            O
+          </Text>
+        </>
+      );
+      break;
+    default:
+      glyph = <View style={box(14, 14, 20, 20, '#F7D774', 6)} />;
+  }
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size * 0.27,
+        overflow: 'hidden',
+        backgroundColor: tileBg,
+      }}
+    >
+      {glyph}
+    </View>
+  );
+}
 
 /** Providers whose items actually sync; the rest are connect-only (Slack
  *  adds tasks via /yoloday instead of syncing). */
@@ -1379,10 +1650,6 @@ function defaultIntegrations(): IntegrationState[] {
     missingEnv: [],
     options: defaultIntegrationOptions(def.key),
   }));
-}
-
-function integrationDef(key: string): IntegrationDef {
-  return INTEGRATION_DEFS.find((def) => def.key === key) ?? INTEGRATION_DEFS[0];
 }
 
 function providerKeyFor(rawId: string): string | null {
@@ -1591,10 +1858,18 @@ export default function App() {
   const [tagDefs, setTagDefs] = useState<TagDef[]>([]);
   /** Active tag filter for the Day/Week/Month list; null = All. */
   const [tagFilter, setTagFilter] = useState<string | null>(null);
-  // Tag editor (Settings): null id = creating, string id = editing that one.
+  // Tag editor (Tags screen): null id = creating, string id = editing that one.
   const [tagEditor, setTagEditor] = useState<{ id: string | null } | null>(null);
   const [tagNameDraft, setTagNameDraft] = useState('');
   const [tagColorDraft, setTagColorDraft] = useState<TagColorKey>('yellow');
+  // Dark in-app confirm dialog (native Alert follows the phone theme and
+  // can render as a white sheet over the black UI).
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    body: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
   const [draft, setDraft] = useState('');
   // Note / countdown editors: null id = adding, string id = editing that one.
   const [noteEditor, setNoteEditor] = useState<{ id: string | null } | null>(null);
@@ -1618,10 +1893,12 @@ export default function App() {
   const [detailTags, setDetailTags] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState('');
   const [moveId, setMoveId] = useState<string | null>(null);
-  // Profile name editing (pencil in Settings).
-  const [editingName, setEditingName] = useState(false);
+  // Profile page (from Settings): name edit + connected devices.
   const [nameDraft, setNameDraft] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
+  const [devices, setDevices] = useState<ConnectedDevice[] | null>(null);
+  const [devicesBusy, setDevicesBusy] = useState<string | null>(null);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
   // Sync integrations (Settings only).
   const [integrations, setIntegrations] = useState<IntegrationState[]>(defaultIntegrations);
   const [integrationsBusy, setIntegrationsBusy] = useState<string | null>(null);
@@ -1826,6 +2103,8 @@ export default function App() {
     tagsLocalUpdatedAtRef.current = 0;
     tagsGateRef.current = null;
     setUser(null);
+    setDevices(null);
+    setDevicesError(null);
     // Drop native background-sync credentials + stored tasks and cancel
     // WorkManager, so a logged-out phone never keeps pulling — or showing
     // on the widget/screensaver/wallpaper — the previous account's tasks.
@@ -1954,7 +2233,6 @@ export default function App() {
     setSlackDefaultTagDraft('');
     setDetailId(null);
     setMoveId(null);
-    setEditingName(false);
     clearToasts();
     setName('');
     setViewMode('day');
@@ -2844,15 +3122,24 @@ export default function App() {
     if (page !== 'settings') setIntegrationDetailKey(null);
   }, [page]);
 
-  // Android hardware back returns from an integration detail to the grid.
+  // Android hardware back returns from an integration detail to the grid,
+  // and from the Profile page to Settings.
   useEffect(() => {
-    if (!integrationDetailKey) return;
+    if (!integrationDetailKey && page !== 'profile') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setIntegrationDetailKey(null);
+      if (integrationDetailKey) setIntegrationDetailKey(null);
+      else setPage('settings');
       return true;
     });
     return () => sub.remove();
-  }, [integrationDetailKey]);
+  }, [integrationDetailKey, page]);
+
+  // Fresh device list every time the Profile page opens.
+  useEffect(() => {
+    if (page === 'profile' && authState === 'ready') void loadDevices();
+    // loadDevices reads refs/state setters only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, authState]);
 
   // Fresh integration status every time Settings opens.
   useEffect(() => {
@@ -3537,7 +3824,7 @@ export default function App() {
     showToast(t.countdownDeleted);
   };
 
-  // --- Custom tags (Settings section + task detail) ---
+  // --- Custom tags (Tags screen + task detail) ---
 
   /** Set registry state and its ref together: gated pushes read the ref
    *  synchronously, before React re-renders and the persist effect runs. */
@@ -3661,43 +3948,39 @@ export default function App() {
     const count = tasksRef.current.filter((task) =>
       task.tags.includes(def.name),
     ).length;
-    Alert.alert(
-      t.deleteTagTitle.replace('{name}', def.name),
-      count === 0
-        ? t.deleteTagBodyNone
-        : count === 1
-          ? t.deleteTagBodyOne
-          : t.deleteTagBody.replace('{count}', String(count)),
-      [
-        { text: t.cancel, style: 'cancel' },
-        {
-          text: t.deleteTag,
-          style: 'destructive',
-          onPress: () => {
-            const now = Date.now();
-            touchTags();
-            applyTagDefs(tagDefsRef.current.filter((item) => item.id !== def.id));
-            // Remove from local tasks now; server cascade is the backstop
-            // for other devices. Registry pushes before the task list.
-            applyTasks(
-              tasksRef.current.map((task) =>
-                task.tags.includes(def.name)
-                  ? {
-                      ...task,
-                      tags: task.tags.filter((tag) => tag !== def.name),
-                      updatedAt: task.updatedAt > 0 ? now : 0,
-                    }
-                  : task,
-              ),
-            );
-            if (tagFilter === def.name) setTagFilter(null);
-            setTagEditor(null);
-            pushTagsThenTasks();
-            showToast(t.tagDeleted);
-          },
-        },
-      ],
-    );
+    // Close the editor first: two stacked Modals don't reliably show.
+    setTagEditor(null);
+    setConfirmDialog({
+      title: t.deleteTagTitle.replace('{name}', def.name),
+      body:
+        count === 0
+          ? t.deleteTagBodyNone
+          : count === 1
+            ? t.deleteTagBodyOne
+            : t.deleteTagBody.replace('{count}', String(count)),
+      confirmLabel: t.deleteTag,
+      onConfirm: () => {
+        const now = Date.now();
+        touchTags();
+        applyTagDefs(tagDefsRef.current.filter((item) => item.id !== def.id));
+        // Remove from local tasks now; server cascade is the backstop
+        // for other devices. Registry pushes before the task list.
+        applyTasks(
+          tasksRef.current.map((task) =>
+            task.tags.includes(def.name)
+              ? {
+                  ...task,
+                  tags: task.tags.filter((tag) => tag !== def.name),
+                  updatedAt: task.updatedAt > 0 ? now : 0,
+                }
+              : task,
+          ),
+        );
+        if (tagFilter === def.name) setTagFilter(null);
+        pushTagsThenTasks();
+        showToast(t.tagDeleted);
+      },
+    });
   };
 
   /** Quick date chips for the editors; the text field takes any date. */
@@ -3736,7 +4019,7 @@ export default function App() {
     setViewMode('day');
   };
 
-  /** Profile pencil: edit display name, saved via PUT /api/me. */
+  /** Profile page: edit display name, saved via PUT /api/me. */
   const saveName = async () => {
     const token = tokenRef.current;
     const trimmed = nameDraft.trim();
@@ -3773,13 +4056,87 @@ export default function App() {
           ? fresh.entitlement
           : previous?.entitlement,
       });
-      setEditingName(false);
       showToast(t.nameSaved);
     } catch {
       showToast(networkError, 'error');
     } finally {
       setProfileBusy(false);
     }
+  };
+
+  const loadDevices = async () => {
+    const token = tokenRef.current;
+    if (!token) return;
+    try {
+      const { status, data } = await apiFetch('/api/devices', { token });
+      if (tokenRef.current !== token) return;
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        setDevicesError(friendlyApiError(data, t.devicesLoadFailed));
+        return;
+      }
+      setDevicesError(null);
+      setDevices(normalizeDevices(data));
+    } catch {
+      if (tokenRef.current === token) setDevicesError(networkError);
+    }
+  };
+
+  /** Friendly device label: registration names are often just the OS. */
+  const deviceLabel = (device: ConnectedDevice): string => {
+    const raw = device.name.trim();
+    if (!raw || /^(android|ios)$/i.test(raw)) return t.mobileDevice;
+    if (/^(linux|windows|macos|darwin)$/i.test(raw)) return t.desktopDevice;
+    return raw;
+  };
+
+  const isCurrentDevice = (device: ConnectedDevice): boolean =>
+    device.current === true || device.id === deviceIdRef.current;
+
+  const disconnectDevice = (device: ConnectedDevice) => {
+    const current = isCurrentDevice(device);
+    // Always confirm; disconnecting this phone also logs it out.
+    setConfirmDialog({
+      title: t.disconnectDeviceTitle.replace('{name}', deviceLabel(device)),
+      body: current ? t.disconnectCurrentBody : t.disconnectDeviceBody,
+      confirmLabel: t.disconnectDevice,
+      onConfirm: () => {
+        void (async () => {
+          const token = tokenRef.current;
+          if (!token || devicesBusy) return;
+          setDevicesBusy(device.id);
+          try {
+            const { status, data } = await apiFetch(
+              `/api/devices/${encodeURIComponent(device.id)}`,
+              { method: 'DELETE', token },
+            );
+            if (status === 401) {
+              await logout();
+              return;
+            }
+            if (status < 200 || status >= 300) {
+              showToast(friendlyApiError(data, t.deviceDisconnectFailed), 'error');
+              return;
+            }
+            const remaining = normalizeDevices(data);
+            setDevices(
+              remaining.length > 0 || Array.isArray(data?.devices)
+                ? remaining
+                : (devices ?? []).filter((item) => item.id !== device.id),
+            );
+            showToast(t.deviceDisconnected);
+            if (current) await logout();
+          } catch {
+            showToast(networkError, 'error');
+          } finally {
+            setDevicesBusy(null);
+          }
+        })();
+      },
+    });
   };
 
   const loadIntegrations = async (): Promise<IntegrationState[] | null> => {
@@ -3896,21 +4253,21 @@ export default function App() {
 
   // Rotate/revoke break any app already using the URL, so confirm first.
   const confirmRotateWebhook = () => {
-    Alert.alert(t.webhookRotateTitle, t.webhookRotateBody, [
-      { text: t.cancel, style: 'cancel' },
-      { text: t.webhookRotate, onPress: () => void createWebhook() },
-    ]);
+    setConfirmDialog({
+      title: t.webhookRotateTitle,
+      body: t.webhookRotateBody,
+      confirmLabel: t.webhookRotate,
+      onConfirm: () => void createWebhook(),
+    });
   };
 
   const confirmRevokeWebhook = () => {
-    Alert.alert(t.webhookRevokeTitle, t.webhookRevokeBody, [
-      { text: t.cancel, style: 'cancel' },
-      {
-        text: t.webhookRevoke,
-        style: 'destructive',
-        onPress: () => void revokeWebhook(),
-      },
-    ]);
+    setConfirmDialog({
+      title: t.webhookRevokeTitle,
+      body: t.webhookRevokeBody,
+      confirmLabel: t.webhookRevoke,
+      onConfirm: () => void revokeWebhook(),
+    });
   };
 
   const shareWebhookText = async (text: string) => {
@@ -4226,7 +4583,7 @@ export default function App() {
   const detailTask = detailId ? tasks.find((task) => task.id === detailId) : undefined;
   const moveTaskItem = moveId ? tasks.find((task) => task.id === moveId) : undefined;
   const sortedTagDefs = sortTagDefs(tagDefs);
-  // Task count per tag name, across all tasks (filter row + Settings).
+  // Task count per tag name, across all tasks (filter row + Tags screen).
   const tagCounts = new Map<string, number>();
   for (const task of tasks) {
     for (const tag of task.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
@@ -4246,9 +4603,29 @@ export default function App() {
     if (!tagFilterValid) setTagFilter(null);
   }, [tagFilterValid]);
 
+  /**
+   * Tap a tag on the Tags screen: land on the Day list filtered by it,
+   * on the nearest day that actually has such a task (today if any,
+   * else the next upcoming, else the most recent past) so the filtered
+   * list is never empty when the tag has tasks.
+   */
+  const openTagTasks = (name: string) => {
+    const dates = tasks
+      .filter((task) => task.tags.includes(name))
+      .map((task) => task.date)
+      .sort();
+    const target =
+      dates.find((date) => date >= todayKey) ?? dates[dates.length - 1];
+    if (target) setSelectedDate(target);
+    setViewMode('day');
+    setTagFilter(name);
+    setPage('today');
+  };
+
   /** One task row: circle ticks, title tap edits, long-press moves.
-   *  Up to 3 small tag chips under the title (+N opens the detail);
-   *  tapping a chip filters the list by that tag. */
+   *  Up to 2 tag chips inline beside the title on the same line (+N
+   *  opens the detail); the title truncates first, then chip labels.
+   *  Tapping a chip filters the list by that tag. */
   const renderTaskRow = (task: Task, i: number) => (
     <View key={task.id} style={[styles.task, i > 0 && styles.taskDivider]}>
       <Pressable
@@ -4262,49 +4639,61 @@ export default function App() {
         {task.done ? <Text style={styles.tick}>✓</Text> : null}
       </Pressable>
       <View style={styles.taskBody}>
-        <Pressable
-          onPress={() => openDetail(task)}
-          onLongPress={() => setMoveId(task.id)}
-          delayLongPress={350}
-        >
-          <Text style={[styles.taskText, task.done && styles.taskDone]}>{task.title}</Text>
-          {task.source ? <Text style={styles.taskSource}>{task.source}</Text> : null}
-        </Pressable>
-        {task.tags.length > 0 ? (
-          <View style={styles.tagChipsRow}>
-            {task.tags.slice(0, 3).map((tag) => {
-              const hex = tagColorHex(tag, tagDefs);
-              return (
+        <View style={styles.taskTitleRow}>
+          <Pressable
+            onPress={() => openDetail(task)}
+            onLongPress={() => setMoveId(task.id)}
+            delayLongPress={350}
+            accessibilityLabel={task.title}
+            style={styles.taskTitleWrap}
+          >
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[styles.taskText, task.done && styles.taskDone]}
+            >
+              {task.title}
+            </Text>
+          </Pressable>
+          {task.tags.length > 0 ? (
+            <View style={styles.tagChipsRow}>
+              {task.tags.slice(0, 2).map((tag) => {
+                const hex = tagColorHex(tag, tagDefs);
+                return (
+                  <Pressable
+                    key={tag}
+                    onPress={() => setTagFilter(tag)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: tagFilter === tag }}
+                    accessibilityLabel={t.filterByTag.replace('{name}', tag)}
+                    style={[
+                      styles.tagChip,
+                      { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
+                    ]}
+                  >
+                    <View style={[styles.tagDot, { backgroundColor: hex }]} />
+                    <Text numberOfLines={1} ellipsizeMode="tail" style={styles.tagChipText}>
+                      {tag}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {task.tags.length > 2 ? (
                 <Pressable
-                  key={tag}
-                  onPress={() => setTagFilter(tag)}
+                  onPress={() => openDetail(task)}
                   hitSlop={4}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: tagFilter === tag }}
-                  accessibilityLabel={t.filterByTag.replace('{name}', tag)}
-                  style={[
-                    styles.tagChip,
-                    { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
-                  ]}
+                  accessibilityLabel={t.tags}
+                  style={styles.tagChipMore}
                 >
-                  <View style={[styles.tagDot, { backgroundColor: hex }]} />
-                  <Text style={styles.tagChipText}>{tag}</Text>
+                  <Text style={styles.tagChipMoreText}>+{task.tags.length - 2}</Text>
                 </Pressable>
-              );
-            })}
-            {task.tags.length > 3 ? (
-              <Pressable
-                onPress={() => openDetail(task)}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel={t.tags}
-                style={styles.tagChipMore}
-              >
-                <Text style={styles.tagChipMoreText}>+{task.tags.length - 3}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+        {task.source ? <Text style={styles.taskSource}>{task.source}</Text> : null}
       </View>
     </View>
   );
@@ -4391,6 +4780,9 @@ export default function App() {
                   <>
                     <Text style={styles.authHeading}>{t.signIn}</Text>
                     <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={c.yellow}
+                      cursorColor={c.yellow}
                       value={email}
                       onChangeText={setEmail}
                       placeholder={t.email}
@@ -4403,6 +4795,9 @@ export default function App() {
                       style={styles.authInput}
                     />
                     <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={c.yellow}
+                      cursorColor={c.yellow}
                       value={password}
                       onChangeText={setPassword}
                       placeholder={t.password}
@@ -4451,6 +4846,9 @@ export default function App() {
                   <>
                     <Text style={styles.authHeading}>{t.createAccount}</Text>
                     <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={c.yellow}
+                      cursorColor={c.yellow}
                       value={authName}
                       onChangeText={setAuthName}
                       placeholder={t.name}
@@ -4461,6 +4859,9 @@ export default function App() {
                       style={styles.authInput}
                     />
                     <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={c.yellow}
+                      cursorColor={c.yellow}
                       value={email}
                       onChangeText={setEmail}
                       placeholder={t.email}
@@ -4473,6 +4874,9 @@ export default function App() {
                       style={styles.authInput}
                     />
                     <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={c.yellow}
+                      cursorColor={c.yellow}
                       value={password}
                       onChangeText={setPassword}
                       placeholder={t.password}
@@ -4518,6 +4922,9 @@ export default function App() {
                       {t.codeSentTo.replace('{email}', email.trim().toLowerCase())}
                     </Text>
                     <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={c.yellow}
+                      cursorColor={c.yellow}
                       value={code}
                       onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
                       placeholder={t.code}
@@ -4567,6 +4974,9 @@ export default function App() {
                     <Text style={styles.authHeading}>{t.resetTitle}</Text>
                     <Text style={styles.authSubtext}>{t.forgotBody}</Text>
                     <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={c.yellow}
+                      cursorColor={c.yellow}
                       value={email}
                       onChangeText={setEmail}
                       placeholder={t.email}
@@ -4716,26 +5126,9 @@ export default function App() {
     return { notConfigured, label: t.notConnected, dotStyle: styles.statusDotGray };
   };
 
-  const renderIntegrationMark = (item: IntegrationState, large?: boolean) => {
-    const def = integrationDef(item.key);
-    return (
-      <View
-        style={[
-          large ? styles.integrationMarkLarge : styles.integrationMark,
-          { backgroundColor: def.markBg },
-        ]}
-      >
-        <Text
-          style={[
-            large ? styles.integrationMarkTextLarge : styles.integrationMarkText,
-            { color: def.markText },
-          ]}
-        >
-          {def.mark}
-        </Text>
-      </View>
-    );
-  };
+  const renderIntegrationMark = (item: IntegrationState, large?: boolean) => (
+    <IntegrationBrandIcon providerKey={item.key} size={large ? 56 : 40} />
+  );
 
   const renderIntegrationCard = (item: IntegrationState) => {
     const status = integrationStatusOf(item);
@@ -4848,6 +5241,9 @@ export default function App() {
           <View style={styles.integrationOptionBlock}>
             <Text style={styles.integrationOptionLabel}>{t.jiraProjectFilter}</Text>
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={jiraProjectFilterDraft}
               onChangeText={setJiraProjectFilterDraft}
               onBlur={saveProjectFilter}
@@ -4914,6 +5310,9 @@ export default function App() {
           <View style={[styles.integrationOptionBlock, styles.rowDivider]}>
             <Text style={styles.integrationOptionLabel}>{t.slackDefaultTag}</Text>
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={slackDefaultTagDraft}
               onChangeText={setSlackDefaultTagDraft}
               onBlur={saveDefaultTag}
@@ -5109,6 +5508,9 @@ export default function App() {
           <View style={styles.sectionCard}>
             <View style={styles.integrationSlackLinkRow}>
               <TextInput
+                keyboardAppearance="dark"
+                selectionColor={c.yellow}
+                cursorColor={c.yellow}
                 value={slackLinkCode}
                 onChangeText={(v) => setSlackLinkCode(v.toUpperCase())}
                 placeholder={t.slackLinkPlaceholder}
@@ -5155,6 +5557,14 @@ export default function App() {
                   accessibilityLabel={t.notes}
                 >
                   <Text style={styles.notesBtnText}>{t.notes}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setPage('tags')}
+                  style={({ pressed }) => [styles.notesBtn, pressed && styles.pressed]}
+                  hitSlop={6}
+                  accessibilityLabel={t.tags}
+                >
+                  <Text style={styles.notesBtnText}>{t.tags}</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setPage('settings')}
@@ -5249,6 +5659,9 @@ export default function App() {
           <View style={styles.addCard}>
             <View style={styles.addRow}>
               <TextInput
+                keyboardAppearance="dark"
+                selectionColor={c.yellow}
+                cursorColor={c.yellow}
                 value={draft}
                 onChangeText={setDraft}
                 onSubmitEditing={add}
@@ -5608,6 +6021,105 @@ export default function App() {
         </ScrollView>
       )}
 
+      {page === 'tags' && (
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.settingsHeader}>
+            <Pressable onPress={() => setPage('today')} hitSlop={10} style={styles.backRow}>
+              <Text style={styles.backArrow}>←</Text>
+              <Text style={styles.settingsTitle}>{t.tags}</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.sectionNote}>{t.tagsScreenNote}</Text>
+
+          <View style={styles.notesSectionHeader}>
+            <Text style={styles.sectionLabel}>{t.tags}</Text>
+            <Pressable
+              onPress={() => openTagEditor()}
+              hitSlop={8}
+              style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, pressed && styles.pressed]}
+            >
+              <Text style={styles.smallBtnPrimaryText}>+ {t.newTag}</Text>
+            </Pressable>
+          </View>
+          <View style={styles.dayCard}>
+            <Pressable
+              onPress={() => {
+                setTagFilter(null);
+                setViewMode('day');
+                setSelectedDate(todayKey);
+                setPage('today');
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !tagFilter }}
+              style={[styles.tagManageRow, filterTagNames.length > 0 && styles.taskDivider]}
+            >
+              <View style={[styles.tagRowDot, { backgroundColor: c.yellow }]} />
+              <Text style={styles.rowTitle}>{t.allTags}</Text>
+              <Text style={styles.rowValue}>
+                {tasks.length === 1
+                  ? t.tagTaskCountOne
+                  : t.tagTaskCount.replace('{count}', String(tasks.length))}
+              </Text>
+              <Text style={styles.chevron}>›</Text>
+            </Pressable>
+            {filterTagNames.length === 0 ? (
+              <Text style={styles.empty}>{t.noTags}</Text>
+            ) : (
+              filterTagNames.map((name, i) => {
+                const def = sortedTagDefs.find((item) => item.name === name);
+                const count = tagCounts.get(name) ?? 0;
+                return (
+                  <View
+                    key={name}
+                    style={[styles.tagManageRow, i < filterTagNames.length - 1 && styles.taskDivider]}
+                  >
+                    <Pressable
+                      onPress={() => openTagTasks(name)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: tagFilter === name }}
+                      accessibilityLabel={t.filterByTag.replace('{name}', name)}
+                      style={({ pressed }) => [styles.tagManageMain, pressed && styles.pressed]}
+                    >
+                      <View
+                        style={[
+                          styles.tagRowDot,
+                          { backgroundColor: tagColorHex(name, tagDefs) },
+                        ]}
+                      />
+                      <Text style={styles.rowTitle} numberOfLines={1}>{name}</Text>
+                      <Text style={styles.rowValue}>
+                        {count === 1
+                          ? t.tagTaskCountOne
+                          : t.tagTaskCount.replace('{count}', String(count))}
+                      </Text>
+                      <Text style={styles.chevron}>›</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        if (def) {
+                          openTagEditor(def);
+                        } else {
+                          // Orphan task tag: adopt it into the registry.
+                          openTagEditor();
+                          setTagNameDraft(name);
+                          setTagColorDraft(defaultTagColorKey(name));
+                        }
+                      }}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t.editTag}: ${name}`}
+                      style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.smallBtnText}>{t.edit}</Text>
+                    </Pressable>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        </ScrollView>
+      )}
+
       {page === 'settings' && integrationDetail
         ? renderIntegrationDetail(integrationDetail)
         : null}
@@ -5622,7 +6134,15 @@ export default function App() {
           </View>
 
           <Section label={t.profile} styles={styles}>
-            <View style={styles.profileRow}>
+            <Pressable
+              onPress={() => {
+                setNameDraft(name);
+                setPage('profile');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t.profile}
+              style={({ pressed }) => [styles.profileRow, pressed && styles.pressed]}
+            >
               <View style={styles.avatar}>
                 {user?.avatarUrl ? (
                   <Image source={{ uri: user.avatarUrl }} style={styles.avatarImg} resizeMode="cover" />
@@ -5631,111 +6151,15 @@ export default function App() {
                 )}
               </View>
               <View style={styles.profileText}>
-                {editingName ? (
-                  <TextInput
-                    value={nameDraft}
-                    onChangeText={setNameDraft}
-                    placeholder={t.yourName}
-                    placeholderTextColor={c.faint}
-                    style={styles.profileNameInput}
-                    returnKeyType="done"
-                    autoFocus
-                    onSubmitEditing={() => void saveName()}
-                  />
-                ) : (
-                  <Text style={styles.profileName} numberOfLines={1}>
-                    {name || t.yourName}
-                  </Text>
-                )}
-                <Text style={styles.profileSub}>
+                <Text style={styles.profileName} numberOfLines={1}>
+                  {name || t.yourName}
+                </Text>
+                <Text style={styles.profileSub} numberOfLines={1}>
                   {user?.email ?? t.localProfile}
                   {isLifetime(user) ? ` · ${t.lifetime}` : ''}
                 </Text>
               </View>
-              {editingName ? (
-                <View style={styles.profileEditBtns}>
-                  <Pressable
-                    onPress={() => void saveName()}
-                    disabled={profileBusy}
-                    style={({ pressed }) => [
-                      styles.smallBtn,
-                      styles.smallBtnPrimary,
-                      (pressed || profileBusy) && styles.pressed,
-                    ]}
-                  >
-                    <Text style={styles.smallBtnPrimaryText}>
-                      {profileBusy ? '…' : t.save}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setEditingName(false)}
-                    disabled={profileBusy}
-                    style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.smallBtnText}>{t.cancel}</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <Pressable
-                  onPress={() => {
-                    setNameDraft(name);
-                    setEditingName(true);
-                  }}
-                  hitSlop={8}
-                  accessibilityLabel={t.editName}
-                  style={({ pressed }) => [styles.pencilBtn, pressed && styles.pressed]}
-                >
-                  <Text style={styles.pencilIcon}>✎</Text>
-                </Pressable>
-              )}
-            </View>
-            <Pressable
-              onPress={() => void logout()}
-              style={({ pressed }) => [styles.logoutRow, pressed && styles.pressed]}
-            >
-              <Text style={styles.logoutRowText}>{t.logout}</Text>
-            </Pressable>
-          </Section>
-
-          <Section label={t.tags} styles={styles}>
-            {sortedTagDefs.length === 0 ? (
-              <View style={[styles.row, styles.rowDivider]}>
-                <Text style={styles.rowValue}>{t.noTags}</Text>
-              </View>
-            ) : (
-              sortedTagDefs.map((def) => {
-                const count = tagCounts.get(def.name) ?? 0;
-                return (
-                  <Pressable
-                    key={def.id}
-                    onPress={() => openTagEditor(def)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t.editTag}: ${def.name}`}
-                    style={[styles.row, styles.rowDivider]}
-                  >
-                    <View
-                      style={[
-                        styles.tagRowDot,
-                        { backgroundColor: TAG_COLORS[def.color] },
-                      ]}
-                    />
-                    <Text style={styles.rowTitle}>{def.name}</Text>
-                    <Text style={styles.rowValue}>
-                      {count === 1
-                        ? t.tagTaskCountOne
-                        : t.tagTaskCount.replace('{count}', String(count))}
-                    </Text>
-                    <Text style={styles.chevron}>›</Text>
-                  </Pressable>
-                );
-              })
-            )}
-            <Pressable
-              onPress={() => openTagEditor()}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-            >
-              <Text style={styles.addTagRowText}>+ {t.newTag}</Text>
+              <Text style={styles.chevron}>›</Text>
             </Pressable>
           </Section>
 
@@ -5934,6 +6358,153 @@ export default function App() {
         </ScrollView>
       )}
 
+      {page === 'profile' && (
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.settingsHeader}>
+            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={styles.backRow}>
+              <Text style={styles.backArrow}>←</Text>
+              <Text style={styles.settingsTitle}>{t.profile}</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.integrationHero}>
+            <View style={styles.avatar}>
+              {user?.avatarUrl ? (
+                <Image source={{ uri: user.avatarUrl }} style={styles.avatarImg} resizeMode="cover" />
+              ) : (
+                <Image source={require('./assets/duck.png')} style={styles.avatarImg} resizeMode="cover" />
+              )}
+            </View>
+            <View style={styles.profileText}>
+              <Text style={styles.integrationHeroName} numberOfLines={1}>
+                {name || t.yourName}
+              </Text>
+              <Text style={styles.integrationStatus} numberOfLines={1}>
+                {user?.email ?? t.localProfile}
+                {isLifetime(user) ? ` · ${t.lifetime}` : ''}
+              </Text>
+            </View>
+          </View>
+
+          <Section label={t.profile} styles={styles}>
+            <View style={styles.profileEditBlock}>
+              <Text style={styles.modalLabel}>{t.name}</Text>
+              <TextInput
+                keyboardAppearance="dark"
+                selectionColor={c.yellow}
+                cursorColor={c.yellow}
+                value={nameDraft}
+                onChangeText={setNameDraft}
+                placeholder={t.yourName}
+                placeholderTextColor={c.faint}
+                style={styles.modalInput}
+                returnKeyType="done"
+                onSubmitEditing={() => void saveName()}
+              />
+              <Pressable
+                onPress={() => void saveName()}
+                disabled={profileBusy || !nameDraft.trim() || nameDraft.trim() === name}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  (pressed || profileBusy || !nameDraft.trim() || nameDraft.trim() === name) &&
+                    styles.pressed,
+                ]}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {profileBusy ? t.pleaseWait : t.save}
+                </Text>
+              </Pressable>
+              {user?.email ? (
+                <View style={styles.profileEmailRow}>
+                  <Text style={styles.rowTitle}>{t.email}</Text>
+                  <Text style={styles.rowValue} numberOfLines={1}>{user.email}</Text>
+                </View>
+              ) : null}
+            </View>
+          </Section>
+
+          <Section label={t.connectedDevices} styles={styles}>
+            {devices === null && !devicesError ? (
+              <View style={styles.row}>
+                <Text style={styles.rowValue}>…</Text>
+              </View>
+            ) : devicesError ? (
+              <View style={styles.profileEditBlock}>
+                <Text style={styles.integrationStatusLine}>{devicesError}</Text>
+                <Pressable
+                  onPress={() => void loadDevices()}
+                  style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.secondaryBtnText}>{t.retry}</Text>
+                </Pressable>
+              </View>
+            ) : devices && devices.length === 0 ? (
+              <View style={styles.row}>
+                <Text style={styles.rowValue}>{t.noDevices}</Text>
+              </View>
+            ) : (
+              (devices ?? []).map((device, i) => {
+                const current = isCurrentDevice(device);
+                const seen = device.lastSeenAt
+                  ? new Date(device.lastSeenAt).toLocaleDateString(localeFor(lang), {
+                      day: 'numeric',
+                      month: 'short',
+                    })
+                  : null;
+                return (
+                  <View
+                    key={device.id}
+                    style={[
+                      styles.deviceRow,
+                      i < (devices ?? []).length - 1 && styles.rowDivider,
+                    ]}
+                  >
+                    <View style={styles.profileText}>
+                      <View style={styles.deviceNameRow}>
+                        <Text style={styles.profileName} numberOfLines={1}>
+                          {deviceLabel(device)}
+                        </Text>
+                        {current ? (
+                          <View style={styles.thisDeviceBadge}>
+                            <Text style={styles.thisDeviceBadgeText}>{t.thisDevice}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.profileSub} numberOfLines={1}>
+                        {device.platform === 'desktop' ? t.desktopDevice : t.mobileDevice}
+                        {seen ? ` · ${t.lastSeen.replace('{date}', seen)}` : ''}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => disconnectDevice(device)}
+                      disabled={devicesBusy !== null}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t.disconnectDevice}: ${deviceLabel(device)}`}
+                      style={({ pressed }) => [
+                        styles.smallBtn,
+                        (pressed || devicesBusy !== null) && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.deleteBtnText}>
+                        {devicesBusy === device.id ? '…' : t.disconnectDevice}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })
+            )}
+          </Section>
+
+          <Pressable
+            onPress={() => void logout()}
+            style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.secondaryBtnText}>{t.logout}</Text>
+          </Pressable>
+        </ScrollView>
+      )}
+
       {page === 'language' && (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.settingsHeader}>
@@ -6024,6 +6595,8 @@ export default function App() {
       <Modal
         visible={detailTask !== undefined}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setDetailId(null)}
       >
@@ -6037,6 +6610,9 @@ export default function App() {
             <Text style={styles.modalTitle}>{t.editTask}</Text>
             <Text style={styles.modalLabel}>{t.title}</Text>
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={detailTitle}
               onChangeText={setDetailTitle}
               placeholder={t.addTask}
@@ -6092,6 +6668,9 @@ export default function App() {
             ) : null}
             <View style={styles.addRow}>
               <TextInput
+                keyboardAppearance="dark"
+                selectionColor={c.yellow}
+                cursorColor={c.yellow}
                 value={tagDraft}
                 onChangeText={setTagDraft}
                 onSubmitEditing={addDetailTag}
@@ -6188,6 +6767,8 @@ export default function App() {
       <Modal
         visible={moveTaskItem !== undefined}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setMoveId(null)}
       >
@@ -6238,6 +6819,8 @@ export default function App() {
       <Modal
         visible={noteEditor !== null}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setNoteEditor(null)}
       >
@@ -6253,6 +6836,9 @@ export default function App() {
             </Text>
             <Text style={styles.modalLabel}>{t.title}</Text>
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={noteTitle}
               onChangeText={setNoteTitle}
               placeholder={t.noteTitlePlaceholder}
@@ -6261,6 +6847,9 @@ export default function App() {
               style={styles.modalInput}
             />
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={noteBody}
               onChangeText={setNoteBody}
               placeholder={t.noteBodyPlaceholder}
@@ -6302,6 +6891,9 @@ export default function App() {
               ))}
             </View>
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={noteDate}
               onChangeText={setNoteDate}
               placeholder={t.datePlaceholder}
@@ -6348,6 +6940,8 @@ export default function App() {
       <Modal
         visible={countdownEditor !== null}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setCountdownEditor(null)}
       >
@@ -6363,6 +6957,9 @@ export default function App() {
             </Text>
             <Text style={styles.modalLabel}>{t.title}</Text>
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={countdownTitle}
               onChangeText={setCountdownTitle}
               placeholder={t.countdownTitlePlaceholder}
@@ -6395,6 +6992,9 @@ export default function App() {
               ))}
             </View>
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={countdownDate}
               onChangeText={setCountdownDate}
               placeholder={t.datePlaceholder}
@@ -6434,10 +7034,12 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* Tag editor: create / rename / recolor / delete (Settings > Tags). */}
+      {/* Tag editor: create / rename / recolor / delete (Tags screen). */}
       <Modal
         visible={tagEditor !== null}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setTagEditor(null)}
       >
@@ -6453,6 +7055,9 @@ export default function App() {
             </Text>
             <Text style={styles.modalLabel}>{t.tagName}</Text>
             <TextInput
+              keyboardAppearance="dark"
+              selectionColor={c.yellow}
+              cursorColor={c.yellow}
               value={tagNameDraft}
               onChangeText={setTagNameDraft}
               placeholder={t.tagNamePlaceholder}
@@ -6523,8 +7128,48 @@ export default function App() {
         </View>
       </Modal>
 
+      {/* Dark confirm dialog (delete tag, webhook rotate/revoke). */}
+      <Modal
+        visible={confirmDialog !== null}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setConfirmDialog(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalBackdropTouch}
+            onPress={() => setConfirmDialog(null)}
+            accessibilityLabel={t.cancel}
+          />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{confirmDialog?.title}</Text>
+            <Text style={styles.integrationStatusLine}>{confirmDialog?.body}</Text>
+            <View style={styles.modalBtnRow}>
+              <Pressable
+                onPress={() => setConfirmDialog(null)}
+                style={({ pressed }) => [styles.secondaryBtn, styles.modalBtnFlex, pressed && styles.pressed]}
+              >
+                <Text style={styles.secondaryBtnText}>{t.cancel}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  const action = confirmDialog?.onConfirm;
+                  setConfirmDialog(null);
+                  action?.();
+                }}
+                style={({ pressed }) => [styles.primaryBtn, styles.modalBtnFlex, pressed && styles.pressed]}
+              >
+                <Text style={styles.primaryBtnText}>{confirmDialog?.confirmLabel}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {toasts.length > 0 ? (
-        <View style={styles.toastStack} pointerEvents="box-none">
+      <View style={styles.toastStack} pointerEvents="box-none">
           {toasts.map((toast) => (
             <ToastItem
               key={toast.id}
@@ -6613,7 +7258,7 @@ function makeStyles(c: Palette) {
     gearIcon: { fontSize: 19, color: c.text, lineHeight: 22 },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     notesBtn: {
-      height: 40, borderRadius: 20, paddingHorizontal: 16,
+      height: 40, borderRadius: 20, paddingHorizontal: 13,
       backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
       alignItems: 'center', justifyContent: 'center',
     },
@@ -6701,7 +7346,8 @@ function makeStyles(c: Palette) {
       paddingVertical: 8,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.card,
+      // Black fill: chips also sit on c.card modal/section surfaces.
+      backgroundColor: c.bg,
     },
     chipOn: { backgroundColor: c.chipOnBg, borderColor: c.chipOnBg },
     chipText: { fontSize: 13, fontWeight: '600', color: c.text },
@@ -6805,20 +7451,24 @@ function makeStyles(c: Palette) {
     },
     checkOn: { backgroundColor: c.yellow },
     tick: { fontSize: 13, fontWeight: '800', color: c.onYellow },
-    taskBody: { flex: 1, gap: 2 },
+    taskBody: { flex: 1, minWidth: 0, gap: 2 },
+    // Title + tag chips on one line; title truncates before chips do.
+    taskTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    taskTitleWrap: { flexShrink: 1, minWidth: 48 },
     taskText: { fontSize: 16, color: c.text },
     // Tag chips: small, subtle — translucent color wash, dot, name.
-    tagChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 5 },
+    tagChipsRow: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minWidth: 0 },
     tagChip: {
       flexDirection: 'row', alignItems: 'center', gap: 5,
       borderRadius: 999, borderWidth: 1,
       paddingHorizontal: 8, paddingVertical: 3,
+      flexShrink: 1, minWidth: 0, maxWidth: 88,
     },
     tagDot: { width: 7, height: 7, borderRadius: 4 },
-    tagChipText: { fontSize: 11, fontWeight: '600', color: c.text },
+    tagChipText: { fontSize: 11, fontWeight: '600', color: c.text, flexShrink: 1 },
     tagChipMore: {
       borderRadius: 999, borderWidth: 1, borderColor: c.border,
-      backgroundColor: c.bg, paddingHorizontal: 8, paddingVertical: 3,
+      backgroundColor: c.bg, paddingHorizontal: 8, paddingVertical: 3, flexShrink: 0,
     },
     tagChipMoreText: { fontSize: 11, fontWeight: '600', color: c.muted },
     tagChipDetail: { paddingHorizontal: 11, paddingVertical: 6 },
@@ -6837,8 +7487,10 @@ function makeStyles(c: Palette) {
     filterChipText: { fontSize: 13, fontWeight: '600', color: c.text },
     filterChipTextOn: { color: c.onYellow },
     filterCount: { fontSize: 12, fontWeight: '600', color: c.muted },
-    // Settings > Tags.
+    // Tags screen.
     tagRowDot: { width: 12, height: 12, borderRadius: 6 },
+    tagManageRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+    tagManageMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
     addTagRowText: { fontSize: 16, fontWeight: '600', color: c.yellow },
     swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     swatch: {
@@ -6919,16 +7571,6 @@ function makeStyles(c: Palette) {
     },
     integrationCardName: { flex: 1, fontSize: 16, fontWeight: '600', color: c.text },
     integrationCardStatus: { flex: 1, fontSize: 13, color: c.muted },
-    integrationMark: {
-      width: 40, height: 40, borderRadius: 11,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    integrationMarkText: { fontSize: 17, fontWeight: '800' },
-    integrationMarkLarge: {
-      width: 56, height: 56, borderRadius: 15,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    integrationMarkTextLarge: { fontSize: 24, fontWeight: '800' },
     integrationStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
     statusDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
     statusDotGreen: { backgroundColor: '#30D158' },
@@ -7013,7 +7655,7 @@ function makeStyles(c: Palette) {
     bodyText: { fontSize: 16, lineHeight: 24, color: c.text, paddingVertical: 14 },
     optionRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 17 },
     radio: {
-      width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.border,
+      width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.faint,
       alignItems: 'center', justifyContent: 'center',
     },
     radioOn: { backgroundColor: c.yellow, borderColor: c.yellow },
@@ -7042,23 +7684,19 @@ function makeStyles(c: Palette) {
     avatarImg: { width: '100%', height: '100%' },
     profileText: { flex: 1, gap: 2 },
     profileName: { fontSize: 17, fontWeight: '700', color: c.text },
-    profileNameInput: {
-      fontSize: 17, fontWeight: '700', color: c.text, padding: 0,
-      borderBottomWidth: 1, borderBottomColor: c.yellow, paddingBottom: 2,
-    },
-    pencilBtn: {
-      width: 36, height: 36, borderRadius: 18,
-      backgroundColor: c.bg, borderWidth: 1, borderColor: c.border,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    pencilIcon: { fontSize: 16, color: c.yellow, lineHeight: 19 },
-    profileEditBtns: { flexDirection: 'row', gap: 8 },
     profileSub: { fontSize: 14, color: c.muted },
-    logoutRow: {
-      borderTopWidth: 1, borderTopColor: c.border,
-      paddingVertical: 15, alignItems: 'center',
+    profileEditBlock: { paddingVertical: 14, gap: 12 },
+    profileEmailRow: {
+      flexDirection: 'row', alignItems: 'center', gap: 10,
+      borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12,
     },
-    logoutRowText: { fontSize: 16, fontWeight: '600', color: c.yellow },
+    deviceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+    deviceNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    thisDeviceBadge: {
+      borderRadius: 999, backgroundColor: c.yellow,
+      paddingHorizontal: 8, paddingVertical: 2, flexShrink: 0,
+    },
+    thisDeviceBadgeText: { fontSize: 11, fontWeight: '700', color: c.onYellow },
 
     authContent: {
       flexGrow: 1, paddingHorizontal: 24, paddingTop: 56, paddingBottom: 32,
@@ -7128,13 +7766,16 @@ function makeStyles(c: Palette) {
     logoutLink: { alignSelf: 'center', marginTop: 4, paddingVertical: 8, paddingHorizontal: 8 },
     logoutLinkText: { fontSize: 15, fontWeight: '600', color: c.muted, textDecorationLine: 'underline' },
 
+    // Switch pinned to the right edge of its row: grey track + white
+    // knob when off, yellow track + black knob when on.
     toggle: {
-      width: 50, height: 30, borderRadius: 15, padding: 3,
+      width: 52, height: 32, borderRadius: 16, padding: 3,
       backgroundColor: c.toggleOff, justifyContent: 'center',
-      borderWidth: 1, borderColor: c.border,
+      borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)',
+      marginLeft: 'auto', flexShrink: 0,
     },
-    toggleOn: { backgroundColor: c.yellow },
-    toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: c.yellow },
+    toggleOn: { backgroundColor: c.yellow, borderColor: c.yellow },
+    toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: c.text },
     toggleKnobOn: { alignSelf: 'flex-end', backgroundColor: c.onYellow },
 
     backBtn: {

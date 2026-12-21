@@ -1,5 +1,8 @@
 /* Colours + font: packages/shared/src/theme.ts (single source of truth) */
 :root {
+  /* Dark native controls (select popups, date picker, scrollbars) —
+     without this WebKitGTK renders dropdowns white-on-white. */
+  color-scheme: dark;
   --black: #0A0A0A;
   --surface: #1C1C1C;
   --yellow: #F7D774;
@@ -159,13 +162,13 @@ body {
 .paywall-cta { padding: 16px 20px; font-size: 16px; }
 
 /* Settings: desktop wallpaper + Linux lock screen / screensaver */
-.wallpaper-toggle {
-  display: flex; gap: 10px; align-items: center; cursor: pointer; font-size: 15px;
+.toggle-row {
+  display: flex; gap: 18px; align-items: center; justify-content: space-between;
+  width: 100%; padding: 4px 0; font-size: 15px;
 }
-.wallpaper-toggle input { accent-color: var(--yellow); width: 17px; height: 17px; }
-.wallpaper-toggle input:disabled { cursor: default; }
 .screensaver-delay {
-  display: flex; gap: 12px; align-items: center; font-size: 15px;
+  display: flex; gap: 18px; align-items: center; justify-content: space-between;
+  width: 100%; padding: 4px 0; font-size: 15px;
 }
 .screensaver-delay select {
   padding: 9px 12px; border: 1px solid var(--border); border-radius: 999px;
@@ -703,20 +706,25 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   max-width: 860px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-/* Tags: chips on task rows, filter row, Settings manager */
+/* Tags: chips on task rows, filter row, Tags page manager */
 .tag-dot {
   flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%;
   display: inline-block;
 }
 .tag-dot-lg { width: 12px; height: 12px; }
 .task-main {
-  flex: 1; min-width: 0; display: flex; flex-direction: column;
-  align-items: flex-start; gap: 3px;
+  flex: 1; min-width: 0; display: flex; flex-direction: row;
+  align-items: center; gap: 8px;
 }
-.task-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.task-main .task-title { flex: 0 1 auto; min-width: 0; }
+.task-tags {
+  display: flex; flex-wrap: nowrap; gap: 4px;
+  flex: 0 1 auto; min-width: 0; overflow: hidden;
+}
+.cal-task .task-tags { max-width: 62%; }
 .task-tags-done { opacity: 0.55; }
 .task-tag {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
   padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
   background: var(--black); color: var(--muted);
   font-size: 11px; font-weight: 600; line-height: 1.5; cursor: pointer;
@@ -724,9 +732,10 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .task-tag:hover { filter: brightness(1.25); }
 .task-tag-name {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 110px; min-width: 0;
 }
-.task-tag-more { color: var(--muted); }
+.task-tag-more { color: var(--muted); flex-shrink: 0; }
 .cal-task .task-tag { font-size: 10px; padding: 1px 6px; }
 .cal-task .task-tag-name { max-width: 64px; }
 .cal-task .tag-dot { width: 6px; height: 6px; }
@@ -803,3 +812,95 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   font-size: 14px; font-weight: 700; cursor: pointer;
 }
 .btn-delete-confirm:hover { filter: brightness(1.08); }
+
+/* Dropdowns: every <select> (.option-select, .notion-db-select,
+   .screensaver-delay select, and any future one). WebKitGTK/Tauri
+   ignores a plain background on native selects and renders them
+   white with white text, so: dark colour-scheme, native arrow
+   removed, custom chevron, explicit dark background + white text,
+   and dark option/optgroup rows for the popup list. This block is
+   last so it wins over the component rules above. */
+select,
+select.option-select,
+select.notion-db-select,
+.screensaver-delay select {
+  color-scheme: dark;
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: #1C1C1C;
+  color: #FFFFFF;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23F7D774' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 12px 8px;
+  padding-right: 38px;
+  cursor: pointer;
+}
+select option,
+select optgroup {
+  background-color: #1C1C1C;
+  color: #FFFFFF;
+}
+select option:checked {
+  background-color: #2A2A2A;
+  color: #FFFFFF;
+}
+select:disabled { opacity: 0.55; cursor: default; }
+
+/* Tags page (left menu): management card + filtered tasks */
+.tags-card { max-width: 720px; }
+.tag-row { border-radius: 12px; }
+.tag-row-selected { background: var(--black); box-shadow: inset 0 0 0 1px var(--border); padding-left: 10px; padding-right: 10px; }
+.tag-row-name-btn {
+  background: none; border: 0; padding: 2px 0; cursor: pointer;
+  color: var(--white); font: inherit; text-align: left;
+}
+.tag-row-name-btn:hover { color: var(--yellow); }
+.tag-row-selected .tag-row-name-btn { color: var(--yellow); }
+.tag-task-list { display: flex; flex-direction: column; width: 100%; }
+.tag-task-row {
+  display: flex; align-items: flex-start; gap: 14px;
+  padding: 4px 0; border-top: 1px solid var(--border);
+}
+.tag-task-row:first-child { border-top: 0; }
+.tag-task-row .task { flex: 1; min-width: 0; }
+.tag-task-date { flex-shrink: 0; padding-top: 9px; white-space: nowrap; }
+.tags-card .notes-head { width: 100%; }
+
+/* Settings > Profile card opens the profile page */
+.profile-card {
+  width: 100%; text-align: left; font: inherit; color: var(--white);
+  cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease;
+}
+.profile-card:hover { border-color: rgba(247, 215, 116, 0.55); background: #222222; }
+.profile-card:hover .integration-card-chevron { color: var(--yellow); }
+.profile-card-name { font-size: 16px; font-weight: 650; }
+.avatar-lg { width: 56px; height: 56px; font-size: 20px; }
+
+/* Profile page: connected devices */
+.device-list { display: flex; flex-direction: column; width: 100%; }
+.device-row {
+  display: flex; align-items: center; gap: 13px;
+  padding: 12px 0; border-top: 1px solid var(--border);
+}
+.device-row:first-child { border-top: 0; padding-top: 4px; }
+.device-icon {
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px; border-radius: 12px;
+  background: var(--black); border: 1px solid var(--border); color: var(--muted);
+}
+.device-meta {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+}
+.device-name {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 15px; font-weight: 600;
+}
+.device-own-pill {
+  padding: 2px 9px; border-radius: 999px;
+  border: 1px solid var(--yellow); color: var(--yellow);
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.device-disconnect { flex-shrink: 0; }
+.device-disconnect:disabled { opacity: 0.55; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .profile-card { transition: none; } }
