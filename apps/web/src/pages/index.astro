@@ -3,34 +3,13 @@ import Layout from '../layouts/Layout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import IntegrationBadges from '../components/IntegrationBadges.astro';
-
-const nav = ['Today', 'Calendar', 'Notes', 'Tags', 'Settings'];
-const tasks = [
-  { time: '9:00', title: 'Team standup', tag: 'work', done: true },
-  { time: '11:30', title: 'Design review', tag: 'calendar', done: false },
-  { time: '18:00', title: 'Gym — legs', tag: 'health', done: false },
-  { time: '', title: 'Ship the update', tag: 'jira', done: false },
-];
-const panels = [
-  { k: 'See', title: 'Always in view', text: 'Lock screen, widget, screensaver. No app to open.', cls: 'panel-yellow' },
-  { k: 'Sync', title: 'Phone + laptop', text: 'Tick on one, it updates everywhere. Realtime.', cls: 'panel-surface' },
-  { k: 'Plan', title: 'One calm day', text: 'Tasks, calendar, notes and tags — nothing extra.', cls: 'panel-cream' },
-];
-const icons = [
-  { label: 'Lock screen', d: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>' },
-  { label: 'Widget', d: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>' },
-  { label: 'Screensaver', d: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>' },
-  { label: 'Calendar', d: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>' },
-  { label: 'Notes', d: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6M9 16h6"/>' },
-  { label: 'Tags', d: '<path d="M3 12V4h8l9 9-8 8-9-9z"/><circle cx="8" cy="9" r="1.5"/>' },
-];
 ---
 
 <Layout>
   <SiteHeader />
   <main class="overflow-x-clip px-3 pt-[5.5rem] sm:px-5">
-    <section class="hero-frame mx-auto max-w-[80rem] rounded-[2rem] px-5 pt-16 text-center sm:rounded-[2.5rem] sm:pt-24">
-      <img src="/duck.webp" alt="" class="rise mx-auto h-16 w-16 rounded-[1.25rem] object-cover shadow-2xl" />
+    <section class="hero-frame mx-auto max-w-[80rem] rounded-[2rem] px-5 pt-16 text-center sm:rounded-[2.5rem] sm:px-10 sm:pt-24">
+      <img src="/duck.webp" alt="" class="rise mx-auto h-16 w-16 rounded-[1.25rem] object-cover shadow-2xl" width="64" height="64" />
       <h1 class="serif rise rise-1 mx-auto mt-8 max-w-3xl text-[2.9rem] font-medium leading-[1.02] sm:text-7xl">
         Your day,<br /><em class="text-yellow">on your lock screen.</em>
       </h1>
@@ -40,85 +19,54 @@ const icons = [
         <p class="mt-4 text-[13px] text-white/45">Pay once · No subscription · Android + laptop</p>
       </div>
 
-      <figure class="app-window relative mx-auto mt-14 max-w-4xl translate-y-10 text-left sm:mt-16 sm:translate-y-14">
-        <div class="flex items-center gap-2 border-b border-white/[0.07] px-5 py-3.5" aria-hidden="true">
-          <span class="h-3 w-3 rounded-full bg-white/15"></span><span class="h-3 w-3 rounded-full bg-white/15"></span><span class="h-3 w-3 rounded-full bg-yellow/70"></span>
-          <span class="ml-3 text-[13px] font-medium text-white/45">YoloDay</span>
-        </div>
-        <div class="flex">
-          <aside class="hidden w-52 shrink-0 flex-col border-r border-white/[0.07] bg-surface/60 p-4 sm:flex">
-            <div class="mb-5 flex items-center gap-2.5 px-2">
-              <img src="/duck.webp" alt="" class="h-7 w-7 rounded-lg object-cover" />
-              <span class="text-sm font-semibold">YoloDay</span>
-            </div>
-            <nav class="space-y-1" aria-label="App preview">
-              {nav.map((n, i) => (
-                <span class:list={['block rounded-lg px-3 py-2 text-sm', i === 0 ? 'bg-yellow/15 font-semibold text-yellow' : 'text-white/55']}>{n}</span>
-              ))}
-            </nav>
-            <div class="mt-auto flex items-center gap-2.5 px-2 pt-8">
-              <span class="flex h-7 w-7 items-center justify-center rounded-full bg-yellow text-xs font-bold text-black">Y</span>
-              <span class="text-sm text-white/70">You</span>
-            </div>
-          </aside>
-          <div class="min-w-0 flex-1 px-6 py-7 sm:px-10 sm:py-9">
-            <p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-yellow">Today</p>
-            <h2 class="mt-1.5 text-2xl font-semibold sm:text-3xl">Tuesday</h2>
-            <div class="mt-5 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true"><div class="h-full w-1/4 rounded-full bg-yellow"></div></div>
-            <ul class="mt-6 divide-y divide-white/[0.07]">
-              {tasks.map((t) => (
-                <li class="flex items-center gap-3 py-3.5 text-[15px]">
-                  <span class:list={['flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] font-bold', t.done ? 'border-yellow bg-yellow text-black' : 'border-white/30 text-transparent']} aria-hidden="true">✓</span>
-                  <span class:list={['min-w-0 flex-1 truncate', t.done ? 'text-white/35 line-through' : 'text-white']}>{t.title}</span>
-                  <span class="shrink-0 rounded-full bg-yellow/10 px-2 py-0.5 text-xs font-medium text-yellow">{t.tag}</span>
-                  {t.time && <span class="hidden shrink-0 text-[13px] tabular-nums text-white/40 sm:block">{t.time}</span>}
-                </li>
-              ))}
-            </ul>
-            <p class="mt-5 truncate text-sm font-medium text-yellow">📌 Passport in the top drawer</p>
-          </div>
-        </div>
-        <figcaption class="sr-only">YoloDay desktop app preview, sample day.</figcaption>
-      </figure>
-    </section>
-
-    <section class="wrap pt-28 text-center sm:pt-36">
-      <p class="eyebrow">One day, everywhere</p>
-      <ul class="mt-8 flex flex-wrap justify-center gap-x-10 gap-y-6">
-        {icons.map((i) => (
-          <li class="flex flex-col items-center gap-2.5 text-sm font-medium text-white/70">
-            <span class="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-surface text-yellow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5" aria-hidden="true" set:html={i.d} />
-            </span>{i.label}
-          </li>
-        ))}
-      </ul>
-    </section>
-
-    <p class="serif wrap pt-24 text-center text-3xl leading-snug text-white/85 sm:pt-32 sm:text-[2.6rem]">
-      “Less opening apps.<br />More <em class="text-yellow">finishing things.</em>”
-    </p>
-
-    <section id="features" class="mx-auto max-w-[80rem] pt-20 sm:pt-24">
-      <div class="grid gap-4 md:grid-cols-3">
-        {panels.map((p) => (
-          <article class:list={['rounded-[1.75rem] p-8 sm:p-10', p.cls]}>
-            <p class="text-[11px] font-bold uppercase tracking-[0.18em] opacity-60">{p.k}</p>
-            <h2 class="serif mt-16 text-3xl font-medium sm:mt-24">{p.title}</h2>
-            <p class="mt-3 max-w-xs text-[15px] leading-relaxed opacity-70">{p.text}</p>
-          </article>
-        ))}
+      <div class="relative mx-auto mt-14 max-w-5xl sm:mt-20">
+        <figure class="shot rise rise-2">
+          <img src="/screenshots/desktop-today.webp" alt="YoloDay desktop app, Today view" width="1600" height="265" fetchpriority="high" />
+        </figure>
+        <figure class="phone absolute -bottom-16 right-2 w-32 rotate-2 sm:-right-4 sm:-bottom-24 sm:w-52">
+          <img src="/screenshots/lock-screen.webp" alt="YoloDay tasks on an Android lock screen" width="640" height="1190" fetchpriority="high" />
+        </figure>
+        <div class="h-20 sm:h-28" aria-hidden="true"></div>
       </div>
     </section>
 
-    <section id="integrations" class="wrap pt-24 text-center sm:pt-32">
-      <p class="eyebrow">Syncs with</p>
-      <div class="mt-8 flex justify-center"><IntegrationBadges class="text-center [&_ul]:justify-center" /></div>
+    <section id="features" class="mx-auto max-w-[80rem] space-y-28 pt-32 sm:space-y-40 sm:pt-44">
+      <div class="grid items-center gap-10 sm:grid-cols-2 sm:gap-16">
+        <figure class="phone mx-auto w-64 sm:w-72">
+          <img src="/screenshots/lock-screen.webp" alt="Today's tasks on the lock screen" width="640" height="1190" loading="lazy" />
+        </figure>
+        <div class="text-center sm:text-left">
+          <p class="eyebrow">01 · Lock screen</p>
+          <h2 class="serif mt-4 text-4xl font-medium sm:text-5xl">Glance. <em class="text-yellow">Done.</em></h2>
+          <p class="mx-auto mt-4 max-w-sm text-white/60 sm:mx-0">Wallpaper, widget and screensaver show today — no app to open.</p>
+        </div>
+      </div>
+
+      <div class="grid items-center gap-10 sm:grid-cols-2 sm:gap-16">
+        <div class="order-2 text-center sm:order-1 sm:text-left">
+          <p class="eyebrow">02 · Phone + laptop</p>
+          <h2 class="serif mt-4 text-4xl font-medium sm:text-5xl">One day, <em class="text-yellow">everywhere.</em></h2>
+          <p class="mx-auto mt-4 max-w-sm text-white/60 sm:mx-0">Tick on one, it updates on the other. Realtime.</p>
+        </div>
+        <figure class="phone order-1 mx-auto w-64 sm:order-2 sm:w-72">
+          <img src="/screenshots/mobile-today.webp" alt="YoloDay mobile app, Today view" width="640" height="1087" loading="lazy" />
+        </figure>
+      </div>
+
+      <div id="integrations" class="text-center">
+        <p class="eyebrow">03 · Integrations</p>
+        <h2 class="serif mx-auto mt-4 max-w-2xl text-4xl font-medium sm:text-5xl">Your tools, <em class="text-yellow">one day.</em></h2>
+        <p class="mx-auto mt-4 max-w-md text-white/60">Calendar, Jira, Slack and Notion land in today automatically.</p>
+        <figure class="shot mx-auto mt-12 max-w-4xl">
+          <img src="/screenshots/desktop-integrations.webp" alt="YoloDay integrations in Settings" width="1032" height="384" loading="lazy" />
+        </figure>
+        <div class="mt-10 flex justify-center"><IntegrationBadges class="text-center [&_ul]:justify-center" /></div>
+      </div>
     </section>
 
-    <section id="pricing" class="mx-auto max-w-[80rem] pt-24 sm:pt-32">
+    <section id="pricing" class="mx-auto max-w-[80rem] pt-32 sm:pt-44">
       <div class="hero-frame rounded-[2rem] px-6 py-16 text-center sm:rounded-[2.5rem] sm:py-20">
-        <img src="/duck.webp" alt="" class="mx-auto h-14 w-14 rounded-2xl object-cover" />
+        <img src="/duck.webp" alt="" class="mx-auto h-14 w-14 rounded-2xl object-cover" width="56" height="56" />
         <h2 class="serif mt-7 text-5xl font-medium sm:text-6xl">₹99 <em class="text-2xl text-white/50">once. Lifetime.</em></h2>
         <ul class="mx-auto mt-8 max-w-[16rem] space-y-2.5 text-left text-[15px] text-white/80">
           <li class="flex gap-2.5"><span class="text-yellow">✓</span>1 mobile + 1 laptop</li>

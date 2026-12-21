@@ -115,3 +115,7 @@ details > summary::-webkit-details-marker { display: none; }
 .panel-yellow{background:linear-gradient(160deg,#F7D774,#e8c355);color:#0A0A0A}
 .panel-surface{background:linear-gradient(160deg,#242424,#161616);color:#fff;border:1px solid rgb(255 255 255/.08)}
 .panel-cream{background:linear-gradient(160deg,#f5ecd2,#e9dcb4);color:#0A0A0A}
+.shot{border:1px solid rgb(255 255 255/.12);border-radius:1.25rem;overflow:hidden;box-shadow:0 40px 80px -24px rgb(0 0 0/.85)}
+.shot img{display:block;width:100%;height:auto}
+.phone{border:1px solid rgb(255 255 255/.16);border-radius:2rem;overflow:hidden;background:#000;box-shadow:0 40px 80px -20px rgb(0 0 0/.9),0 0 0 6px #161616}
+.phone img{display:block;width:100%;height:auto}
