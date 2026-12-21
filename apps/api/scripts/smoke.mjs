@@ -1499,6 +1499,127 @@ try {
     await tagsStream.close();
   }
 
+  // Knowledge-graph relationships: edges only, prefixed node ids.
+  const graphNoAuth = await call('GET', '/api/graph/relationships');
+  const graphNoAuthPost = await call('POST', '/api/graph/relationships', {
+    body: { fromId: 'task:t1', toId: 'note:n1', type: 'related' },
+  });
+  check('graph relationships without token 401',
+    graphNoAuth.status === 401 && graphNoAuthPost.status === 401);
+  const graphEmpty = await call('GET', '/api/graph/relationships', { token: tokenA });
+  check('graph GET before first write: [] + updatedAt null',
+    graphEmpty.status === 200 && graphEmpty.json.relationships.length === 0 &&
+    graphEmpty.json.updatedAt === null, JSON.stringify(graphEmpty.json));
+  const graphCreate = await call('POST', '/api/graph/relationships', {
+    token: tokenA,
+    body: { fromId: 'task:t1', toId: 'tag:#Work', type: 'belongs-to' },
+  });
+  check('graph POST 201, tag suffix normalized, id+createdAt set',
+    graphCreate.status === 201 && graphCreate.json.deduped === false &&
+    graphCreate.json.relationship.fromId === 'task:t1' &&
+    graphCreate.json.relationship.toId === 'tag:work' &&
+    graphCreate.json.relationship.type === 'belongs-to' &&
+    typeof graphCreate.json.relationship.id === 'string' &&
+    !Number.isNaN(Date.parse(graphCreate.json.relationship.createdAt)) &&
+    graphCreate.json.relationships.length === 1 &&
+    typeof graphCreate.json.updatedAt === 'string',
+    JSON.stringify(graphCreate.json));
+  const graphDupe = await call('POST', '/api/graph/relationships', {
+    token: tokenA,
+    body: { fromId: 'task:t1', toId: 'tag:work', type: 'belongs-to' },
+  });
+  check('graph POST duplicate (from,to,type) 200 deduped, same id',
+    graphDupe.status === 200 && graphDupe.json.deduped === true &&
+    graphDupe.json.relationship.id === graphCreate.json.relationship.id &&
+    graphDupe.json.relationships.length === 1 &&
+    graphDupe.json.updatedAt === graphCreate.json.updatedAt,
+    JSON.stringify(graphDupe.json));
+  const graphBadPrefix = await call('POST', '/api/graph/relationships', {
+    token: tokenA, body: { fromId: 'user:u1', toId: 'note:n1', type: 'related' },
+  });
+  const graphBadType = await call('POST', '/api/graph/relationships', {
+    token: tokenA, body: { fromId: 'task:t1', toId: 'note:n1', type: 'likes' },
+  });
+  const graphSelfLoop = await call('POST', '/api/graph/relationships', {
+    token: tokenA, body: { fromId: 'task:t1', toId: 'task:t1', type: 'related' },
+  });
+  const graphEmptySuffix = await call('POST', '/api/graph/relationships', {
+    token: tokenA, body: { fromId: 'task:', toId: 'note:n1', type: 'related' },
+  });
+  check('graph POST invalid prefix/type/self-loop/empty suffix 400 VALIDATION',
+    [graphBadPrefix, graphBadType, graphSelfLoop, graphEmptySuffix].every(
+      (r) => r.status === 400 && r.json.code === 'VALIDATION'),
+    JSON.stringify([graphBadPrefix.json, graphBadType.json, graphSelfLoop.json, graphEmptySuffix.json]));
+  const graphCreate2 = await call('POST', '/api/graph/relationships', {
+    token: tokenA,
+    body: { fromId: 'note:n1', toId: 'source:Notion', type: 'references' },
+  });
+  const graphGet = await call('GET', '/api/graph/relationships', { token: tokenA });
+  check('graph GET roundtrip (2 edges, source suffix lowercased)',
+    graphCreate2.status === 201 && graphGet.json.relationships.length === 2 &&
+    graphGet.json.relationships[1].toId === 'source:notion' &&
+    graphGet.json.updatedAt === graphCreate2.json.updatedAt,
+    JSON.stringify(graphGet.json));
+  const graphOtherUser = await call('GET', '/api/graph/relationships', { token: tokenTags });
+  check('graph relationships are per-user (other account empty)',
+    graphOtherUser.json.relationships.length === 0 &&
+    graphOtherUser.json.updatedAt === null, JSON.stringify(graphOtherUser.json));
+  const graphPut = await call('PUT', '/api/graph/relationships', {
+    token: tokenA,
+    body: {
+      relationships: [
+        graphCreate.json.relationship,
+        { id: 'edge-2', fromId: 'task:t2', toId: 'task:t1', type: 'depends-on', createdAt: 1766000000000 },
+        { fromId: 'task:t2', toId: 'task:t1', type: 'depends-on' }, // dupe triple collapses
+      ],
+    },
+  });
+  check('graph PUT replace-all: deduped, ids/createdAt preserved (epoch -> ISO)',
+    graphPut.status === 200 && graphPut.json.conflict === false &&
+    graphPut.json.relationships.length === 2 &&
+    graphPut.json.relationships[0].id === graphCreate.json.relationship.id &&
+    graphPut.json.relationships[1].id === 'edge-2' &&
+    graphPut.json.relationships[1].createdAt === new Date(1766000000000).toISOString(),
+    JSON.stringify(graphPut.json));
+  const graphStalePut = await call('PUT', '/api/graph/relationships', {
+    token: tokenA,
+    body: { relationships: [], updatedAt: '2020-01-01T00:00:00.000Z' },
+  });
+  check('graph stale PUT conflict:true keeps stored',
+    graphStalePut.status === 200 && graphStalePut.json.conflict === true &&
+    graphStalePut.json.relationships.length === 2 &&
+    graphStalePut.json.updatedAt === graphPut.json.updatedAt,
+    JSON.stringify(graphStalePut.json));
+  const graphBadPut = await call('PUT', '/api/graph/relationships', {
+    token: tokenA,
+    body: { relationships: [{ fromId: 'task:t1', toId: 'bogus', type: 'related' }] },
+  });
+  const graphTooMany = await call('PUT', '/api/graph/relationships', {
+    token: tokenA,
+    body: {
+      relationships: Array.from({ length: 2001 }, (_, i) => (
+        { fromId: `task:t${i}`, toId: 'note:n1', type: 'related' })),
+    },
+  });
+  check('graph PUT invalid entry (index named) + max 2000 enforced (400)',
+    graphBadPut.status === 400 && graphBadPut.json.code === 'VALIDATION' &&
+    graphBadPut.json.error.includes('relationships[0].toId') &&
+    graphTooMany.status === 400,
+    JSON.stringify([graphBadPut.json, graphTooMany.json]));
+  const graphDelete = await call(
+    'DELETE', `/api/graph/relationships/${graphCreate.json.relationship.id}`,
+    { token: tokenA });
+  const graphDeleteAgain = await call(
+    'DELETE', `/api/graph/relationships/${graphCreate.json.relationship.id}`,
+    { token: tokenA });
+  const graphAfterDelete = await call('GET', '/api/graph/relationships', { token: tokenA });
+  check('graph DELETE removes edge; repeat DELETE 404 NOT_FOUND',
+    graphDelete.status === 200 && graphDelete.json.relationships.length === 1 &&
+    graphDeleteAgain.status === 404 && graphDeleteAgain.json.code === 'NOT_FOUND' &&
+    graphAfterDelete.json.relationships.length === 1 &&
+    graphAfterDelete.json.relationships[0].id === 'edge-2',
+    JSON.stringify([graphDelete.json, graphDeleteAgain.json, graphAfterDelete.json]));
+
   // Integrations: status list, connect URLs, not-configured honesty
   const intNoAuth = await call('GET', '/api/integrations');
   check('integrations without token 401', intNoAuth.status === 401);

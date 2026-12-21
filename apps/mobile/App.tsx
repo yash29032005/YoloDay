@@ -14,6 +14,7 @@ import { useYoloDayApp } from './src/hooks/useYoloDayApp';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { CalendarScreen } from './src/screens/CalendarScreen';
 import { DocScreen } from './src/screens/DocScreen';
+import { GraphScreen } from './src/screens/GraphScreen';
 import { IntegrationDetailScreen } from './src/screens/IntegrationDetailScreen';
 import { LanguageScreen } from './src/screens/LanguageScreen';
 import { LockScreen } from './src/screens/LockScreen';
@@ -38,6 +39,7 @@ export default function App() {
       {page === 'calendar' && <CalendarScreen {...app} />}
       {page === 'notes' && <NotesScreen {...app} />}
       {page === 'tags' && <TagsScreen {...app} />}
+      {page === 'graph' && <GraphScreen {...app} />}
       {page === 'settings' && integrationDetail ? (
         <IntegrationDetailScreen {...app} item={integrationDetail} />
       ) : null}

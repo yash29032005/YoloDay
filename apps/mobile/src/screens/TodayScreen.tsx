@@ -74,6 +74,14 @@ export function TodayScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'settin
               <Text style={styles.notesBtnText}>{t.tags}</Text>
             </Pressable>
             <Pressable
+              onPress={() => setPage('graph')}
+              style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
+              hitSlop={6}
+              accessibilityLabel={t.graph}
+            >
+              <Text style={styles.notesBtnText}>{t.graph}</Text>
+            </Pressable>
+            <Pressable
               onPress={() => setPage('settings')}
               style={({ pressed }) => [styles.gearBtn, pressed && styles.ghostPressed]}
               hitSlop={6}

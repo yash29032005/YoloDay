@@ -1,4 +1,4 @@
-export type View = 'today' | 'calendar' | 'notes' | 'tags' | 'settings';
+export type View = 'today' | 'calendar' | 'notes' | 'tags' | 'graph' | 'settings';
 export type ToastKind = 'success' | 'error';
 export interface Toast { id: number; message: string; kind: ToastKind }
 export type Phase = 'loading' | 'login' | 'paywall' | 'ready';

@@ -817,6 +817,66 @@ function parseWebhookStatus(body: unknown): WebhookStatus {
   };
 }
 
+// --- Knowledge graph: manual relationships ---------------------------------
+// Node ids are client-derived: task:<id>, note:<id>, tag:<name>,
+// source:<provider>. The server only stores edges between those ids.
+export type GraphRelationshipType =
+  | 'related' | 'belongs-to' | 'depends-on'
+  | 'references' | 'part-of' | 'blocks';
+
+export const GRAPH_RELATIONSHIP_TYPES: GraphRelationshipType[] = [
+  'related', 'belongs-to', 'depends-on', 'references', 'part-of', 'blocks',
+];
+
+export interface GraphRelationship {
+  id: string;
+  fromId: string;
+  toId: string;
+  type: GraphRelationshipType;
+  createdAt: string;
+}
+
+function normalizeGraphRelationship(raw: unknown): GraphRelationship | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const fromId = typeof r.fromId === 'string' ? r.fromId : '';
+  const toId = typeof r.toId === 'string' ? r.toId : '';
+  if (!fromId || !toId || fromId === toId) return null;
+  const type = GRAPH_RELATIONSHIP_TYPES.includes(r.type as GraphRelationshipType)
+    ? (r.type as GraphRelationshipType)
+    : 'related';
+  const createdAt = typeof r.createdAt === 'string'
+    ? r.createdAt
+    : typeof r.createdAt === 'number' && Number.isFinite(r.createdAt)
+      ? new Date(r.createdAt).toISOString()
+      : '';
+  return {
+    id: String(r.id ?? r._id ?? `${fromId}|${type}|${toId}`),
+    fromId,
+    toId,
+    type,
+    createdAt,
+  };
+}
+
+/** Accept {relationships:[…]}, a bare array, or {relationship:{…}}. */
+export function parseGraphRelationships(body: unknown): GraphRelationship[] {
+  const list = Array.isArray(body)
+    ? body
+    : body && typeof body === 'object'
+      ? Array.isArray((body as Record<string, unknown>).relationships)
+        ? ((body as Record<string, unknown>).relationships as unknown[])
+        : [(body as Record<string, unknown>).relationship ?? body]
+      : [];
+  const seen = new Set<string>();
+  return list.flatMap((raw) => {
+    const rel = normalizeGraphRelationship(raw);
+    if (!rel || seen.has(rel.id)) return [];
+    seen.add(rel.id);
+    return [rel];
+  });
+}
+
 export const api = {
   // --- Browser (Google / GitHub) sign-in -----------------------------------
   // 1. Create a session, 2. open googleUrl/githubUrl in the system browser,
@@ -1129,6 +1189,32 @@ export const api = {
       integration,
     };
   },
+
+  // --- Knowledge graph relationships ---------------------------------------
+  listGraphRelationships: async (token: string): Promise<GraphRelationship[]> =>
+    parseGraphRelationships(
+      await request<unknown>('/api/graph/relationships', { method: 'GET' }, token),
+    ),
+
+  // Returns the created edge, or null when the server acks without one
+  // (caller then refetches the list).
+  createGraphRelationship: async (
+    token: string,
+    input: { fromId: string; toId: string; type: GraphRelationshipType },
+  ): Promise<GraphRelationship | null> => {
+    const body = await request<unknown>(
+      '/api/graph/relationships',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...input, createdAt: new Date().toISOString() }),
+      },
+      token,
+    );
+    return parseGraphRelationships(body)[0] ?? null;
+  },
+
+  deleteGraphRelationship: (token: string, id: string) =>
+    request(`/api/graph/relationships/${encodeURIComponent(id)}`, { method: 'DELETE' }, token),
 
   // Server-sent events endpoint. EventSource cannot set an Authorization
   // header, so the JWT goes in the query string (backend also accepts

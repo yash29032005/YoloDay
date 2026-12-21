@@ -6,6 +6,7 @@ import authRouter from '../controllers/auth.controller';
 import accountRouter from '../controllers/account.controller';
 import tasksRouter from '../controllers/tasks.controller';
 import notesTagsRouter from '../controllers/notesTags.controller';
+import graphRouter from '../controllers/graph.controller';
 import integrationsRouter from '../controllers/integrations.controller';
 import webhookRouter from '../controllers/webhook.controller';
 import slackRouter from '../controllers/slack.controller';
@@ -26,6 +27,7 @@ export function registerRoutes(app: Express): void {
   app.use(accountRouter);
   app.use(tasksRouter);
   app.use(notesTagsRouter);
+  app.use(graphRouter);
   app.use(integrationsRouter);
   app.use(webhookRouter);
   app.use(paymentsRouter);

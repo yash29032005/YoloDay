@@ -30,6 +30,7 @@ import { dayLabel, mondayOf, monthLabel } from './utils/date';
 import { newId } from './utils/id';
 import { CalendarView } from './views/CalendarView';
 import { GateView } from './views/GateView';
+import { GraphView } from './views/GraphView';
 import { IntegrationDetailView } from './views/IntegrationDetailView';
 import { IntegrationOptionsView } from './views/IntegrationOptions';
 import { NotesView } from './views/NotesView';
@@ -1491,6 +1492,26 @@ export default function App() {
     setCalMode('day');
     setView('today');
   };
+  const openGraph = () => {
+    setSelectedIntegration(null);
+    setProfileOpen(false);
+    setView('graph');
+  };
+  // Graph "Open original": task detail modal, its day, or the source's
+  // Settings integration page (grid when the provider has no page).
+  const openTaskDayFromGraph = (task: Task) => {
+    setTagFilter(null);
+    setSelectedIntegration(null);
+    setProfileOpen(false);
+    openDay(task.date);
+  };
+  const openSourceFromGraph = (provider: string) => {
+    setProfileOpen(false);
+    setSelectedIntegration(
+      INTEGRATION_DEFS.some((def) => def.provider === provider) ? provider : null,
+    );
+    setView('settings');
+  };
   const navigate = (dir: 1 | -1) => {
     setNavDir(dir);
     if (view === 'calendar') {
@@ -2007,7 +2028,7 @@ export default function App() {
         allTagNames={allTagNames} tagFilter={tagFilter} tagCounts={tagCounts}
         tagByName={tagByName} sideExpanded={sideExpanded} user={user}
         initials={initials} openToday={openToday} openCalendar={openCalendar}
-        openNotes={openNotes} openTags={openTags}
+        openNotes={openNotes} openTags={openTags} openGraph={openGraph}
         toggleSideExpanded={toggleSideExpanded}
         openNoteFromSidebar={openNoteFromSidebar}
         openTagFromSidebar={openTagFromSidebar} onTagFilter={setTagFilter}
@@ -2019,7 +2040,7 @@ export default function App() {
         }} />
 
       <main className="main">
-        <div className="main-inner">
+        <div className={view === 'graph' ? 'main-inner main-inner-wide' : 'main-inner'}>
           {deviceConflict && (
             <div className="notice device-conflict">
               <p title="Plan covers 1 phone + 1 laptop.">
@@ -2066,6 +2087,15 @@ export default function App() {
               createTag={createTag} renameTag={renameTag} recolorTag={recolorTag}
               ensureTagsRegistered={ensureTagsRegistered} showToast={showToast}
               onToggleTask={toggle} onOpenTask={setDetailId} />
+          )}
+          {view === 'graph' && (
+            <GraphView token={token} tasks={tasks} notes={notes} tagDefs={tagDefs}
+              showToast={showToast}
+              onOpenTask={(task) => setDetailId(task.id)}
+              onOpenTaskDay={openTaskDayFromGraph}
+              onOpenNote={openNoteFromSidebar}
+              onOpenTag={openTagFromSidebar}
+              onOpenSource={openSourceFromGraph} />
           )}
           {view === 'settings' && selectedIntegrationDef ? (
             <IntegrationDetailView def={selectedIntegrationDef}

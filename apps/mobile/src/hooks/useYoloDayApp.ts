@@ -1225,10 +1225,10 @@ export function useYoloDayApp() {
   // Android hardware back returns from an integration detail to the grid,
   // and from the Profile / lock-preview pages to Settings.
   useEffect(() => {
-    if (!integrationDetailKey && page !== 'profile' && page !== 'lock' && page !== 'calendar') return;
+    if (!integrationDetailKey && page !== 'profile' && page !== 'lock' && page !== 'calendar' && page !== 'graph') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (integrationDetailKey) setIntegrationDetailKey(null);
-      else if (page === 'calendar') setPage('today');
+      else if (page === 'calendar' || page === 'graph') setPage('today');
       else setPage('settings');
       return true;
     });
@@ -2656,6 +2656,21 @@ export function useYoloDayApp() {
     setPage('today');
   };
 
+  // Knowledge graph manual relationships; token stays in the hook.
+  const graphRequest = (path: string, opts: { method?: string; body?: unknown } = {}) => {
+    const token = tokenRef.current;
+    if (!token) return Promise.resolve({ status: 401, data: null });
+    return apiFetch(path, { ...opts, token });
+  };
+  const loadGraphRelationships = () => graphRequest('/api/graph/relationships');
+  const createGraphRelationship = (fromId: string, toId: string, type: string) =>
+    graphRequest('/api/graph/relationships', {
+      method: 'POST',
+      body: { fromId, toId, type },
+    });
+  const deleteGraphRelationship = (id: string) =>
+    graphRequest(`/api/graph/relationships/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
   const integrationStatusOf = (item: IntegrationState) => {
     const notConfigured = item.configured === false || integrationsUnavailable;
     if (item.needsReconnect) {
@@ -2698,6 +2713,11 @@ export function useYoloDayApp() {
     openNoteEditor,
     sortedNotes,
     openTagTasks,
+    loadGraphRelationships,
+    createGraphRelationship,
+    deleteGraphRelationship,
+    showToast,
+    loadIntegrations,
     openIntegrationDetail,
     integrationStatusOf,
     integrationsBusy,

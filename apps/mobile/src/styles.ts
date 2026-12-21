@@ -23,7 +23,7 @@ export function makeStyles(c: Palette) {
     gearIcon: { fontSize: 17, color: c.muted, lineHeight: 20 },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
     notesBtn: {
-      height: 34, borderRadius: 7, paddingHorizontal: 10,
+      height: 34, borderRadius: 7, paddingHorizontal: 7,
       alignItems: 'center', justifyContent: 'center',
     },
     notesBtnText: { fontSize: 14, fontWeight: '500', color: c.muted },

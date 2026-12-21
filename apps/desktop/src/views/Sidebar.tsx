@@ -7,7 +7,7 @@ import { tagHex } from '../utils/tags';
 
 export function Sidebar({ view, today, notes, noteEditor, allTagNames, tagFilter,
   tagCounts, tagByName, sideExpanded, user, initials, openToday, openCalendar,
-  openNotes, openTags, toggleSideExpanded, openNoteFromSidebar, openTagFromSidebar,
+  openNotes, openTags, openGraph, toggleSideExpanded, openNoteFromSidebar, openTagFromSidebar,
   onTagFilter, onOpenSettings, onOpenProfile }: {
   view: View;
   today: string;
@@ -24,6 +24,7 @@ export function Sidebar({ view, today, notes, noteEditor, allTagNames, tagFilter
   openCalendar: () => void;
   openNotes: () => void;
   openTags: () => void;
+  openGraph: () => void;
   toggleSideExpanded: (key: 'notes' | 'tags') => void;
   openNoteFromSidebar: (note: Note) => void;
   openTagFromSidebar: (name: string) => void;
@@ -156,6 +157,10 @@ export function Sidebar({ view, today, notes, noteEditor, allTagNames, tagFilter
             </div>
           )}
         </div>
+        <button type="button" aria-current={view === 'graph' ? 'page' : undefined}
+          className={view === 'graph' ? 'nav active' : 'nav'} onClick={openGraph}>
+          <NavIcon view="graph" /><span className="nav-label">Graph</span>
+        </button>
         <div className="nav-separator" aria-hidden="true" />
         <button type="button" aria-current={view === 'settings' ? 'page' : undefined}
           className={view === 'settings' ? 'nav active' : 'nav'}

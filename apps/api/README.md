@@ -139,6 +139,10 @@ Mobile flow: open
 | PUT | `/api/notes` | Bearer | `{ notes, updatedAt?, originDeviceId?, originConnectionId? }` — same last-write-wins contract as `PUT /api/tasks` (stale write → stored copy + `conflict: true`, 200, no broadcast; otherwise stores, broadcasts `notes-updated`, returns `conflict: false`). Note model `{ id, title, body, date: "YYYY-MM-DD" \| null, pinned, createdAt: epoch-ms, updatedAt: epoch-ms }` (max 1000): at least one of `title`/`body` must be non-empty (else `400 VALIDATION` naming the index), `title` is trimmed/truncated to 200 chars, `body` truncated to 10000 (otherwise preserved as-is), a missing/invalid `date` normalizes to `null` (never a 400), `pinned` is true only for boolean `true`, ISO timestamps become epoch ms, unknown fields are dropped, duplicates by `id` collapse (last wins). Origin ids/headers as for tasks. |
 | GET | `/api/tags` | Bearer | `{ tags, updatedAt }` (`updatedAt: null` before first sync) |
 | PUT | `/api/tags` | Bearer | `{ tags, updatedAt?, originDeviceId?, originConnectionId? }` — same last-write-wins contract as `PUT /api/tasks`, broadcasting `tags-updated`. Tag model `{ id, name, color, createdAt: epoch-ms, updatedAt: epoch-ms }` (max 200): `name` is normalized like a task tag (trim, lowercase, strip leading `#`, whitespace → `-`, max 40) and must be non-empty after normalization; `color` must be one of `yellow\|green\|blue\|purple\|pink\|orange\|red\|teal\|gray`; either violation is `400 VALIDATION` naming the index/field (e.g. `tags[1].color …`). ISO timestamps become epoch ms, unknown fields are dropped, duplicates by `id` or by `name` collapse (last wins). **Cascade:** on a successful PUT the previous registry is compared by `id` — a renamed tag (same `id`, new `name`) is renamed on all the account's tasks (deduped on collision), and a deleted tag (`id` gone and the name present under no other `id`) is removed from all tasks; if tasks changed they are persisted with a bumped `updatedAt` and broadcast as `tasks-updated` with this PUT's origin ids. A stale/conflict PUT cascades nothing. Origin ids/headers as for tasks. |
+| GET | `/api/graph/relationships` | Bearer | `{ relationships, updatedAt }` (`updatedAt: null` before first write) |
+| POST | `/api/graph/relationships` | Bearer | `{ fromId, toId, type }` → `201 { relationship, relationships, updatedAt, deduped: false }`; same `(fromId, toId, type)` again → `200` with the existing edge + `deduped: true`. Relationship model `{ id, fromId, toId, type, createdAt: ISO }` (max 2000 per account): node ids are prefixed references only — `task:<id>`, `note:<id>`, `tag:<name>`, `source:<provider>` (no entity data duplicated; tag/source suffixes normalize to lowercase, self-loops rejected); `type` is one of `related\|belongs-to\|depends-on\|references\|part-of\|blocks`; violations are `400 VALIDATION` naming the field. |
+| DELETE | `/api/graph/relationships/:id` | Bearer | → `{ relationships, updatedAt }`; unknown id → `404 NOT_FOUND` |
+| PUT | `/api/graph/relationships` | Bearer | Replace-all `{ relationships, updatedAt? }`, same last-write-wins contract as notes/tags (stale → stored copy + `conflict: true`). Entries validated like POST (first bad entry named, e.g. `relationships[0].toId`); supplied `id`/`createdAt` (ISO or epoch-ms) are preserved, duplicate `(fromId, toId, type)` edges collapse (first wins). No SSE broadcast yet — clients refetch. |
 | GET | `/api/tasks/stream` | Bearer **or** `?token=<jwt>` | Realtime SSE channel (see below). Query-token auth exists only here because browser `EventSource` / some React Native SSE clients cannot set headers — prefer the Bearer header where possible, since URLs can be logged. Unauthenticated → `401`; more than 20 open streams per account → `429 TOO_MANY_STREAMS`. |
 
 ### Realtime sync (SSE: tasks, notes, tags)
@@ -556,7 +560,7 @@ existing clients. Changes from the MVP:
 
 **MongoDB** when `MONGO_URL` is set (also accepts `MONGODB_URI` or a
 `mongodb…` `DATABASE_URL`) — official `mongodb` driver, collections
-`users` (unique email index), `tasks` / `notes` / `tags`
+`users` (unique email index), `tasks` / `notes` / `tags` / `graphRelationships`
 (each unique `userId`, one sync record per account), `orders`,
 `integrations` (unique `userId+provider`, encrypted tokens),
 `integrationOptions` (per-user provider options),
@@ -574,6 +578,7 @@ and redeploy. Verify `/health` shows `"database":"connected"`.
 
 Without `MONGO_URL` the API falls back to JSON files in `data/`
 (`users.json`, `tasks.json`, `notes.json`, `tags.json`,
+`graph-relationships.json`,
 `orders.json`, …; gitignored, override with `DATA_DIR`), atomic
 writes, for local dev
 and smoke tests only — on Render's ephemeral filesystem that data
