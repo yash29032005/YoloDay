@@ -275,7 +275,7 @@ export function subscribeTasksStream(options: TasksStreamOptions): TasksStreamHa
   const scheduleReconnect = () => {
     if (closed || reconnectTimer) return;
     attempt += 1;
-    let delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** (attempt - 1));
+    let delay = Math.min(MAX_BACKOFF_MS, 250 * 2 ** (attempt - 1));
     delay += Math.floor(Math.random() * 250);
     if (AppState.currentState !== 'active') {
       delay = Math.max(delay, BACKGROUND_MIN_BACKOFF_MS);

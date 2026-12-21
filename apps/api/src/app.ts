@@ -1570,7 +1570,7 @@ app.delete('/api/devices/:id', requireAuth, async (req: AuthedRequest, res, next
 // connection. The registry is in-memory: single-instance only, like
 // the email-code/auth-session stores.
 
-const TASK_STREAM_HEARTBEAT_MS = 25_000;
+const TASK_STREAM_HEARTBEAT_MS = 15_000;
 /** Generous cap (1 mobile + 1 desktop + tabs/reconnect overlap). */
 const TASK_STREAM_MAX_PER_USER = 20;
 
@@ -1655,6 +1655,9 @@ app.get(
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no'); // disable proxy buffering (nginx/Render)
     res.flushHeaders();
+    // Padding comment defeats proxy/CDN buffering of small SSE chunks
+    // (Render/Cloudflare can hold events for seconds without it).
+    res.write(`: connected ${' '.repeat(2048)}\n\n`);
     req.socket.setTimeout(0);
     req.socket.setNoDelay(true);
 
@@ -1762,13 +1765,16 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
       return res.json({ tasks: stored.tasks, updatedAt: stored.updatedAt, conflict: true });
     }
     all[user.id] = { tasks: body.tasks, updatedAt };
-    await saveTasks();
+    // Broadcast BEFORE the Mongo write: realtime clients (wallpaper,
+    // screensaver, other device) must not wait on database latency.
+    // Cache already holds the new state; persistence follows immediately.
     broadcastTasksUpdated(user.id, {
       tasks: body.tasks,
       updatedAt,
       originDeviceId,
       originConnectionId,
     });
+    await saveTasks();
     return res.json({ tasks: body.tasks, updatedAt, conflict: false });
   } catch (err) {
     return next(err);

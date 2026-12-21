@@ -36,6 +36,8 @@ const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL || 'https://yoloday.onrender.co
 // OAuth runs server-side: the API bounces through the provider and redirects
 // back to this deep link with a token. No client IDs live in the app.
 const AUTH_REDIRECT = 'yoloday://auth';
+const DEBUG_SYNC = process.env.EXPO_PUBLIC_DEBUG_SYNC === '1';
+const debugSync = (...args: unknown[]) => { if (DEBUG_SYNC) console.log('[sync]', new Date().toISOString(), ...args); };
 
 type Lang = 'en' | 'hi';
 type Box = 'now' | 'important' | 'later' | 'someday';
@@ -779,7 +781,7 @@ export default function App() {
     pushTimerRef.current = setTimeout(() => {
       pushTimerRef.current = null;
       void pushTasks();
-    }, 1000);
+    }, 50);
   };
 
   /**
@@ -1085,31 +1087,22 @@ export default function App() {
     const timer = setTimeout(() => {
       void (async () => {
         const options = { dateLabel: formatDateLabel(lang), boxNames: t.boxes };
-        let failed = false;
-        let failure: string | undefined;
-        if (settings.wallpaper) {
-          // Also stores tasks natively for the widget + screensaver.
-          const result = await setWallpaper(tasks, 'lock', options);
-          if (!result.ok) {
-            failed = true;
-            failure = result.error;
-          }
-        }
-        // updateWidget stores the tasks the screensaver reads, so it runs
-        // for the screensaver toggle too, not only the widget toggle.
-        if (settings.widget || (settings.screensaver && !settings.wallpaper)) {
-          const result = await updateWidget(tasks, options);
-          if (!result.ok && !failed) {
-            failed = true;
-            failure = result.error;
-          }
-        }
+        // Widget/screensaver SharedPreferences and wallpaper render run
+        // concurrently: screensaver must not wait on bitmap rendering.
+        const jobs: Promise<{ ok: boolean; error?: string }>[] = [];
+        if (settings.widget || settings.screensaver) jobs.push(updateWidget(tasks, options));
+        if (settings.wallpaper) jobs.push(setWallpaper(tasks, 'lock', options));
+        const results = await Promise.all(jobs);
+        debugSync('native updated', results.map((r) => r.ok));
+        const failedResult = results.find((r) => !r.ok);
+        const failed = Boolean(failedResult);
+        const failure = failedResult?.error;
         if (cancelled) return;
         setNativeStatus(
           failed ? { kind: 'failed', detail: failure } : { kind: 'updated' },
         );
       })();
-    }, 800);
+    }, 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -1154,18 +1147,21 @@ export default function App() {
           }
           return;
         }
-        void (async () => {
-          const pulled = await pullTasks(token, stamp);
-          if (!pulled && tokenRef.current === token && Array.isArray(data.tasks)) {
-            // GET failed but the event carried the list: apply it with
-            // the same last-write-wins rules instead of waiting for poll.
-            const remote = data.tasks
-              .map(normalizeTask)
-              .filter((task: Task | null): task is Task => task !== null);
-            applyRemoteTasks(remote, stamp);
-            syncReadyRef.current = true;
-          }
-        })();
+        debugSync('stream event', event.type, data.updatedAt);
+        if (event.type === 'tasks-updated' && Array.isArray(data.tasks)) {
+          // Apply the payload directly — an extra GET /api/tasks here was
+          // adding a full round trip (seconds on a cold/slow API) before
+          // wallpaper/screensaver could update.
+          const remote = data.tasks
+            .map(normalizeTask)
+            .filter((task: Task | null): task is Task => task !== null);
+          applyRemoteTasks(remote, stamp);
+          syncReadyRef.current = true;
+          debugSync('stream applied');
+        } else {
+          // ready (catch-up) or payload-less event: pull canonical state.
+          void pullTasks(token, stamp);
+        }
       },
     });
     const poll = setInterval(() => {

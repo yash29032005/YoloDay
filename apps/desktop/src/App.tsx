@@ -400,7 +400,7 @@ export default function App() {
     if (pushTimer.current) clearTimeout(pushTimer.current);
     pushTimer.current = setTimeout(() => {
       void pushNow();
-    }, 800);
+    }, 50);
     // No cleanup clearing the timer: a phase/token rerun must not drop a
     // pending push. pushNow itself no-ops when logged out or already synced.
   }, [tasks, phase, token, pushNow]);
@@ -547,7 +547,7 @@ export default function App() {
     if (!wallpaperOn || phase !== 'ready') return;
     const timer = setTimeout(() => {
       void applyWallpaper();
-    }, 1200);
+    }, 250);
     return () => clearTimeout(timer);
   }, [tasks, wallpaperOn, phase, applyWallpaper]);
 
