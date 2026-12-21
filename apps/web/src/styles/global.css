@@ -119,3 +119,29 @@ details > summary::-webkit-details-marker { display: none; }
 .shot img{display:block;width:100%;height:auto}
 .phone{border:1px solid rgb(255 255 255/.16);border-radius:2rem;overflow:hidden;background:#000;box-shadow:0 40px 80px -20px rgb(0 0 0/.9),0 0 0 6px #161616}
 .phone img{display:block;width:100%;height:auto}
+
+/* Aesthetic polish + motion (reduced-motion safe below) */
+.hero-glow{position:absolute;inset:0;pointer-events:none;background:radial-gradient(42rem 20rem at 50% 0%,rgb(247 215 116/.18),transparent 65%),radial-gradient(30rem 16rem at 85% 100%,rgb(247 215 116/.07),transparent 70%)}
+.hero-frame::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.35;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.05'/%3E%3C/svg%3E")}
+.rise{opacity:0;animation:riseFade 900ms cubic-bezier(.22,1,.36,1) both}
+.rise-1{animation-delay:120ms}.rise-2{animation-delay:240ms}
+@keyframes riseFade{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.mockup-wrap{animation:riseFade 1100ms cubic-bezier(.22,1,.36,1) 350ms both}
+@keyframes floaty{0%,100%{transform:translateY(0) rotate(2deg)}50%{transform:translateY(-10px) rotate(2deg)}}
+.float-slow{animation:floaty 6s ease-in-out infinite}
+.phone-mock{background:linear-gradient(170deg,#181818,#050505);border:1px solid rgb(255 255 255/.16);border-radius:2rem;padding:1.4rem 1.2rem 1.8rem;box-shadow:0 40px 80px -20px rgb(0 0 0/.9),0 0 0 6px #141414,inset 0 1px 0 rgb(255 255 255/.1)}
+.progress-fill{width:0;animation:fillBar 1400ms cubic-bezier(.22,1,.36,1) 900ms forwards}
+@keyframes fillBar{to{width:50%}}
+.task-row{opacity:0;animation:riseFade 700ms cubic-bezier(.22,1,.36,1) calc(700ms + var(--d,0ms)) both}
+.tick-done{animation:tickPop 500ms cubic-bezier(.34,1.56,.64,1) calc(1100ms + var(--d,0ms)) both}
+@keyframes tickPop{0%{transform:scale(.4)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+.reveal{opacity:0;transform:translateY(26px);transition:opacity 800ms cubic-bezier(.22,1,.36,1),transform 800ms cubic-bezier(.22,1,.36,1)}
+.reveal.in{opacity:1;transform:none}
+.hover-lift{transition:transform 300ms cubic-bezier(.22,1,.36,1),box-shadow 300ms ease}
+.hover-lift:hover{transform:translateY(-5px);box-shadow:0 24px 48px -20px rgb(0 0 0/.7)}
+@media (prefers-reduced-motion: reduce){
+  .rise,.mockup-wrap,.float-slow,.task-row,.tick-done,.progress-fill{animation:none!important;opacity:1!important}
+  .progress-fill{width:50%}
+  .reveal{opacity:1;transform:none;transition:none}
+  .hover-lift{transition:none}.hover-lift:hover{transform:none;box-shadow:none}
+}

@@ -3,80 +3,153 @@ import Layout from '../layouts/Layout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import IntegrationBadges from '../components/IntegrationBadges.astro';
+
+const tasks = [
+  { title: 'Morning run', time: '6:30', tag: 'health', done: true },
+  { title: 'Design review', time: '10:00', tag: 'work', done: true },
+  { title: 'Ship the update', time: '14:00', tag: 'work', done: false },
+  { title: 'Call Mom', time: '19:00', tag: 'life', done: false },
+];
+const nav = ['Today', 'Calendar', 'Notes', 'Tags', 'Settings'];
+const icons = ['Lock screen', 'Widget', 'Screensaver', 'Calendar', 'Notes', 'Tags'];
 ---
 
 <Layout>
   <SiteHeader />
   <main class="overflow-x-clip px-3 pt-[5.5rem] sm:px-5">
-    <section class="hero-frame mx-auto max-w-[80rem] rounded-[2rem] px-5 pt-16 text-center sm:rounded-[2.5rem] sm:px-10 sm:pt-24">
-      <img src="/duck.webp" alt="" class="rise mx-auto h-16 w-16 rounded-[1.25rem] object-cover shadow-2xl" width="64" height="64" />
-      <h1 class="serif rise rise-1 mx-auto mt-8 max-w-3xl text-[2.9rem] font-medium leading-[1.02] sm:text-7xl">
-        Your day,<br /><em class="text-yellow">on your lock screen.</em>
-      </h1>
-      <p class="rise rise-2 mx-auto mt-6 max-w-md text-lg text-white/60">Today's tasks, always in view. Synced with your laptop.</p>
-      <div class="rise rise-2 mt-9">
-        <a href="/pricing" class="btn btn-primary px-8 py-4 text-base">Get YoloDay — ₹99 once</a>
-        <p class="mt-4 text-[13px] text-white/45">Pay once · No subscription · Android + laptop</p>
-      </div>
+    <section class="hero-frame relative mx-auto max-w-[80rem] overflow-hidden rounded-[2rem] px-5 pt-16 text-center sm:rounded-[2.5rem] sm:px-10 sm:pt-24">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="relative">
+        <img src="/duck.webp" alt="" class="rise mx-auto h-16 w-16 rounded-[1.25rem] object-cover shadow-2xl shadow-black/60 ring-1 ring-white/15" width="64" height="64" />
+        <h1 class="serif rise rise-1 mx-auto mt-9 max-w-3xl text-[3rem] font-medium leading-[1.01] sm:text-7xl">
+          Your day,<br /><em class="text-yellow">on your lock screen.</em>
+        </h1>
+        <p class="rise rise-2 mx-auto mt-6 max-w-md text-lg leading-relaxed text-white/60">Today's tasks, always in view. Synced with your laptop.</p>
+        <div class="rise rise-2 mt-9">
+          <a href="/pricing" class="btn btn-primary px-8 py-4 text-base shadow-xl shadow-yellow/10">Get YoloDay — ₹99 once</a>
+          <p class="mt-4 text-[13px] tracking-wide text-white/45">Pay once · No subscription · Android + laptop</p>
+        </div>
 
-      <div class="relative mx-auto mt-14 max-w-5xl sm:mt-20">
-        <figure class="shot rise rise-2">
-          <img src="/screenshots/desktop-today.webp" alt="YoloDay desktop app, Today view" width="1600" height="265" fetchpriority="high" />
-        </figure>
-        <figure class="phone absolute -bottom-16 right-2 w-32 rotate-2 sm:-right-4 sm:-bottom-24 sm:w-52">
-          <img src="/screenshots/lock-screen.webp" alt="YoloDay tasks on an Android lock screen" width="640" height="1190" fetchpriority="high" />
-        </figure>
-        <div class="h-20 sm:h-28" aria-hidden="true"></div>
+        <div class="mockup-wrap relative mx-auto mt-16 max-w-4xl text-left sm:mt-24">
+          <div class="app-window">
+            <div class="flex items-center gap-2 border-b border-white/[0.07] px-5 py-3.5">
+              <span class="h-3 w-3 rounded-full bg-white/15"></span>
+              <span class="h-3 w-3 rounded-full bg-white/15"></span>
+              <span class="h-3 w-3 rounded-full bg-yellow/70"></span>
+              <span class="ml-3 text-[13px] font-medium text-white/40">YoloDay</span>
+            </div>
+            <div class="grid sm:grid-cols-[13rem_1fr]">
+              <aside class="hidden border-r border-white/[0.07] bg-surface/60 p-4 sm:block">
+                <div class="mb-5 flex items-center gap-2.5 px-2">
+                  <img src="/duck.webp" alt="" class="h-8 w-8 rounded-lg object-cover" />
+                  <div class="leading-tight">
+                    <p class="text-sm font-semibold">YoloDay</p>
+                    <p class="text-xs text-white/40">Tuesday</p>
+                  </div>
+                </div>
+                <nav class="space-y-1" aria-hidden="true">
+                  {nav.map((item, i) => (
+                    <p class:list={['rounded-lg px-3 py-2 text-sm', i === 0 ? 'bg-white/[0.07] font-semibold text-white' : 'text-white/50']}>{item}</p>
+                  ))}
+                </nav>
+                <p class="mt-16 px-3 text-xs text-white/35">Lifetime · ₹99</p>
+              </aside>
+              <div class="p-6 sm:p-9">
+                <p class="text-sm text-white/40">Tuesday · 2 of 4 done</p>
+                <h2 class="mt-1 text-3xl font-semibold tracking-tight">Today</h2>
+                <div class="mt-5 h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div class="progress-fill h-full rounded-full bg-yellow"></div>
+                </div>
+                <ul class="mt-7 divide-y divide-white/[0.06]">
+                  {tasks.map((task, i) => (
+                    <li class="task-row flex items-center gap-3.5 py-3.5" style={`--d:${i * 140}ms`}>
+                      <span class:list={['tick flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-bold', task.done ? 'tick-done border-yellow bg-yellow text-black' : 'border-white/25 text-transparent']}>✓</span>
+                      <span class:list={['flex-1 text-[15px]', task.done ? 'text-white/40 line-through decoration-white/30' : 'text-white/90']}>{task.title}</span>
+                      <span class="hidden rounded-full border border-white/10 px-2.5 py-0.5 text-xs text-white/45 sm:block">{task.tag}</span>
+                      <span class="text-sm tabular-nums text-white/40">{task.time}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p class="mt-6 flex items-center gap-2 text-sm text-white/45"><span aria-hidden="true">📌</span> Pinned: make today count.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="phone-mock float-slow absolute bottom-2 right-1 w-36 rotate-2 sm:-right-8 sm:bottom-6 sm:w-48" aria-hidden="true">
+            <p class="text-center text-[11px] tracking-widest text-white/40">TUESDAY</p>
+            <p class="mt-1 text-center text-3xl font-semibold tracking-tight">9:41</p>
+            <p class="mt-6 text-[10px] font-bold tracking-[0.18em] text-yellow">TODAY</p>
+            <ul class="mt-3 space-y-2.5 text-[13px]">
+              <li class="flex gap-2 text-white/40"><span class="text-yellow">✓</span><span class="line-through">Morning run</span></li>
+              <li class="flex gap-2 text-white/40"><span class="text-yellow">✓</span><span class="line-through">Design review</span></li>
+              <li class="flex gap-2"><span class="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border border-yellow/80"></span>Ship the update</li>
+              <li class="flex gap-2"><span class="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border border-yellow/80"></span>Call Mom</li>
+            </ul>
+          </div>
+          <div class="h-16 sm:h-20" aria-hidden="true"></div>
+        </div>
       </div>
     </section>
 
-    <section id="features" class="mx-auto max-w-[80rem] space-y-28 pt-32 sm:space-y-40 sm:pt-44">
-      <div class="grid items-center gap-10 sm:grid-cols-2 sm:gap-16">
-        <figure class="phone mx-auto w-64 sm:w-72">
-          <img src="/screenshots/lock-screen.webp" alt="Today's tasks on the lock screen" width="640" height="1190" loading="lazy" />
-        </figure>
-        <div class="text-center sm:text-left">
-          <p class="eyebrow">01 · Lock screen</p>
-          <h2 class="serif mt-4 text-4xl font-medium sm:text-5xl">Glance. <em class="text-yellow">Done.</em></h2>
-          <p class="mx-auto mt-4 max-w-sm text-white/60 sm:mx-0">Wallpaper, widget and screensaver show today — no app to open.</p>
-        </div>
-      </div>
-
-      <div class="grid items-center gap-10 sm:grid-cols-2 sm:gap-16">
-        <div class="order-2 text-center sm:order-1 sm:text-left">
-          <p class="eyebrow">02 · Phone + laptop</p>
-          <h2 class="serif mt-4 text-4xl font-medium sm:text-5xl">One day, <em class="text-yellow">everywhere.</em></h2>
-          <p class="mx-auto mt-4 max-w-sm text-white/60 sm:mx-0">Tick on one, it updates on the other. Realtime.</p>
-        </div>
-        <figure class="phone order-1 mx-auto w-64 sm:order-2 sm:w-72">
-          <img src="/screenshots/mobile-today.webp" alt="YoloDay mobile app, Today view" width="640" height="1087" loading="lazy" />
-        </figure>
-      </div>
-
-      <div id="integrations" class="text-center">
-        <p class="eyebrow">03 · Integrations</p>
-        <h2 class="serif mx-auto mt-4 max-w-2xl text-4xl font-medium sm:text-5xl">Your tools, <em class="text-yellow">one day.</em></h2>
-        <p class="mx-auto mt-4 max-w-md text-white/60">Calendar, Jira, Slack and Notion land in today automatically.</p>
-        <figure class="shot mx-auto mt-12 max-w-4xl">
-          <img src="/screenshots/desktop-integrations.webp" alt="YoloDay integrations in Settings" width="1032" height="384" loading="lazy" />
-        </figure>
-        <div class="mt-10 flex justify-center"><IntegrationBadges class="text-center [&_ul]:justify-center" /></div>
-      </div>
+    <section class="reveal mx-auto max-w-[80rem] px-2 pt-24 text-center sm:pt-32">
+      <p class="serif mx-auto max-w-2xl text-3xl leading-snug sm:text-4xl">Not another app to open.<br /><em class="text-yellow">Your day, already there.</em></p>
+      <ul class="mx-auto mt-12 flex max-w-3xl flex-wrap justify-center gap-x-10 gap-y-4 text-sm text-white/55" aria-label="Surfaces">
+        {icons.map((icon) => <li class="hover-lift flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-yellow"></span>{icon}</li>)}
+      </ul>
     </section>
 
-    <section id="pricing" class="mx-auto max-w-[80rem] pt-32 sm:pt-44">
-      <div class="hero-frame rounded-[2rem] px-6 py-16 text-center sm:rounded-[2.5rem] sm:py-20">
-        <img src="/duck.webp" alt="" class="mx-auto h-14 w-14 rounded-2xl object-cover" width="56" height="56" />
-        <h2 class="serif mt-7 text-5xl font-medium sm:text-6xl">₹99 <em class="text-2xl text-white/50">once. Lifetime.</em></h2>
-        <ul class="mx-auto mt-8 max-w-[16rem] space-y-2.5 text-left text-[15px] text-white/80">
-          <li class="flex gap-2.5"><span class="text-yellow">✓</span>1 mobile + 1 laptop</li>
-          <li class="flex gap-2.5"><span class="text-yellow">✓</span>Lock screen, widget, screensaver</li>
-          <li class="flex gap-2.5"><span class="text-yellow">✓</span>Calendar, tags, notes, sync</li>
-        </ul>
-        <a href="/pricing" class="btn btn-primary mt-10 px-8 py-4 text-base">Unlock lifetime</a>
-        <p class="mt-4 text-[13px] text-white/45">Pay first · No trial</p>
+    <section id="features" class="mx-auto grid max-w-[80rem] gap-5 pt-24 sm:grid-cols-3 sm:pt-32">
+      <article class="panel-yellow reveal hover-lift rounded-[1.75rem] p-8 sm:p-9">
+        <p class="eyebrow !text-black/50">01 · Lock screen</p>
+        <h2 class="serif mt-4 text-3xl font-medium">Glance. <em>Done.</em></h2>
+        <p class="mt-3 leading-relaxed text-black/65">Wallpaper, widget and screensaver show today — no app to open.</p>
+      </article>
+      <article class="panel-surface reveal hover-lift rounded-[1.75rem] p-8 sm:p-9">
+        <p class="eyebrow">02 · Phone + laptop</p>
+        <h2 class="serif mt-4 text-3xl font-medium">One day, <em class="text-yellow">everywhere.</em></h2>
+        <p class="mt-3 leading-relaxed text-white/60">Tick on one, it updates on the other. Realtime.</p>
+      </article>
+      <article class="panel-cream reveal hover-lift rounded-[1.75rem] p-8 sm:p-9">
+        <p class="eyebrow !text-black/50">03 · Notes + tags</p>
+        <h2 class="serif mt-4 text-3xl font-medium">Calm, <em>organised.</em></h2>
+        <p class="mt-3 leading-relaxed text-black/65">Pinned note on your lock screen. Tags keep today tidy.</p>
+      </article>
+    </section>
+
+    <section id="integrations" class="reveal mx-auto max-w-[80rem] pt-28 text-center sm:pt-36">
+      <p class="eyebrow">Integrations</p>
+      <h2 class="serif mx-auto mt-4 max-w-2xl text-4xl font-medium sm:text-5xl">Your tools, <em class="text-yellow">one day.</em></h2>
+      <p class="mx-auto mt-4 max-w-md text-white/60">Calendar, Jira, Slack and Notion land in today automatically.</p>
+      <div class="mt-12 flex justify-center"><IntegrationBadges class="text-center [&_ul]:justify-center" /></div>
+    </section>
+
+    <section id="pricing" class="reveal mx-auto max-w-[80rem] pt-28 sm:pt-36">
+      <div class="hero-frame relative overflow-hidden rounded-[2rem] px-6 py-16 text-center sm:rounded-[2.5rem] sm:py-20">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="relative">
+          <img src="/duck.webp" alt="" class="mx-auto h-14 w-14 rounded-2xl object-cover ring-1 ring-white/15" width="56" height="56" />
+          <h2 class="serif mt-7 text-5xl font-medium sm:text-6xl">₹99 <em class="text-2xl text-white/50">once. Lifetime.</em></h2>
+          <ul class="mx-auto mt-8 max-w-[16rem] space-y-2.5 text-left text-[15px] text-white/80">
+            <li class="flex gap-2.5"><span class="text-yellow">✓</span>1 mobile + 1 laptop</li>
+            <li class="flex gap-2.5"><span class="text-yellow">✓</span>Lock screen, widget, screensaver</li>
+            <li class="flex gap-2.5"><span class="text-yellow">✓</span>Calendar, tags, notes, sync</li>
+          </ul>
+          <a href="/pricing" class="btn btn-primary mt-10 px-8 py-4 text-base shadow-xl shadow-yellow/10">Unlock lifetime</a>
+          <p class="mt-4 text-[13px] text-white/45">Pay first · No trial</p>
+        </div>
       </div>
     </section>
   </main>
   <SiteFooter />
+  <script>
+    const els = document.querySelectorAll('.reveal');
+    if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+      }, { threshold: 0.12 });
+      els.forEach((el) => io.observe(el));
+    } else {
+      els.forEach((el) => el.classList.add('in'));
+    }
+  </script>
 </Layout>
