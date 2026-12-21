@@ -34,6 +34,17 @@ import { Task, todayInTimezone, zonedDayRange, isDateKey } from './tasks';
  * then polls GET /api/integrations until `connected: true` (the
  * auth-session poll is not reused: it hands out a JWT, which an
  * integration connect must never do).
+ *
+ * Sessions persist: Google (`access_type=offline` + `prompt=consent`)
+ * and Jira (`offline_access` scope) both return a refresh token,
+ * stored encrypted alongside the access token. Sync refreshes an
+ * expired/expiring access token automatically (persisting a rotated
+ * refresh token when the provider issues one). Transient failures
+ * (network, 408/429/5xx) retry with backoff and NEVER disconnect the
+ * account; only a revoked/invalid refresh grant (`invalid_grant`)
+ * marks it `needs_reconnect` (see integrationSync.ts). The hourly
+ * background sync lives in integrationSync.ts; Redis caching of the
+ * encrypted token payload is optional (redisCache.ts).
  */
 
 export type IntegrationProviderId =
@@ -361,13 +372,117 @@ export function parseIntegrationState(state: string, secret: string): Integratio
 // --- OAuth authorize / token exchange / refresh ---
 
 export class IntegrationError extends Error {
+  /** True only for a revoked/invalid refresh grant: the one failure
+   * that marks an account needs-reconnect. Transient failures and
+   * provider/config errors never set this. */
+  public needsReconnect: boolean;
+  /** True for network/408/429/5xx failures worth retrying later. */
+  public transient: boolean;
+
   constructor(
     public status: number,
     public code: string,
     message: string,
+    opts: { needsReconnect?: boolean; transient?: boolean } = {},
   ) {
     super(message);
+    this.needsReconnect = opts.needsReconnect === true;
+    this.transient = opts.transient === true;
   }
+}
+
+/** Counts provider HTTP calls (token + data, retries included) for
+ * one sync, for cost estimation. Pass one counter through a sync. */
+export interface ApiCallCounter {
+  count: number;
+}
+
+export interface ProviderCallOptions {
+  counter?: ApiCallCounter;
+  /** Injectable for smoke tests; defaults to global fetch. */
+  fetchImpl?: typeof fetch;
+  /** Injectable for smoke tests; defaults to a real timer. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Total attempts for transient failures (default 3). */
+  maxAttempts?: number;
+}
+
+const defaultSleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** 408/429/5xx from a provider: retry, never disconnect. */
+export function isTransientProviderStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+/**
+ * True when a token-endpoint error means the refresh grant itself is
+ * dead (revoked by the user, expired, or already rotated away):
+ * OAuth `invalid_grant`, plus Atlassian's wording for the same.
+ * Deliberately NOT `invalid_client`/`unauthorized_client` — that is
+ * server misconfiguration, not the user's grant, and must not mark
+ * every account needs-reconnect.
+ */
+export function isRevokedGrantError(data: any): boolean {
+  const error = typeof data?.error === 'string' ? data.error : '';
+  const description = [
+    typeof data?.error_description === 'string' ? data.error_description : '',
+    typeof data?.message === 'string' ? data.message : '',
+  ].join(' ');
+  if (error === 'invalid_grant') return true;
+  return /refresh token (is )?(invalid|expired|revoked)|token (has been )?(revoked|expired)/i.test(
+    description,
+  );
+}
+
+/** Retry-After header (seconds or HTTP date) as ms, else null. */
+export function retryAfterMs(headers: Headers): number | null {
+  const raw = headers.get('retry-after');
+  if (!raw) return null;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(raw);
+  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
+}
+
+const BACKOFF_BASE_MS = 500;
+const BACKOFF_CAP_MS = 15_000;
+
+/**
+ * Exponential backoff with jitter for attempt `attempt` (0-based
+ * retry index). A provider Retry-After wins but is capped so a
+ * manual sync cannot hang for minutes; the hourly job simply tries
+ * again next run.
+ */
+export function providerBackoffMs(attempt: number, retryAfter: number | null = null): number {
+  if (retryAfter !== null) return Math.min(retryAfter, BACKOFF_CAP_MS);
+  const exponential = BACKOFF_BASE_MS * 2 ** attempt;
+  return Math.min(exponential + Math.random() * BACKOFF_BASE_MS, BACKOFF_CAP_MS);
+}
+
+function transientError(provider: IntegrationProvider, status: number): IntegrationError {
+  return status === 429
+    ? new IntegrationError(
+        429,
+        'PROVIDER_RATE_LIMITED',
+        `${provider.name} is rate-limiting sync. Your connection is kept — sync will retry automatically.`,
+        { transient: true },
+      )
+    : new IntegrationError(
+        502,
+        'PROVIDER_UNAVAILABLE',
+        `${provider.name} is temporarily unavailable. Your connection is kept — sync will retry automatically.`,
+        { transient: true },
+      );
+}
+
+function needsReconnectError(provider: IntegrationProvider): IntegrationError {
+  return new IntegrationError(
+    401,
+    'NEEDS_RECONNECT',
+    `${provider.name} access was revoked or expired. Reconnect ${provider.name} to sync again.`,
+    { needsReconnect: true },
+  );
 }
 
 export function buildAuthorizeUrl(
@@ -396,53 +511,129 @@ export function buildAuthorizeUrl(
 async function tokenRequest(
   provider: IntegrationProvider,
   fields: Record<string, string>,
+  opts: ProviderCallOptions = {},
 ): Promise<any> {
   const credentials = providerCredentials(provider);
   if (!credentials) {
     throw new IntegrationError(503, 'NOT_CONFIGURED', `${provider.name} is not configured.`);
   }
-  let res: Response;
-  if (provider.tokenStyle === 'json') {
-    res = await fetch(provider.tokenUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        client_id: credentials.clientId,
-        client_secret: credentials.clientSecret,
-        ...fields,
-      }),
-    });
-  } else {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
-    };
-    const body = new URLSearchParams(fields);
-    if (provider.tokenStyle === 'basic-form') {
-      // Notion: HTTP Basic client auth, no client_id/secret in body.
-      headers.Authorization =
-        'Basic ' +
-        Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString('base64');
-      body.set('grant_type', fields.grant_type);
-    } else {
-      body.set('client_id', credentials.clientId);
-      body.set('client_secret', credentials.clientSecret);
+  // Only refresh grants retry: an authorization code is single-use,
+  // so re-sending it after a lost response would burn a good connect.
+  const isRefresh = fields.grant_type === 'refresh_token';
+  const maxAttempts = isRefresh ? Math.max(1, opts.maxAttempts ?? 3) : 1;
+  const doFetch = opts.fetchImpl ?? fetch;
+  const sleep = opts.sleep ?? defaultSleep;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let res: Response;
+    try {
+      if (opts.counter) opts.counter.count += 1;
+      if (provider.tokenStyle === 'json') {
+        res = await doFetch(provider.tokenUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            client_id: credentials.clientId,
+            client_secret: credentials.clientSecret,
+            ...fields,
+          }),
+        });
+      } else {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+        };
+        const body = new URLSearchParams(fields);
+        if (provider.tokenStyle === 'basic-form') {
+          // Notion: HTTP Basic client auth, no client_id/secret in body.
+          headers.Authorization =
+            'Basic ' +
+            Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString('base64');
+          body.set('grant_type', fields.grant_type);
+        } else {
+          body.set('client_id', credentials.clientId);
+          body.set('client_secret', credentials.clientSecret);
+        }
+        if (provider.tokenIncludesScope && provider.scopes.length) {
+          body.set('scope', provider.scopes.join(' '));
+        }
+        res = await doFetch(provider.tokenUrl, { method: 'POST', headers, body });
+      }
+    } catch {
+      // Network failure: transient, connection is kept.
+      if (attempt + 1 < maxAttempts) {
+        await sleep(providerBackoffMs(attempt));
+        continue;
+      }
+      throw transientError(provider, 502);
     }
-    if (provider.tokenIncludesScope && provider.scopes.length) {
-      body.set('scope', provider.scopes.join(' '));
+    const data: any = await res.json().catch(() => ({}));
+    // Slack reports errors as { ok: false, error } with HTTP 200.
+    if (res.ok && data.ok !== false && (data.access_token || data.authed_user?.access_token)) {
+      return data;
     }
-    res = await fetch(provider.tokenUrl, { method: 'POST', headers, body });
-  }
-  const data: any = await res.json().catch(() => ({}));
-  // Slack reports errors as { ok: false, error } with HTTP 200.
-  if (!res.ok || data.ok === false || !(data.access_token || data.authed_user?.access_token)) {
+    if (isRefresh && isRevokedGrantError(data)) {
+      // The one failure that ends the session: user revoked access
+      // (or the refresh token expired / was rotated away elsewhere).
+      throw needsReconnectError(provider);
+    }
+    if (isRefresh && isTransientProviderStatus(res.status)) {
+      if (attempt + 1 < maxAttempts) {
+        await sleep(providerBackoffMs(attempt, retryAfterMs(res.headers)));
+        continue;
+      }
+      throw transientError(provider, res.status);
+    }
     throw new IntegrationError(
       502,
       'PROVIDER_ERROR',
       `${provider.name} token exchange failed${data.error ? ` (${String(data.error).slice(0, 80)})` : ''}.`,
     );
   }
-  return data;
+  // Unreachable: the loop always returns or throws.
+  throw transientError(provider, 502);
+}
+
+/**
+ * One provider data call with transient retry (network/408/429/5xx,
+ * Retry-After honoured). Returns the parsed body for every
+ * non-transient status so callers keep their own error mapping
+ * (401 -> force refresh, Google 403 -> plain-language fix, ...).
+ * Throws PROVIDER_UNAVAILABLE / PROVIDER_RATE_LIMITED (transient)
+ * when retries are exhausted — never a disconnect.
+ */
+async function providerDataRequest(
+  provider: IntegrationProvider,
+  url: string,
+  init: RequestInit,
+  opts: ProviderCallOptions,
+): Promise<{ status: number; data: any }> {
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 3);
+  const doFetch = opts.fetchImpl ?? fetch;
+  const sleep = opts.sleep ?? defaultSleep;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let res: Response;
+    try {
+      if (opts.counter) opts.counter.count += 1;
+      res = await doFetch(url, init);
+    } catch {
+      if (attempt + 1 < maxAttempts) {
+        await sleep(providerBackoffMs(attempt));
+        continue;
+      }
+      throw transientError(provider, 502);
+    }
+    if (isTransientProviderStatus(res.status)) {
+      if (attempt + 1 < maxAttempts) {
+        await sleep(providerBackoffMs(attempt, retryAfterMs(res.headers)));
+        continue;
+      }
+      throw transientError(provider, res.status);
+    }
+    const data: any = await res.json().catch(() => ({}));
+    return { status: res.status, data };
+  }
+  throw transientError(provider, 502);
 }
 
 function tokensFromResponse(data: any, previous?: IntegrationTokens): IntegrationTokens {
@@ -468,13 +659,32 @@ export async function exchangeIntegrationCode(
   provider: IntegrationProvider,
   code: string,
   redirectUri: string,
+  opts: ProviderCallOptions = {},
 ): Promise<IntegrationTokens> {
-  const data = await tokenRequest(provider, {
-    grant_type: 'authorization_code',
-    code,
-    redirect_uri: redirectUri,
-  });
+  const data = await tokenRequest(
+    provider,
+    {
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+    },
+    opts,
+  );
   const tokens = tokensFromResponse(data);
+  // Sync providers must yield a refresh token, or the session would
+  // silently die when the access token expires (~1h). Google is
+  // asked with access_type=offline + prompt=consent and Jira with
+  // the offline_access scope, so a missing refresh token means the
+  // grant is incomplete — fail the connect loudly instead of
+  // storing a connection that cannot persist.
+  if (provider.syncImplemented && !tokens.refreshToken) {
+    throw new IntegrationError(
+      502,
+      'PROVIDER_ERROR',
+      `${provider.name} did not return a refresh token, so the connection would not persist. ` +
+        `Remove YoloDay from your ${provider.name} account's connected apps, then connect again and approve all permissions.`,
+    );
+  }
   // Best-effort account label / site discovery; never fail connect on it
   // except Jira, where the cloud id is required for every API call.
   if (provider.id === 'google-calendar') {
@@ -526,30 +736,36 @@ async function atlassianSite(
 
 /**
  * Return tokens with a fresh access token, refreshing when expired
- * (or `force` after a 401). `changed` tells the caller to persist.
+ * or expiring within a minute (or `force` after a 401). `changed`
+ * tells the caller to persist — including a rotated refresh token
+ * (Atlassian rotates on every refresh; Google usually keeps the
+ * same one and omits it, in which case the stored one is kept).
+ *
+ * Failure contract: transient failures retry with backoff inside
+ * tokenRequest and then throw PROVIDER_UNAVAILABLE /
+ * PROVIDER_RATE_LIMITED (connection kept); a revoked/invalid grant
+ * throws NEEDS_RECONNECT — the only outcome that marks the account
+ * needs-reconnect. An expired token with no refresh token stored
+ * (pre-refresh-token connections) is also NEEDS_RECONNECT.
  */
 export async function ensureFreshTokens(
   provider: IntegrationProvider,
   tokens: IntegrationTokens,
   force = false,
+  opts: ProviderCallOptions = {},
 ): Promise<{ tokens: IntegrationTokens; changed: boolean }> {
   const expiringSoon =
     tokens.expiresAt !== null && Date.parse(tokens.expiresAt) < Date.now() + 60_000;
   if (!force && !expiringSoon) return { tokens, changed: false };
-  if (!tokens.refreshToken) {
-    if (force) {
-      throw new IntegrationError(
-        401,
-        'INTEGRATION_EXPIRED',
-        `${provider.name} access expired. Reconnect ${provider.name} to sync again.`,
-      );
-    }
-    return { tokens, changed: false };
-  }
-  const data = await tokenRequest(provider, {
-    grant_type: 'refresh_token',
-    refresh_token: tokens.refreshToken,
-  });
+  if (!tokens.refreshToken) throw needsReconnectError(provider);
+  const data = await tokenRequest(
+    provider,
+    {
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refreshToken,
+    },
+    opts,
+  );
   return { tokens: tokensFromResponse(data, tokens), changed: true };
 }
 
@@ -578,10 +794,48 @@ export function googleEventToTask(event: any, today: string): Task | null {
   };
 }
 
+/**
+ * Plain-language reason for a Google Calendar API failure. Google's
+ * 403 covers two very different fixes — Calendar API not enabled in
+ * the Cloud project vs. the calendar scope not granted at consent —
+ * and the response body says which, so surface that instead of a
+ * bare status code. Exported for smoke tests.
+ */
+export function googleCalendarErrorMessage(status: number, data: any): string {
+  const err = data?.error ?? {};
+  const detail = [
+    typeof err.message === 'string' ? err.message : '',
+    typeof err.status === 'string' ? err.status : '',
+    ...(Array.isArray(err.details)
+      ? err.details.map((d: any) => String(d?.reason ?? d?.['@type'] ?? ''))
+      : []),
+    ...(Array.isArray(err.errors)
+      ? err.errors.map((e: any) => String(e?.reason ?? ''))
+      : []),
+  ].join(' ');
+  if (/SERVICE_DISABLED|has not been used|is disabled|accessNotConfigured/i.test(detail)) {
+    return 'Google Calendar API is not enabled in your Google Cloud project. Enable it (APIs & Services → Library → Google Calendar API), wait a minute, then sync again.';
+  }
+  if (/insufficient|ACCESS_TOKEN_SCOPE_INSUFFICIENT|scope/i.test(detail)) {
+    return 'Calendar permission was not granted. Disconnect Google Calendar, reconnect, and tick the calendar permission on the consent screen.';
+  }
+  const message = typeof err.message === 'string' ? err.message.trim().slice(0, 200) : '';
+  return message
+    ? `Google Calendar sync failed (${status}): ${message}`
+    : `Google Calendar sync failed (${status}).`;
+}
+
+/**
+ * Today's primary-calendar events as tasks. Provider API calls:
+ * 1 per page (maxResults 250, up to 4 pages) — typically exactly 1,
+ * plus retries on transient failures. Counted via opts.counter.
+ */
 export async function fetchGoogleCalendarTasks(
   accessToken: string,
   timezone: string,
+  opts: ProviderCallOptions = {},
 ): Promise<Task[]> {
+  const provider = resolveProvider('google-calendar') as IntegrationProvider;
   const today = todayInTimezone(timezone);
   const { start, end } = zonedDayRange(today, timezone);
   const tasks: Task[] = [];
@@ -596,19 +850,20 @@ export async function fetchGoogleCalendarTasks(
       timeZone: timezone,
       ...(pageToken ? { pageToken } : {}),
     });
-    const res = await fetch(
+    const { status, data } = await providerDataRequest(
+      provider,
       `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`,
       { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' } },
+      opts,
     );
-    if (res.status === 401) {
+    if (status === 401) {
       throw new IntegrationError(401, 'INTEGRATION_EXPIRED', 'Google Calendar access expired.');
     }
-    const data: any = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    if (status < 200 || status >= 300) {
       throw new IntegrationError(
         502,
         'PROVIDER_ERROR',
-        `Google Calendar sync failed (${res.status}).`,
+        googleCalendarErrorMessage(status, data),
       );
     }
     for (const event of Array.isArray(data.items) ? data.items : []) {
@@ -689,11 +944,19 @@ export function jiraIssueToTask(issue: any, today: string): Task | null {
 export const JIRA_JQL =
   'assignee = currentUser() AND statusCategory != Done ORDER BY due ASC';
 
+/**
+ * Open issues assigned to the user as tasks. Provider API calls:
+ * 1 search request per page (maxResults 100, up to 5 pages) —
+ * typically exactly 1, plus retries on transient failures.
+ * Counted via opts.counter.
+ */
 export async function fetchJiraTasks(
   accessToken: string,
   cloudId: string | null | undefined,
   timezone: string,
+  opts: ProviderCallOptions = {},
 ): Promise<Task[]> {
+  const provider = resolveProvider('jira') as IntegrationProvider;
   if (!cloudId) {
     throw new IntegrationError(
       409,
@@ -711,7 +974,8 @@ export async function fetchJiraTasks(
   const tasks: Task[] = [];
   let nextPageToken: string | undefined;
   for (let page = 0; page < 5; page++) {
-    const res = await fetch(
+    const { status, data } = await providerDataRequest(
+      provider,
       `https://api.atlassian.com/ex/jira/${encodeURIComponent(cloudId)}/rest/api/3/search/jql`,
       {
         method: 'POST',
@@ -727,13 +991,13 @@ export async function fetchJiraTasks(
           ...(nextPageToken ? { nextPageToken } : {}),
         }),
       },
+      opts,
     );
-    if (res.status === 401) {
+    if (status === 401) {
       throw new IntegrationError(401, 'INTEGRATION_EXPIRED', 'Jira access expired.');
     }
-    const data: any = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new IntegrationError(502, 'PROVIDER_ERROR', `Jira sync failed (${res.status}).`);
+    if (status < 200 || status >= 300) {
+      throw new IntegrationError(502, 'PROVIDER_ERROR', `Jira sync failed (${status}).`);
     }
     for (const issue of Array.isArray(data.issues) ? data.issues : []) {
       const task = jiraIssueToTask(issue, today);

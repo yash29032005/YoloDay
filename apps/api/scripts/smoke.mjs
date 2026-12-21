@@ -46,8 +46,11 @@ const INTEGRATION_ENV = [
 for (const k of [
   'BREVO_API_KEY', 'EMAIL_FROM', 'RAZORPAY_KEY_ID', 'WEB_URL', 'API_PUBLIC_URL',
   'MONGO_URL', 'MONGODB_URI', 'DATABASE_URL', // smoke always uses JSON fallback
+  'REDIS_URL', // smoke proves everything works without Redis
   ...INTEGRATION_ENV,
 ]) delete env[k];
+delete process.env.REDIS_URL; // unit imports below see no Redis either
+env.SYNC_INTERVAL_MINUTES = '0'; // scheduler unit-tested below, not by timer
 const INT_KEY_HEX = '0123456789abcdef'.repeat(4); // 32 bytes hex
 Object.assign(env, {
   PORT: String(PORT),
@@ -227,6 +230,14 @@ try {
       { id: 'e3', summary: 'X', attendees: [{ self: true, responseStatus: 'declined' }] },
       '2026-12-21',
     ) === null);
+  check('google 403 reasons mapped to plain fixes',
+    integrationsMod.googleCalendarErrorMessage(403, {
+      error: { status: 'PERMISSION_DENIED', message: 'Google Calendar API has not been used in project 123 before or it is disabled.' },
+    }).includes('not enabled') &&
+    integrationsMod.googleCalendarErrorMessage(403, {
+      error: { status: 'PERMISSION_DENIED', message: 'Request had insufficient authentication scopes.' },
+    }).includes('Disconnect') &&
+    integrationsMod.googleCalendarErrorMessage(500, {}).includes('(500)'));
   const jiraTask = integrationsMod.jiraIssueToTask(
     {
       key: 'ABC-9',
@@ -246,11 +257,242 @@ try {
     { key: 'ABC-10', fields: { summary: 'No due', duedate: null } }, '2026-12-21',
   );
   check('jira issue without due date -> today', jiraNoDue.date === '2026-12-21');
+  // Token refresh persistence: classification, retry, counting.
+  // Stub fetchImpl — no real provider calls. Credentials come from
+  // process env (providerCredentials reads it at call time).
+  process.env.GOOGLE_CALENDAR_CLIENT_ID = 'dummy-gcal-client-id';
+  process.env.GOOGLE_CALENDAR_CLIENT_SECRET = 'dummy-gcal-client-secret';
+  process.env.JIRA_CLIENT_ID = 'dummy-jira-client-id';
+  process.env.JIRA_CLIENT_SECRET = 'dummy-jira-client-secret';
+  process.env.INTEGRATION_ENCRYPTION_KEY = INT_KEY_HEX;
+  const gcal = integrationsMod.resolveProvider('google-calendar');
+  const jira = integrationsMod.resolveProvider('jira');
+  const noSleep = async () => {};
+  const jsonRes = (status, body, headers = {}) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers(headers),
+    json: async () => body,
+  });
+  const expiredTokens = {
+    accessToken: 'old-access', refreshToken: 'refresh-1',
+    expiresAt: new Date(Date.now() - 1000).toISOString(),
+    scope: null, accountLabel: 'a@example.com', cloudId: 'cloud-1', siteUrl: null,
+  };
+  check('revoked-grant classification: invalid_grant yes, invalid_client no',
+    integrationsMod.isRevokedGrantError({ error: 'invalid_grant' }) === true &&
+    integrationsMod.isRevokedGrantError({ error: 'invalid_client' }) === false &&
+    integrationsMod.isRevokedGrantError({ error: 'unauthorized_client' }) === false &&
+    integrationsMod.isTransientProviderStatus(429) === true &&
+    integrationsMod.isTransientProviderStatus(503) === true &&
+    integrationsMod.isTransientProviderStatus(403) === false);
+  check('backoff honours Retry-After but caps it',
+    integrationsMod.providerBackoffMs(0, 2000) === 2000 &&
+    integrationsMod.providerBackoffMs(0, 600000) === 15000 &&
+    integrationsMod.providerBackoffMs(10) <= 15000);
+  {
+    // Expired access token refreshes; Google omits refresh_token, so
+    // the stored one is kept. Exactly 1 provider call.
+    const counter = { count: 0 };
+    const fresh = await integrationsMod.ensureFreshTokens(gcal, expiredTokens, false, {
+      counter, sleep: noSleep,
+      fetchImpl: async () => jsonRes(200, { access_token: 'new-access', expires_in: 3600 }),
+    });
+    check('expired google token refreshes, refresh token kept, 1 api call',
+      fresh.changed === true && fresh.tokens.accessToken === 'new-access' &&
+      fresh.tokens.refreshToken === 'refresh-1' && counter.count === 1);
+    // Unexpired token: no call at all.
+    const counter2 = { count: 0 };
+    const still = await integrationsMod.ensureFreshTokens(gcal, fresh.tokens, false, {
+      counter: counter2, sleep: noSleep,
+      fetchImpl: async () => { throw new Error('must not be called'); },
+    });
+    check('unexpired token is not refreshed (0 api calls)',
+      still.changed === false && counter2.count === 0);
+  }
+  {
+    // Jira rotates the refresh token: the new one replaces the old.
+    const fresh = await integrationsMod.ensureFreshTokens(jira, expiredTokens, false, {
+      sleep: noSleep,
+      fetchImpl: async () => jsonRes(200, {
+        access_token: 'jira-access', refresh_token: 'refresh-2', expires_in: 3600,
+      }),
+    });
+    check('jira refresh-token rotation is stored',
+      fresh.tokens.refreshToken === 'refresh-2' && fresh.tokens.cloudId === 'cloud-1');
+  }
+  {
+    // Transient 500s retry with backoff, then succeed: 3 calls, no
+    // needs-reconnect.
+    const counter = { count: 0 };
+    let calls = 0;
+    const fresh = await integrationsMod.ensureFreshTokens(gcal, expiredTokens, false, {
+      counter, sleep: noSleep,
+      fetchImpl: async () => (++calls < 3
+        ? jsonRes(500, { error: 'backend' })
+        : jsonRes(200, { access_token: 'recovered', expires_in: 3600 })),
+    });
+    check('transient refresh failures retry and recover (3 api calls)',
+      fresh.tokens.accessToken === 'recovered' && counter.count === 3);
+  }
+  {
+    // invalid_grant: no retry, NEEDS_RECONNECT — the only
+    // disconnect-marking outcome.
+    const counter = { count: 0 };
+    let err = null;
+    try {
+      await integrationsMod.ensureFreshTokens(gcal, expiredTokens, false, {
+        counter, sleep: noSleep,
+        fetchImpl: async () => jsonRes(400, { error: 'invalid_grant' }),
+      });
+    } catch (e) { err = e; }
+    check('invalid_grant -> NEEDS_RECONNECT, no retry (1 api call)',
+      err?.code === 'NEEDS_RECONNECT' && err?.needsReconnect === true &&
+      err?.status === 401 && counter.count === 1, String(err));
+  }
+  {
+    // Persistent 429: retries exhaust as transient, never
+    // needs-reconnect.
+    const counter = { count: 0 };
+    let err = null;
+    try {
+      await integrationsMod.ensureFreshTokens(jira, expiredTokens, false, {
+        counter, sleep: noSleep,
+        fetchImpl: async () => jsonRes(429, {}, { 'retry-after': '1' }),
+      });
+    } catch (e) { err = e; }
+    check('persistent 429 -> PROVIDER_RATE_LIMITED transient, connection kept',
+      err?.code === 'PROVIDER_RATE_LIMITED' && err?.transient === true &&
+      err?.needsReconnect === false && counter.count === 3, String(err));
+  }
+  {
+    // Expired with no refresh token stored -> needs reconnect.
+    let err = null;
+    try {
+      await integrationsMod.ensureFreshTokens(
+        gcal, { ...expiredTokens, refreshToken: null }, false, { sleep: noSleep },
+      );
+    } catch (e) { err = e; }
+    check('expired token without refresh token -> NEEDS_RECONNECT',
+      err?.code === 'NEEDS_RECONNECT' && err?.needsReconnect === true);
+  }
+  {
+    // Calendar fetch: 429 then 200, one page, calls counted; 403
+    // keeps the plain-language fix and is not retried.
+    const counter = { count: 0 };
+    let calls = 0;
+    const tasks = await integrationsMod.fetchGoogleCalendarTasks('tok', 'Asia/Kolkata', {
+      counter, sleep: noSleep,
+      fetchImpl: async () => (++calls === 1
+        ? jsonRes(429, {}, { 'retry-after': '1' })
+        : jsonRes(200, { items: [{ id: 'ev9', summary: 'Sync me', status: 'confirmed' }] })),
+    });
+    check('calendar fetch retries 429, imports event, counts 2 api calls',
+      tasks.length === 1 && tasks[0].externalId === 'ev9' && counter.count === 2);
+    const counter403 = { count: 0 };
+    let err = null;
+    try {
+      await integrationsMod.fetchGoogleCalendarTasks('tok', 'Asia/Kolkata', {
+        counter: counter403, sleep: noSleep,
+        fetchImpl: async () => jsonRes(403, {
+          error: { status: 'PERMISSION_DENIED', message: 'Google Calendar API has not been used in project 1 before or it is disabled.' },
+        }),
+      });
+    } catch (e) { err = e; }
+    check('calendar 403 not retried, plain fix, not needs-reconnect',
+      err?.message.includes('not enabled') && err?.needsReconnect === false &&
+      counter403.count === 1, String(err));
+  }
+  {
+    // Jira fetch: two pages = 2 api calls.
+    const counter = { count: 0 };
+    let calls = 0;
+    const tasks = await integrationsMod.fetchJiraTasks('tok', 'cloud-1', 'Asia/Kolkata', {
+      counter, sleep: noSleep,
+      fetchImpl: async () => (++calls === 1
+        ? jsonRes(200, { issues: [{ key: 'ABC-1', fields: { summary: 'One' } }], nextPageToken: 'p2', isLast: false })
+        : jsonRes(200, { issues: [{ key: 'ABC-2', fields: { summary: 'Two' } }], isLast: true })),
+    });
+    check('jira fetch paginates, counts 2 api calls',
+      tasks.length === 2 && counter.count === 2);
+  }
+  // Scheduler: interval parsing, per-user isolation, no overlap,
+  // needs-reconnect accounts skipped, counts-only summary.
+  const syncMod = await import('../dist/integrationSync.js');
+  const redisMod = await import('../dist/redisCache.js');
+  check('sync interval parsing: default 60, 0 disables, clamp, invalid->60',
+    syncMod.parseSyncIntervalMinutes({}) === 60 &&
+    syncMod.parseSyncIntervalMinutes({ SYNC_INTERVAL_MINUTES: '0' }) === 0 &&
+    syncMod.parseSyncIntervalMinutes({ SYNC_INTERVAL_MINUTES: '15' }) === 15 &&
+    syncMod.parseSyncIntervalMinutes({ SYNC_INTERVAL_MINUTES: '0.1' }) === 1 &&
+    syncMod.parseSyncIntervalMinutes({ SYNC_INTERVAL_MINUTES: 'soon' }) === 60);
+  check('redis cache is a no-op without REDIS_URL',
+    redisMod.redisConfigured({}) === false &&
+    (await redisMod.cacheGet('yoloday:integration:x:jira')) === null &&
+    (await redisMod.cacheSet('k', 'v', 60)) === undefined);
+  {
+    const mkRecord = (userId, provider, extra = {}) => ({
+      id: `${userId}:${provider}`, userId, provider,
+      encryptedTokens: 'v1.x.y.z', accountLabel: null,
+      connectedAt: '2026-12-21T00:00:00.000Z', updatedAt: '2026-12-21T00:00:00.000Z',
+      lastSyncAt: null, lastSyncError: null, needsReconnect: false,
+      lastSyncApiCalls: null, ...extra,
+    });
+    const records = [
+      mkRecord('u1', 'google-calendar'),
+      mkRecord('u2', 'jira'),
+      mkRecord('u3', 'jira', { needsReconnect: true }),
+      mkRecord('u4', 'slack'),
+    ];
+    const users = ['u1', 'u2', 'u3', 'u4'].map((id) => ({ id, timezone: 'Asia/Kolkata' }));
+    const logs = [];
+    const summary = await syncMod.runScheduledSync({
+      loadRecords: async () => records,
+      loadAllUsers: async () => users,
+      logger: { log: (line) => logs.push(line) },
+      syncOne: async ({ record }) => {
+        if (record.userId === 'u2') {
+          record.lastSyncApiCalls = 1;
+          throw new integrationsMod.IntegrationError(
+            401, 'NEEDS_RECONNECT', 'revoked', { needsReconnect: true },
+          );
+        }
+        return { providerApiCalls: 2, imported: 3 };
+      },
+    });
+    check('scheduled sync: isolation, needs-reconnect skipped, counts',
+      summary.accounts === 2 && summary.ok === 1 && summary.failed === 1 &&
+      summary.needsReconnect === 2 && summary.skipped === 2 &&
+      summary.providerApiCalls === 3 && summary.imported === 3,
+      JSON.stringify(summary));
+    check('scheduled sync log has counts only (no user ids)',
+      logs.length === 1 && logs[0].includes('accounts=2') &&
+      !logs[0].includes('u1') && !logs[0].includes('u2'), logs[0]);
+    // Overlap: a second run while one is in flight is skipped.
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const first = syncMod.runScheduledSync({
+      loadRecords: async () => [mkRecord('u1', 'jira')],
+      loadAllUsers: async () => users,
+      logger: { log: () => {} },
+      syncOne: async () => { await gate; return { providerApiCalls: 1, imported: 0 }; },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const second = await syncMod.runScheduledSync({
+      loadRecords: async () => [],
+      loadAllUsers: async () => [],
+      logger: { log: () => {} },
+    });
+    release();
+    const firstSummary = await first;
+    check('scheduled sync never overlaps (second run skipped)',
+      second.skippedRun === true && firstSummary.ok === 1);
+  }
   const successPage = pageMod.resultPageHtml('Signed in', 'Signed in — you can close this tab.');
   check('result page: YoloDay wordmark, theme colours, exact copy, no emoji',
-    successPage.includes('Yolo') && successPage.includes('#050505') &&
-    successPage.includes('#171717') && successPage.includes('#F7D774') &&
-    successPage.includes('Signed in — you can close this tab.') &&
+    successPage.includes('Yolo') && successPage.includes('#0A0A0A') &&
+    successPage.includes('#1C1C1C') && successPage.includes('#F7D774') &&
+    successPage.includes('Signed in — you can close this tab') &&
     !successPage.includes('🦆'));
 
   for (let i = 0; i < 50; i++) {
@@ -262,6 +504,11 @@ try {
   }
   const health = await call('GET', '/health');
   check('health reports json-fallback database', health.json?.database === 'json-fallback', JSON.stringify(health.json));
+  check('health: redis not configured, sync scheduler disabled by env',
+    health.json?.integrations?.redisConfigured === false &&
+    health.json?.integrations?.syncScheduler?.enabled === false &&
+    health.json?.integrations?.syncScheduler?.intervalMinutes === 0,
+    JSON.stringify(health.json?.integrations));
   console.log('health up');
 
   // Email auth + wrong code + entitlement starts false
@@ -471,7 +718,9 @@ try {
     byProvider['google-calendar'].configured === true &&
     byProvider['google-calendar'].implemented === true &&
     byProvider['google-calendar'].status === 'not_connected' &&
-    byProvider['google-calendar'].connected === false);
+    byProvider['google-calendar'].connected === false &&
+    byProvider['google-calendar'].needsReconnect === false &&
+    byProvider['google-calendar'].lastSyncApiCalls === null);
   check('jira configured + implemented; slack/teams/notion/github/outlook/confluence not_configured',
     byProvider.jira.configured === true && byProvider.jira.implemented === true &&
     ['slack', 'teams', 'confluence', 'notion', 'github', 'outlook'].every(

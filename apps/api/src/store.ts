@@ -151,6 +151,33 @@ export interface IntegrationRecord {
   updatedAt: string;
   lastSyncAt: string | null;
   lastSyncError: string | null;
+  /** True only after the provider revoked/invalidated the refresh
+   * grant (invalid_grant). Transient sync failures never set this;
+   * a successful sync or a reconnect clears it. The record (and its
+   * encrypted tokens) is kept so status can say needs_reconnect
+   * instead of silently looking disconnected. */
+  needsReconnect?: boolean;
+  /** Provider API calls made by the last sync attempt (token
+   * refresh + data pages + retries), for cost estimation. */
+  lastSyncApiCalls?: number | null;
+}
+
+/** Fill defaults for integration records stored before a field existed. */
+export function normalizeIntegrationRecord(raw: any): IntegrationRecord {
+  return {
+    id: raw.id,
+    userId: raw.userId,
+    provider: raw.provider,
+    encryptedTokens: raw.encryptedTokens,
+    accountLabel: raw.accountLabel ?? null,
+    connectedAt: raw.connectedAt,
+    updatedAt: raw.updatedAt ?? raw.connectedAt,
+    lastSyncAt: raw.lastSyncAt ?? null,
+    lastSyncError: raw.lastSyncError ?? null,
+    needsReconnect: raw.needsReconnect === true,
+    lastSyncApiCalls:
+      typeof raw.lastSyncApiCalls === 'number' ? raw.lastSyncApiCalls : null,
+  };
 }
 
 /** Public view — never includes token/password material. */
@@ -400,7 +427,8 @@ const ordersStore = new CollectionStore<OrderRecord[]>(
 const integrationsStore = new CollectionStore<IntegrationRecord[]>(
   INTEGRATIONS_FILE,
   async () => [],
-  (parsed) => (Array.isArray(parsed) ? parsed : []),
+  (parsed) =>
+    Array.isArray(parsed) ? parsed.map(normalizeIntegrationRecord) : [],
   {
     fromMongo: async () => {
       const db = await getDb();
@@ -408,7 +436,7 @@ const integrationsStore = new CollectionStore<IntegrationRecord[]>(
       const docs = await db.collection('integrations').find({}).toArray();
       return docs.map((doc) => {
         const { _id, ...rest } = doc as any;
-        return { id: rest.id ?? String(_id), ...rest } as IntegrationRecord;
+        return normalizeIntegrationRecord({ id: rest.id ?? String(_id), ...rest });
       });
     },
     toMongo: (records) => syncIdCollection('integrations', records),

@@ -37,7 +37,9 @@ import ScreensaverOverlay from './ScreensaverOverlay';
 import { isTauri, openExternal } from './external';
 import { setWallpaper } from './wallpaper';
 
-type View = 'today' | 'calendar' | 'settings';
+type View = 'today' | 'settings';
+type ToastKind = 'success' | 'error';
+interface Toast { id: number; message: string; kind: ToastKind }
 type Phase = 'loading' | 'login' | 'paywall' | 'ready';
 type CalMode = 'day' | 'week' | 'month';
 
@@ -160,7 +162,29 @@ export default function App() {
   const [view, setView] = useState<View>('today');
   const [tasks, setTasks] = useState<Task[]>(() => storage.getTasks());
   const [draft, setDraft] = useState('');
-  const [notice, setNotice] = useState('');
+  // Bottom-right toasts for manual actions only (Sync now, profile save,
+  // wallpaper set, …). Background/realtime sync never toasts.
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastId = useRef(0);
+  const toastTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimers.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimers.current.delete(id);
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+  const showToast = useCallback((message: string, kind: ToastKind = 'success') => {
+    const id = ++toastId.current;
+    // Dedupe repeats, cap the stack at 3, auto-dismiss after ~3s.
+    setToasts((prev) => [
+      ...prev.filter((t) => !(t.message === message && t.kind === kind)),
+      { id, message, kind },
+    ].slice(-3));
+    toastTimers.current.set(id, setTimeout(() => dismissToast(id), 3000));
+  }, [dismissToast]);
+  useEffect(() => () => {
+    toastTimers.current.forEach((timer) => clearTimeout(timer));
+  }, []);
   // Calendar task UI: Day (default, today) / Week / Month.
   const [calMode, setCalMode] = useState<CalMode>('day');
   const [anchor, setAnchor] = useState<string>(() => todayKey());
@@ -173,12 +197,9 @@ export default function App() {
   const [profileName, setProfileName] = useState('');
   const [profileAvatar, setProfileAvatar] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
-  const [profileStatus, setProfileStatus] = useState('');
-  const [profileError, setProfileError] = useState(false);
   const [integrations, setIntegrations] = useState<Integration[] | null>(null);
   const [integrationsError, setIntegrationsError] = useState('');
   const [integrationBusy, setIntegrationBusy] = useState('');
-  const [integrationNotice, setIntegrationNotice] = useState('');
   const [pendingIntegration, setPendingIntegration] = useState<string | null>(null);
   const [unconfigured, setUnconfigured] = useState<string[]>([]);
   const [syncStatus, setSyncStatus] = useState('');
@@ -188,21 +209,15 @@ export default function App() {
   const [wallpaperOn, setWallpaperOn] = useState(
     () => localStorage.getItem('yoloday.wallpaper') === '1',
   );
-  const [wallpaperStatus, setWallpaperStatus] = useState('');
-  const [wallpaperError, setWallpaperError] = useState(false);
   const [wallpaperBusy, setWallpaperBusy] = useState(false);
   // In-app YoloDay screensaver overlay (Settings). Prefs persist per install;
   // the idle watcher below shows the fullscreen overlay window. GNOME's own
   // lock toggle/delay are NOT duplicated here — they stay in GNOME Settings,
   // reachable via the open-settings button.
   const [overlayPrefs, setOverlayPrefs] = useState(loadScreensaverOverlayPrefs);
-  const [overlayStatus, setOverlayStatus] = useState('');
-  const [overlayError, setOverlayError] = useState(false);
   const [idleSource, setIdleSource] = useState<'system' | 'app' | null>(null);
   const [browserOverlayOpen, setBrowserOverlayOpen] = useState(false);
   const [lockSettingsBusy, setLockSettingsBusy] = useState(false);
-  const [lockSettingsStatus, setLockSettingsStatus] = useState('');
-  const [lockSettingsError, setLockSettingsError] = useState(false);
 
   // Login form state: sign-in, create-account, verification-code, and
   // forgot-password are separate screens linked to each other (no tabs).
@@ -276,6 +291,9 @@ export default function App() {
     remoteApplySignature.current = null;
     lastRemoteUpdatedAt.current = null;
     setSyncStatus('');
+    toastTimers.current.forEach((timer) => clearTimeout(timer));
+    toastTimers.current.clear();
+    setToasts([]);
     setPhase('login');
   }, []);
 
@@ -416,7 +434,6 @@ export default function App() {
     async (result: { token: string; user: User | null }) => {
       storage.setSession(result.token, result.user);
       setToken(result.token);
-      setNotice('');
       setAuthError('');
       setAuthNotice('');
       let nextUser = result.user;
@@ -657,29 +674,31 @@ export default function App() {
   // --- Desktop wallpaper -----------------------------------------------------
   // One path for the manual button and auto-updates. Reads tasksRef so a
   // debounced auto-update always renders the newest tasks.
-  const applyWallpaper = useCallback(async () => {
+  // `manual` = the Settings button: toast the result. Auto-updates
+  // (task/realtime changes) stay silent, success or failure.
+  const applyWallpaper = useCallback(async (manual = false) => {
     setWallpaperBusy(true);
     try {
       const result = await setWallpaper(tasksRef.current);
-      setWallpaperError(false);
-      setWallpaperStatus(`Wallpaper updated (${result.method}).`);
+      if (manual) showToast(`Wallpaper set (${result.method}).`);
     } catch (err) {
-      setWallpaperError(true);
-      setWallpaperStatus(
-        err instanceof Error ? err.message : 'Could not set the wallpaper.',
-      );
+      if (manual) {
+        showToast(
+          err instanceof Error ? err.message : 'Could not set the wallpaper.',
+          'error',
+        );
+      }
     } finally {
       setWallpaperBusy(false);
     }
-  }, []);
+  }, [showToast]);
 
   const toggleWallpaper = (on: boolean) => {
     setWallpaperOn(on);
     localStorage.setItem('yoloday.wallpaper', on ? '1' : '0');
-    if (!on) {
-      setWallpaperError(false);
-      setWallpaperStatus('Auto-update off. The current wallpaper stays.');
-    }
+    showToast(on
+      ? 'Wallpaper auto-update on.'
+      : 'Auto-update off. The current wallpaper stays.');
     // Turning on is handled by the effect below (wallpaperOn is a dep).
   };
 
@@ -754,17 +773,19 @@ export default function App() {
           // Overlay also resets on focus/visibility change.
         }
         await emitOverlayTasks();
-        setOverlayError(false);
       } catch (err) {
         overlayOpen.current = false;
         overlayByIdle.current = false;
-        setOverlayError(true);
-        setOverlayStatus(
-          err instanceof Error ? err.message : 'Could not open the screensaver.',
-        );
+        // Idle-triggered failures stay silent; a manual preview reports.
+        if (!byIdle) {
+          showToast(
+            err instanceof Error ? err.message : 'Could not open the screensaver.',
+            'error',
+          );
+        }
       }
     },
-    [emitOverlayTasks],
+    [emitOverlayTasks, showToast],
   );
 
   const hideOverlay = useCallback(async () => {
@@ -949,8 +970,7 @@ export default function App() {
     // not fire immediately from idle time accumulated under the old prefs.
     prevIdleMs.current = null;
     suppressOverlayUntil.current = Date.now() + 30_000;
-    setOverlayError(false);
-    setOverlayStatus(
+    showToast(
       prefs.on
         ? `Screensaver will appear after ${prefs.minutes} minute${prefs.minutes === 1 ? '' : 's'} idle.`
         : 'Screensaver off.',
@@ -958,8 +978,7 @@ export default function App() {
   };
 
   const previewOverlay = () => {
-    setOverlayError(false);
-    setOverlayStatus('Previewing — move the mouse or press a key to dismiss.');
+    // The fullscreen overlay itself is the feedback; failures toast.
     void showOverlay(false);
   };
 
@@ -969,14 +988,13 @@ export default function App() {
     setLockSettingsBusy(true);
     try {
       const result = await openScreensaverSettings();
-      setLockSettingsError(false);
-      setLockSettingsStatus(result.message);
+      showToast(result.message);
     } catch (err) {
-      setLockSettingsError(true);
-      setLockSettingsStatus(
+      showToast(
         err instanceof Error
           ? err.message
           : 'Could not open the system screen-lock settings.',
+        'error',
       );
     } finally {
       setLockSettingsBusy(false);
@@ -1204,7 +1222,7 @@ export default function App() {
       setDeviceConflict(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
-      else setNotice(err instanceof Error ? err.message : 'Could not replace the device.');
+      else showToast(err instanceof Error ? err.message : 'Could not replace the device.', 'error');
     } finally {
       setBusy(false);
     }
@@ -1259,28 +1277,23 @@ export default function App() {
   const setMode = (mode: CalMode) => {
     setNavDir(0);
     setCalMode(mode);
-    setView(mode === 'day' && anchor === todayKey() ? 'today' : 'calendar');
+    setView('today');
   };
   const openToday = () => {
     setAnchor(todayKey());
     setCalMode('day');
     setView('today');
   };
-  const openCalendar = () => {
-    if (calMode === 'day') setCalMode('week');
-    setView('calendar');
-  };
   const openDay = (key: string) => {
     setAnchor(key);
     setCalMode('day');
-    setView(key === todayKey() ? 'today' : 'calendar');
+    setView('today');
   };
   const navigate = (dir: 1 | -1) => {
     setNavDir(dir);
     if (calMode === 'day') {
-      const next = addDaysKey(anchor, dir);
-      setAnchor(next);
-      setView(next === todayKey() ? 'today' : 'calendar');
+      setAnchor(addDaysKey(anchor, dir));
+      setView('today');
     }
     else if (calMode === 'week') setAnchor((a) => addDaysKey(a, dir * 7));
     else {
@@ -1295,14 +1308,11 @@ export default function App() {
   const startEditProfile = () => {
     setProfileName(user?.name ?? '');
     setProfileAvatar(user?.avatarUrl ?? '');
-    setProfileStatus('');
-    setProfileError(false);
     setEditingProfile(true);
   };
   const saveProfile = async () => {
     if (!token || !profileName.trim()) return;
     setProfileBusy(true);
-    setProfileStatus('');
     try {
       const updated = await api.updateMe(token, {
         name: profileName.trim(),
@@ -1318,13 +1328,14 @@ export default function App() {
       setUser(next);
       storage.setUser(next);
       setEditingProfile(false);
-      setProfileError(false);
-      setProfileStatus('Profile saved.');
+      showToast('Profile saved.');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
       else {
-        setProfileError(true);
-        setProfileStatus(err instanceof Error ? err.message : 'Could not save your profile.');
+        showToast(
+          err instanceof Error ? err.message : 'Could not save your profile.',
+          'error',
+        );
       }
     } finally {
       setProfileBusy(false);
@@ -1377,19 +1388,18 @@ export default function App() {
   const connectIntegration = async (provider: string) => {
     if (!token) return;
     setIntegrationBusy(`${provider}:connect`);
-    setIntegrationNotice('');
     try {
       const { authUrl } = await api.connectIntegration(token, provider);
       if (authUrl) {
         await openExternal(authUrl);
         setPendingIntegration(provider);
-        setIntegrationNotice(
-          `Finish connecting ${integrationName(provider)} in your browser. This updates automatically.`,
+        showToast(
+          `Finish connecting ${integrationName(provider)} in your browser.`,
         );
         // Stop fast-polling after 3 minutes; status still refreshes in Settings.
         setTimeout(() => setPendingIntegration((p) => (p === provider ? null : p)), 180_000);
       } else {
-        setIntegrationNotice(`${integrationName(provider)} connected.`);
+        showToast(`${integrationName(provider)} connected.`);
       }
       await loadIntegrations();
     } catch (err) {
@@ -1399,10 +1409,11 @@ export default function App() {
         (err.status === 404 || err.status === 501 || /not.?configured|not available/i.test(err.message))
       ) {
         markUnconfigured(provider);
-        setIntegrationNotice(`${integrationName(provider)} is not configured on the server yet.`);
+        showToast(`${integrationName(provider)} is not configured on the server yet.`, 'error');
       } else {
-        setIntegrationNotice(
+        showToast(
           err instanceof Error ? err.message : `Could not connect ${integrationName(provider)}.`,
+          'error',
         );
       }
     } finally {
@@ -1413,40 +1424,44 @@ export default function App() {
   const disconnectIntegration = async (provider: string) => {
     if (!token) return;
     setIntegrationBusy(`${provider}:disconnect`);
-    setIntegrationNotice('');
     try {
       await api.disconnectIntegration(token, provider);
-      setIntegrationNotice(`${integrationName(provider)} disconnected.`);
+      showToast(`${integrationName(provider)} disconnected.`);
       await loadIntegrations();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
-      else setIntegrationNotice(err instanceof Error ? err.message : 'Could not disconnect.');
+      else showToast(err instanceof Error ? err.message : 'Could not disconnect.', 'error');
     } finally {
       setIntegrationBusy('');
     }
   };
 
+  // Manual "Sync now" only — background/job sync never reaches here and
+  // stays silent. Result (or failure) is a bottom-right toast.
   const syncIntegration = async (provider: string) => {
     if (!token) return;
     setIntegrationBusy(`${provider}:sync`);
-    setIntegrationNotice('');
     try {
       const result = await api.syncIntegration(token, provider);
-      setIntegrationNotice(
-        result.message ??
-          (result.imported != null
-            ? `${integrationName(provider)} synced — ${result.imported} item${result.imported === 1 ? '' : 's'} imported.`
-            : `${integrationName(provider)} synced.`),
+      showToast(
+        result.imported != null
+          ? `${integrationName(provider)} synced — ${result.imported} task${result.imported === 1 ? '' : 's'}`
+          : result.message ?? `${integrationName(provider)} synced.`,
       );
       await loadIntegrations();
       await pullAndApply();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
       else if (err instanceof ApiError && /not.?configured|not connected/i.test(err.message)) {
-        setIntegrationNotice(`${integrationName(provider)} is not connected yet.`);
+        showToast(`${integrationName(provider)} is not connected yet.`, 'error');
         await loadIntegrations();
       } else {
-        setIntegrationNotice(err instanceof Error ? err.message : 'Sync failed. Try again.');
+        showToast(
+          err instanceof Error
+            ? `${integrationName(provider)} sync failed: ${err.message}`
+            : `${integrationName(provider)} sync failed. Try again.`,
+          'error',
+        );
       }
     } finally {
       setIntegrationBusy('');
@@ -1959,7 +1974,6 @@ export default function App() {
         </div>
         <nav>
           <button className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>Today</button>
-          <button className={view === 'calendar' ? 'nav active' : 'nav'} onClick={openCalendar}>Calendar</button>
           <button className={view === 'settings' ? 'nav active' : 'nav'} onClick={() => setView('settings')}>Settings</button>
         </nav>
         <p className="side-date">{today}</p>
@@ -1980,9 +1994,7 @@ export default function App() {
             </div>
           </div>
         )}
-        {notice && view === 'settings' && <div className="notice">{notice}</div>}
-
-        {(view === 'today' || view === 'calendar') && renderCalendar()}
+        {view === 'today' && renderCalendar()}
 
         {view === 'settings' && (
           <>
@@ -2033,15 +2045,11 @@ export default function App() {
                 <button className="connect" onClick={logout}>Log out</button>
               )}
               {syncStatus && syncStatus !== 'Synced' && <p className="muted small">{syncStatus}</p>}
-              {profileStatus && (
-                <p className={profileError ? 'gate-error' : 'muted small'}>{profileStatus}</p>
-              )}
             </section>
 
             <section className="card settings-card">
               <h2>Integrations</h2>
               <p className="muted small">Connect your work apps. Official OAuth only — YoloDay never sees your password.</p>
-              {integrationNotice && <p className="muted small">{integrationNotice}</p>}
               {integrationsError && (
                 <p className="gate-error">
                   {integrationsError}{' '}
@@ -2113,12 +2121,9 @@ export default function App() {
                   onChange={(e) => toggleWallpaper(e.target.checked)} />
                 <span>Keep wallpaper updated</span>
               </label>
-              <button className="connect" onClick={() => void applyWallpaper()} disabled={wallpaperBusy}>
+              <button className="connect" onClick={() => void applyWallpaper(true)} disabled={wallpaperBusy}>
                 {wallpaperBusy ? 'Setting…' : 'Set wallpaper now'}
               </button>
-              {wallpaperStatus && (
-                <p className={wallpaperError ? 'gate-error' : 'muted small'}>{wallpaperStatus}</p>
-              )}
             </section>
 
             <section className="card settings-card">
@@ -2160,12 +2165,6 @@ export default function App() {
                   screensaver won't auto-show. Preview still works.
                 </p>
               )}
-              {overlayStatus && (
-                <p className={overlayError ? 'gate-error' : 'muted small'}>{overlayStatus}</p>
-              )}
-              {lockSettingsStatus && (
-                <p className={lockSettingsError ? 'gate-error' : 'muted small'}>{lockSettingsStatus}</p>
-              )}
             </section>
 
             <section className="card">
@@ -2176,6 +2175,30 @@ export default function App() {
         )}
       </main>
 
+      {toasts.length > 0 && (
+        <div className="toast-stack">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={toast.kind === 'error' ? 'toast toast-error' : 'toast'}
+              role={toast.kind === 'error' ? 'alert' : 'status'}
+            >
+              <span className="toast-icon" aria-hidden="true">
+                {toast.kind === 'error' ? '!' : '✓'}
+              </span>
+              <span className="toast-message">{toast.message}</span>
+              <button
+                type="button"
+                className="toast-close"
+                aria-label="Dismiss"
+                onClick={() => dismissToast(toast.id)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {detailTask && (
         <TaskDetailModal
           key={detailTask.id}

@@ -166,7 +166,7 @@ const STRINGS = {
     lockNoteSettings: 'Wallpaper shows your day. Tap the widget or screensaver to open YoloDay and tick tasks.',
     setLockNow: 'Set lock screen wallpaper now',
     setHomeLock: 'Set home + lock wallpaper',
-    wallpaperUpdated: 'Updated.',
+    wallpaperUpdated: 'Wallpaper set.',
     wallpaperFailed: 'Could not set wallpaper.',
     nativeUnavailable: 'Needs YoloDay dev/production build — not available in Expo Go',
     widgetGuide: 'Widget: long-press home screen > Widgets > YoloDay',
@@ -218,6 +218,9 @@ const STRINGS = {
     connectingHint: 'Finish sign-in in the browser, then come back here.',
     lastSynced: 'Last synced {date}',
     synced: 'Synced.',
+    syncedTasks: '{label} synced — {count} tasks',
+    syncedLabel: '{label} synced.',
+    disconnected: 'Disconnected.',
     syncFailed: 'Sync failed. Try again.',
     connectFailed: 'Could not connect. Try again.',
     disconnectFailed: 'Could not disconnect. Try again.',
@@ -326,7 +329,7 @@ const STRINGS = {
     lockNoteSettings: 'वॉलपेपर आपका दिन दिखाता है। कार्य विजेट या स्क्रीनसेवर से टिक करें।',
     setLockNow: 'लॉक स्क्रीन वॉलपेपर अभी सेट करें',
     setHomeLock: 'होम + लॉक वॉलपेपर सेट करें',
-    wallpaperUpdated: 'अपडेट हो गया।',
+    wallpaperUpdated: 'वॉलपेपर सेट हो गया।',
     wallpaperFailed: 'वॉलपेपर सेट नहीं हो सका।',
     nativeUnavailable: 'YoloDay dev/production build चाहिए — Expo Go में उपलब्ध नहीं है',
     widgetGuide: 'विजेट: होम स्क्रीन को देर तक दबाएँ > Widgets > YoloDay',
@@ -378,6 +381,9 @@ const STRINGS = {
     connectingHint: 'ब्राउज़र में साइन-इन पूरा करके यहाँ वापस आएँ।',
     lastSynced: 'अंतिम सिंक {date}',
     synced: 'सिंक हो गया।',
+    syncedTasks: '{label} सिंक हो गया — {count} कार्य',
+    syncedLabel: '{label} सिंक हो गया।',
+    disconnected: 'हटा दिया गया।',
     syncFailed: 'सिंक विफल रहा। फिर प्रयास करें।',
     connectFailed: 'जोड़ नहीं सके। फिर प्रयास करें।',
     disconnectFailed: 'हटा नहीं सके। फिर प्रयास करें।',
@@ -959,12 +965,10 @@ export default function App() {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
-  const [profileMessage, setProfileMessage] = useState<string | null>(null);
   // Sync integrations (Settings only).
   const [integrations, setIntegrations] = useState<IntegrationState[]>(defaultIntegrations);
   const [integrationsBusy, setIntegrationsBusy] = useState<string | null>(null);
   const [integrationsError, setIntegrationsError] = useState<string | null>(null);
-  const [integrationsInfo, setIntegrationsInfo] = useState<string | null>(null);
   const [integrationsUnavailable, setIntegrationsUnavailable] = useState(false);
   const integrationsRef = useRef<IntegrationState[]>(integrations);
   const connectPollRef = useRef(0);
@@ -982,10 +986,36 @@ export default function App() {
   const [authInfo, setAuthInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [nativeBusy, setNativeBusy] = useState<WallpaperTarget | null>(null);
-  const [nativeStatus, setNativeStatus] = useState<
-    { kind: 'updated' | 'failed'; detail?: string; message?: string } | null
-  >(null);
-  const [screensaverHint, setScreensaverHint] = useState(false);
+  // Bottom-right toasts for manual actions only (Sync now, profile save,
+  // wallpaper set, …). Background/job sync never toasts.
+  const [toasts, setToasts] = useState<
+    { id: number; message: string; kind: 'success' | 'error' }[]
+  >([]);
+  const toastIdRef = useRef(0);
+  const toastTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const dismissToast = (id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimersRef.current.delete(id);
+    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+  };
+  const showToast = (message: string, kind: 'success' | 'error' = 'success') => {
+    const id = ++toastIdRef.current;
+    // Dedupe repeats, cap the stack at 3, auto-dismiss after ~3s.
+    setToasts((prev) => [
+      ...prev.filter((toast) => !(toast.message === message && toast.kind === kind)),
+      { id, message, kind },
+    ].slice(-3));
+    toastTimersRef.current.set(id, setTimeout(() => dismissToast(id), 3000));
+  };
+  const clearToasts = () => {
+    toastTimersRef.current.forEach((timer) => clearTimeout(timer));
+    toastTimersRef.current.clear();
+    setToasts([]);
+  };
+  useEffect(() => () => {
+    toastTimersRef.current.forEach((timer) => clearTimeout(timer));
+  }, []);
 
   const tokenRef = useRef<string | null>(null);
   const userRef = useRef<User | null>(null);
@@ -1085,12 +1115,11 @@ export default function App() {
     connectPollRef.current += 1;
     setIntegrations(defaultIntegrations());
     setIntegrationsError(null);
-    setIntegrationsInfo(null);
     setIntegrationsUnavailable(false);
     setDetailId(null);
     setMoveId(null);
     setEditingName(false);
-    setProfileMessage(null);
+    clearToasts();
     setName('');
     setViewMode('day');
     setSelectedDate(dateKey());
@@ -1459,13 +1488,9 @@ export default function App() {
         if (settings.wallpaper) jobs.push(setWallpaper(tasks, 'lock', options));
         const results = await Promise.all(jobs);
         debugSync('native updated', results.map((r) => r.ok));
-        const failedResult = results.find((r) => !r.ok);
-        const failed = Boolean(failedResult);
-        const failure = failedResult?.error;
+        // Background refresh: silent either way. Only the manual
+        // "Set wallpaper now" buttons toast (applyWallpaper below).
         if (cancelled) return;
-        setNativeStatus(
-          failed ? { kind: 'failed', detail: failure } : { kind: 'updated' },
-        );
       })();
     }, 250);
     return () => {
@@ -1868,21 +1893,19 @@ export default function App() {
    * native module is absent and the honest fallback message shows instead.
    */
   const openScreensaver = async () => {
-    setScreensaverHint(true);
+    // ToastAndroid (not the in-app toast): it stays visible over the
+    // system screen-saver settings this opens.
     if (Platform.OS === 'android') {
       ToastAndroid.show(t.selectScreensaver, ToastAndroid.LONG);
     }
     const result = await openScreensaverSettings();
-    if (result.ok) {
-      setNativeStatus(null);
-    } else {
-      setNativeStatus({
-        kind: 'failed',
-        message:
-          result.code === 'unavailable'
-            ? t.nativeUnavailable
-            : `${t.screensaverSettingsFailed}${result.error ? ` ${result.error}` : ''}`,
-      });
+    if (!result.ok) {
+      showToast(
+        result.code === 'unavailable'
+          ? t.nativeUnavailable
+          : `${t.screensaverSettingsFailed}${result.error ? ` ${result.error}` : ''}`,
+        'error',
+      );
     }
   };
 
@@ -1891,28 +1914,29 @@ export default function App() {
     setSettings((v) => ({ ...v, screensaver: turningOn }));
     if (turningOn) {
       void openScreensaver();
-    } else {
-      // Turning off never opens system settings.
-      setScreensaverHint(false);
     }
+    // Turning off never opens system settings.
   };
 
   const applyWallpaper = async (target: WallpaperTarget) => {
     if (nativeBusy !== null) return;
     if (!nativeAvailable) {
-      setNativeStatus({ kind: 'failed', detail: t.nativeUnavailable });
+      showToast(t.nativeUnavailable, 'error');
       return;
     }
     setNativeBusy(target);
-    setNativeStatus(null);
     try {
       const result = await setWallpaper(tasks, target, {
         dateLabel: formatDateLabel(lang),
         date: dateKey(),
       });
-      setNativeStatus(
-        result.ok ? { kind: 'updated' } : { kind: 'failed', detail: result.error },
-      );
+      if (result.ok) showToast(t.wallpaperUpdated);
+      else {
+        showToast(
+          `${t.wallpaperFailed}${result.error ? ` ${result.error}` : ''}`,
+          'error',
+        );
+      }
     } finally {
       setNativeBusy(null);
     }
@@ -2025,11 +2049,10 @@ export default function App() {
     const trimmed = nameDraft.trim();
     if (!token || profileBusy) return;
     if (!trimmed) {
-      setProfileMessage(t.enterName);
+      showToast(t.enterName, 'error');
       return;
     }
     setProfileBusy(true);
-    setProfileMessage(null);
     try {
       const { status, data } = await apiFetch('/api/me', {
         method: 'PUT',
@@ -2041,7 +2064,7 @@ export default function App() {
         return;
       }
       if (status < 200 || status >= 300) {
-        setProfileMessage(friendlyApiError(data, t.nameSaveFailed));
+        showToast(friendlyApiError(data, t.nameSaveFailed), 'error');
         return;
       }
       const fresh = normalizeUser(data);
@@ -2058,9 +2081,9 @@ export default function App() {
           : previous?.entitlement,
       });
       setEditingName(false);
-      setProfileMessage(t.nameSaved);
+      showToast(t.nameSaved);
     } catch {
-      setProfileMessage(networkError);
+      showToast(networkError, 'error');
     } finally {
       setProfileBusy(false);
     }
@@ -2107,7 +2130,6 @@ export default function App() {
     if (!token || integrationsBusy) return;
     setIntegrationsBusy(item.key);
     setIntegrationsError(null);
-    setIntegrationsInfo(null);
     const pollId = ++connectPollRef.current;
     try {
       const { status, data } = await apiFetch(
@@ -2122,17 +2144,17 @@ export default function App() {
         setIntegrations((v) =>
           v.map((i) => (i.key === item.key ? { ...i, configured: false } : i)),
         );
-        setIntegrationsError(`${item.label}: ${t.notConfigured}.`);
+        showToast(`${item.label}: ${t.notConfigured}.`, 'error');
         return;
       }
       const authUrl = [data?.authUrl, data?.url, data?.authorizationUrl].find(
         (value): value is string => typeof value === 'string' && value.length > 0,
       );
       if (status < 200 || status >= 300 || !authUrl) {
-        setIntegrationsError(friendlyApiError(data, t.connectFailed));
+        showToast(friendlyApiError(data, t.connectFailed), 'error');
         return;
       }
-      setIntegrationsInfo(t.connectingHint);
+      showToast(t.connectingHint);
       // Poll while the browser is open; the OAuth callback lands server-side.
       void (async () => {
         for (let i = 0; i < 40; i += 1) {
@@ -2140,22 +2162,22 @@ export default function App() {
           if (connectPollRef.current !== pollId || tokenRef.current !== token) return;
           const merged = await loadIntegrations();
           if (merged?.find((i) => i.key === item.key)?.connected) {
-            setIntegrationsInfo(`${item.label}: ${t.connected}.`);
+            showToast(`${item.label}: ${t.connected}.`);
             void pullTasks(token);
             return;
           }
         }
       })();
       await WebBrowser.openBrowserAsync(authUrl).catch(() => {
-        setIntegrationsError(t.couldNotOpen.replace('{url}', authUrl));
+        showToast(t.couldNotOpen.replace('{url}', authUrl), 'error');
       });
       const merged = await loadIntegrations();
       if (merged?.find((i) => i.key === item.key)?.connected) {
-        setIntegrationsInfo(`${item.label}: ${t.connected}.`);
+        showToast(`${item.label}: ${t.connected}.`);
         void pullTasks(token);
       }
     } catch {
-      setIntegrationsError(networkError);
+      showToast(networkError, 'error');
     } finally {
       setIntegrationsBusy(null);
     }
@@ -2167,7 +2189,6 @@ export default function App() {
     connectPollRef.current += 1;
     setIntegrationsBusy(item.key);
     setIntegrationsError(null);
-    setIntegrationsInfo(null);
     try {
       const { status, data } = await apiFetch(
         `/api/integrations/${encodeURIComponent(item.providerId)}`,
@@ -2178,7 +2199,7 @@ export default function App() {
         return;
       }
       if (status < 200 || status >= 300) {
-        setIntegrationsError(friendlyApiError(data, t.disconnectFailed));
+        showToast(friendlyApiError(data, t.disconnectFailed), 'error');
         return;
       }
       setIntegrations((v) =>
@@ -2186,20 +2207,22 @@ export default function App() {
           i.key === item.key ? { ...i, connected: false, account: undefined } : i,
         ),
       );
+      showToast(`${item.label}: ${t.disconnected}`);
       await loadIntegrations();
     } catch {
-      setIntegrationsError(networkError);
+      showToast(networkError, 'error');
     } finally {
       setIntegrationsBusy(null);
     }
   };
 
+  // Manual "Sync now" only — background/job sync never reaches here and
+  // stays silent. Result (or failure) is a bottom-right toast.
   const syncIntegration = async (item: IntegrationState) => {
     const token = tokenRef.current;
     if (!token || integrationsBusy) return;
     setIntegrationsBusy(item.key);
     setIntegrationsError(null);
-    setIntegrationsInfo(null);
     try {
       const { status, data } = await apiFetch(
         `/api/integrations/${encodeURIComponent(item.providerId)}/sync`,
@@ -2213,18 +2236,32 @@ export default function App() {
         setIntegrations((v) =>
           v.map((i) => (i.key === item.key ? { ...i, configured: false } : i)),
         );
-        setIntegrationsError(`${item.label}: ${t.notConfigured}.`);
+        showToast(`${item.label}: ${t.notConfigured}.`, 'error');
         return;
       }
       if (status < 200 || status >= 300) {
-        setIntegrationsError(friendlyApiError(data, t.syncFailed));
+        showToast(
+          `${item.label}: ${friendlyApiError(data, t.syncFailed)}`,
+          'error',
+        );
         return;
       }
-      setIntegrationsInfo(`${item.label}: ${t.synced}`);
+      const imported = [data?.imported, data?.count, data?.synced, data?.tasksImported].find(
+        (value): value is number => typeof value === 'number',
+      );
+      showToast(
+        imported != null
+          ? t.syncedTasks
+              .replace('{label}', item.label)
+              .replace('{count}', String(imported))
+          : typeof data?.message === 'string' && data.message
+            ? data.message
+            : t.syncedLabel.replace('{label}', item.label),
+      );
       await loadIntegrations();
       void pullTasks(token);
     } catch {
-      setIntegrationsError(networkError);
+      showToast(`${item.label}: ${networkError}`, 'error');
     } finally {
       setIntegrationsBusy(null);
     }
@@ -3000,10 +3037,7 @@ export default function App() {
                     </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => {
-                      setEditingName(false);
-                      setProfileMessage(null);
-                    }}
+                    onPress={() => setEditingName(false)}
                     disabled={profileBusy}
                     style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
                   >
@@ -3014,7 +3048,6 @@ export default function App() {
                 <Pressable
                   onPress={() => {
                     setNameDraft(name);
-                    setProfileMessage(null);
                     setEditingName(true);
                   }}
                   hitSlop={8}
@@ -3025,7 +3058,6 @@ export default function App() {
                 </Pressable>
               )}
             </View>
-            {profileMessage ? <Text style={styles.profileMessage}>{profileMessage}</Text> : null}
             <Pressable
               onPress={() => void logout()}
               style={({ pressed }) => [styles.logoutRow, pressed && styles.pressed]}
@@ -3039,9 +3071,6 @@ export default function App() {
             <Row styles={styles} title={t.widget} right={<Toggle styles={styles} on={settings.widget} onPress={() => flip('widget')} />} />
             <Row styles={styles} title={t.screensaver} right={<Toggle styles={styles} on={settings.screensaver} onPress={toggleScreensaver} />} />
             <View style={styles.nativeActions}>
-              {screensaverHint ? (
-                <Text style={styles.screensaverHint}>{t.selectScreensaver}</Text>
-              ) : null}
               <Pressable
                 onPress={() => void applyWallpaper('lock')}
                 disabled={!nativeAvailable || nativeBusy !== null}
@@ -3076,20 +3105,6 @@ export default function App() {
               >
                 <Text style={styles.secondaryBtnText}>{t.openScreensaverSettings}</Text>
               </Pressable>
-              {nativeStatus ? (
-                <Text
-                  style={
-                    nativeStatus.kind === 'failed'
-                      ? styles.nativeStatusError
-                      : styles.nativeStatus
-                  }
-                >
-                  {nativeStatus.message ??
-                    (nativeStatus.kind === 'updated'
-                      ? t.wallpaperUpdated
-                      : `${t.wallpaperFailed}${nativeStatus.detail ? ` ${nativeStatus.detail}` : ''}`)}
-                </Text>
-              ) : null}
               {!nativeAvailable ? (
                 <Text style={styles.nativeStatusError}>{t.nativeUnavailable}</Text>
               ) : null}
@@ -3178,7 +3193,6 @@ export default function App() {
             })}
           </Section>
           <Text style={styles.sectionNote}>{t.integrationsNote}</Text>
-          {integrationsInfo ? <Text style={styles.sectionNote}>{integrationsInfo}</Text> : null}
           {integrationsError ? (
             <Text style={styles.integrationsError}>{integrationsError}</Text>
           ) : null}
@@ -3457,7 +3471,71 @@ export default function App() {
           </View>
         </View>
       </Modal>
+
+      {toasts.length > 0 ? (
+        <View style={styles.toastStack} pointerEvents="box-none">
+          {toasts.map((toast) => (
+            <ToastItem
+              key={toast.id}
+              message={toast.message}
+              kind={toast.kind}
+              styles={styles}
+              onDismiss={() => dismissToast(toast.id)}
+            />
+          ))}
+        </View>
+      ) : null}
     </View>
+  );
+}
+
+/** One bottom-right toast; fades/slides in, tap to dismiss. */
+function ToastItem({
+  message,
+  kind,
+  styles,
+  onDismiss,
+}: {
+  message: string;
+  kind: 'success' | 'error';
+  styles: ReturnType<typeof makeStyles>;
+  onDismiss: () => void;
+}) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
+  }, [anim]);
+  return (
+    <Animated.View
+      style={[
+        styles.toast,
+        kind === 'error' && styles.toastError,
+        {
+          opacity: anim,
+          transform: [
+            { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+          ],
+        },
+      ]}
+    >
+      <Pressable
+        onPress={onDismiss}
+        accessibilityRole="button"
+        accessibilityLiveRegion={kind === 'error' ? 'assertive' : 'polite'}
+        accessibilityLabel={message}
+        style={styles.toastInner}
+      >
+        <View style={styles.toastIcon}>
+          <Text style={styles.toastIconText}>{kind === 'error' ? '!' : '✓'}</Text>
+        </View>
+        <Text style={styles.toastText}>{message}</Text>
+        <Text style={styles.toastClose}>×</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -3729,12 +3807,6 @@ function makeStyles(c: Palette) {
     },
     sectionNote: { fontSize: 13, lineHeight: 18, color: c.faint, marginHorizontal: 4, marginTop: -6 },
     nativeActions: { paddingVertical: 14, gap: 10 },
-    screensaverHint: {
-      fontSize: 14, lineHeight: 19, fontWeight: '600', color: c.text,
-      borderWidth: 1, borderColor: c.yellow, borderRadius: 12,
-      paddingHorizontal: 12, paddingVertical: 10,
-    },
-    nativeStatus: { fontSize: 13, lineHeight: 18, color: c.muted },
     nativeStatusError: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 15 },
     rowDivider: { borderBottomWidth: 1, borderBottomColor: c.border },
@@ -3784,7 +3856,6 @@ function makeStyles(c: Palette) {
     },
     pencilIcon: { fontSize: 16, color: c.yellow, lineHeight: 19 },
     profileEditBtns: { flexDirection: 'row', gap: 8 },
-    profileMessage: { fontSize: 13, lineHeight: 18, color: c.muted, paddingBottom: 10 },
     profileSub: { fontSize: 14, color: c.muted },
     logoutRow: {
       borderTopWidth: 1, borderTopColor: c.border,
@@ -3913,5 +3984,29 @@ function makeStyles(c: Palette) {
       lineHeight: 19,
       color: c.faint,
     },
+
+    // Toasts: manual-action feedback, bottom-right, auto-dismiss ~3s.
+    toastStack: {
+      position: 'absolute', right: 16, bottom: 28, left: 16,
+      alignItems: 'flex-end', gap: 8, zIndex: 50, elevation: 8,
+    },
+    toast: {
+      maxWidth: 320, backgroundColor: c.card,
+      borderWidth: 1, borderColor: c.border, borderRadius: 12,
+      shadowColor: c.shadow, shadowOpacity: 0.45, shadowRadius: 12,
+      shadowOffset: { width: 0, height: 6 }, elevation: 6,
+    },
+    toastError: { borderColor: c.yellow },
+    toastInner: {
+      flexDirection: 'row', alignItems: 'center', gap: 10,
+      paddingVertical: 11, paddingLeft: 14, paddingRight: 10,
+    },
+    toastIcon: {
+      width: 20, height: 20, borderRadius: 10, backgroundColor: c.yellow,
+      alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+    },
+    toastIconText: { fontSize: 12, fontWeight: '800', color: c.onYellow, lineHeight: 15 },
+    toastText: { flexShrink: 1, fontSize: 14, lineHeight: 19, color: c.text },
+    toastClose: { fontSize: 16, lineHeight: 18, color: c.muted, paddingHorizontal: 2 },
   });
 }

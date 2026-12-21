@@ -27,7 +27,8 @@ Environment: see `.env.example` for the full list
 `EMAIL_FROM`, `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET`,
 `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `WEB_URL`,
 `INTEGRATION_ENCRYPTION_KEY` + per-provider integration client
-id/secret pairs, optional `DATA_DIR`, `JIRA_SLA_FIELD_ID`).
+id/secret pairs, optional `DATA_DIR`, `JIRA_SLA_FIELD_ID`,
+`SYNC_INTERVAL_MINUTES`, `REDIS_URL`).
 
 Dev zero-config: with no `BREVO_API_KEY` and `NODE_ENV != production`,
 email-code requests (signup/reset/login) return the code as `devCode`
@@ -175,11 +176,11 @@ set.
 
 | Method | Path | Auth | Body / notes |
 | ------ | ---- | ---- | ------------ |
-| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, implemented, status: "connected"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError }] }` for all 8 providers. Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`. |
+| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, needsReconnect, implemented, status: "connected"\|"needs_reconnect"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError, lastSyncApiCalls }] }` for all 8 providers. Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`; if `status` is `"needs_reconnect"` (`needsReconnect: true`), prompt the user to reconnect — the provider revoked the refresh grant. Transient sync failures never set that state. |
 | POST | `/api/integrations/:provider/connect` | Bearer | → `{ provider, authUrl, redirectUri, expiresInSeconds: 600 }`. Open `authUrl` in a browser. Missing provider env or `INTEGRATION_ENCRYPTION_KEY` → `503 NOT_CONFIGURED` + `missingEnv` (fail closed: tokens are never stored unencrypted). Unknown provider → `404 UNKNOWN_PROVIDER` + supported list. Aliases: `google`/`calendar`, `microsoft-teams`, `microsoft-outlook`. |
 | GET | `/api/integrations/:provider/callback` | signed `state` | Provider redirect target (register this URI — see below). Exchanges the code, stores tokens encrypted, returns a "Connected — you can close this tab" page (or an error page). State is HMAC-signed, binds account+provider, expires in 10 minutes. |
 | DELETE | `/api/integrations/:provider` | Bearer | Disconnect (deletes stored tokens; already-imported tasks stay). Idempotent. |
-| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/tags follow the source. → `{ ok, provider, imported, updated, skipped, total, counts, tasks, updatedAt, lastSyncAt }` and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; expired-and-unrefreshable → `401 INTEGRATION_EXPIRED` (reconnect). |
+| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/tags follow the source. → `{ ok, provider, imported, updated, skipped, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
 
 Token storage: AES-256-GCM (`v1.<iv>.<tag>.<ciphertext>`) in the
 `integrations` Mongo collection (unique `userId+provider`) or
@@ -187,8 +188,78 @@ Token storage: AES-256-GCM (`v1.<iv>.<tag>.<ciphertext>`) in the
 `INTEGRATION_ENCRYPTION_KEY` (32 bytes, hex or base64;
 `openssl rand -hex 32`). Rotating the key invalidates stored tokens
 — sync then returns `500 INTEGRATION_TOKEN_INVALID` and users
-reconnect. Access tokens refresh automatically (Google/Atlassian
-rotating refresh tokens are re-stored).
+reconnect.
+
+**Sessions persist.** Google is connected with
+`access_type=offline` + `prompt=consent` and Jira with the
+`offline_access` scope, so both return a refresh token, stored
+encrypted with the access token. A connect that returns no refresh
+token for a sync provider fails loudly instead of storing a session
+that would die in ~1 hour. Sync (manual or scheduled) refreshes an
+expired/expiring access token automatically and persists a rotated
+refresh token (Atlassian rotates every refresh; Google usually
+omits it and the stored one is kept) before using the new access
+token. Failure rules:
+
+- Network errors and provider `408`/`429`/`5xx` are **transient**:
+  retried up to 3 attempts with exponential backoff + jitter
+  (`Retry-After` honoured, capped at 15s), then reported as
+  `PROVIDER_UNAVAILABLE` / `PROVIDER_RATE_LIMITED`. The account
+  stays connected and the next scheduled sync tries again.
+- Only a **revoked/invalid refresh grant** (`invalid_grant`, e.g.
+  the user removed YoloDay in Google/Atlassian settings) marks the
+  account `needs_reconnect` in `GET /api/integrations`
+  (`status: "needs_reconnect"`, `needsReconnect: true`, record and
+  tokens kept). Server misconfiguration (`invalid_client`) does
+  not. The scheduler skips needs-reconnect accounts until the user
+  reconnects; a successful sync or reconnect clears the flag.
+- A per-account in-process lock serializes manual vs scheduled
+  syncs so concurrent refreshes cannot rotate a grant away.
+
+**Hourly background sync.** Every connected Google Calendar + Jira
+account syncs automatically every `SYNC_INTERVAL_MINUTES`
+(default `60`; `0` disables; under 1 clamps to 1). The first run is
+~5 minutes after boot (plus up to 60s jitter), then each interval
+with jitter; runs never overlap (a tick during a run is skipped),
+accounts sync **sequentially** (rate-limit friendly), and one
+account's failure never blocks the rest. Each run logs counts only
+— `accounts/ok/failed/needsReconnect/skipped/providerApiCalls/
+imported/durationMs`, no ids, emails, or tokens — and `GET /health`
+exposes the same summary under `integrations.syncScheduler`.
+Render free runs a **single instance**, so this in-process
+scheduler is the only runner; it only runs while the instance is
+awake (free instances sleep when idle — the next request wakes it
+and the boot-delayed run syncs then, so "hourly" is best-effort on
+free tier). If you ever run multiple instances, set
+`SYNC_INTERVAL_MINUTES=0` on all but one.
+
+**Redis (optional).** With `REDIS_URL` set (e.g. Upstash or Render
+Key Value), the AES-256-GCM-encrypted token payload and a status
+copy are cached write-through (token TTL = access-token lifetime),
+so another instance can adopt a token refreshed elsewhere instead
+of refreshing again. Plaintext tokens are never cached, MongoDB
+stays the source of truth, and Redis being unset/unreachable/slow
+is non-fatal — the API logs once and continues without the cache.
+`GET /health` reports `integrations.redisConfigured`.
+
+**Provider API calls per sync (cost estimation).** Every sync
+counts its provider HTTP calls (token refresh + data pages +
+retries) and returns them as `providerApiCalls` (also stored as
+`lastSyncApiCalls` in the status list; scheduled runs sum them in
+the log/health summary):
+
+| Provider | Typical | Worst case (no retries) | Notes |
+| -------- | ------- | ----------------------- | ----- |
+| Google Calendar | 1 (access token still valid, 1 events page) or 2 (refresh + 1 page) | 5 (refresh + 4 pages of 250 events) | Access tokens last ~1h, so at hourly cadence expect the refresh most runs: ~2 calls/user/hour ≈ 48/user/day. |
+| Jira | 1 or 2 (same pattern, 1 search page) | 6 (refresh + 5 pages of 100 issues) | ~2 calls/user/hour ≈ 48/user/day at hourly cadence. |
+
+Retries on transient failures add at most 2 extra calls per
+request. Connect-time calls (Google userinfo / Atlassian
+accessible-resources, 1 each) are not part of sync counts. Google
+Calendar API and Jira Cloud REST are not billed per call at these
+volumes; the counts exist for quota/rate-limit headroom (Google
+Calendar default quota is far above ~50 calls/user/day; Jira
+rate-limits per app/site, and sequential syncing keeps bursts low).
 
 **Google Calendar sync** reads today's events from the primary
 calendar (user's timezone day bounds, recurring events expanded,
@@ -335,7 +406,9 @@ in-memory (all 10-minute TTLs); password-reset link token hashes
 (1-hour TTL) are persisted on the user record, so a reset link
 survives an API restart. Fine for early users on **one instance**
 (in-memory cache); move codes/rate-limits to Redis before scaling
-to multiple instances.
+to multiple instances. (Integration tokens/status optionally cache
+in Redis via `REDIS_URL` — see Sync integrations — but that cache
+is never authoritative.)
 
 ## Deploy (Render)
 

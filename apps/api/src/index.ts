@@ -1,5 +1,6 @@
 import app from './app';
 import { connectMongo, mongoConfigured } from './db';
+import { startSyncScheduler } from './integrationSync';
 
 const port = Number(process.env.PORT) || 4000;
 
@@ -17,6 +18,11 @@ async function main(): Promise<void> {
   }
   app.listen(port, () => {
     console.log(`yoloday-api listening on http://localhost:${port}`);
+    // Hourly Google Calendar + Jira sync for all connected accounts
+    // (SYNC_INTERVAL_MINUTES, default 60, 0 disables). Single
+    // instance on Render free, so the in-process scheduler is the
+    // only runner; see integrationSync.ts.
+    startSyncScheduler();
   });
 }
 

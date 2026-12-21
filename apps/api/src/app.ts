@@ -51,21 +51,12 @@ import {
 } from './store';
 import { databaseStatus } from './db';
 import { sendResultPage } from './resultPage';
-import {
-  mergeImportedTasks,
-  normalizeTasks,
-  Task,
-  todayInTimezone,
-} from './tasks';
+import { normalizeTasks, Task, todayInTimezone } from './tasks';
 import {
   buildAuthorizeUrl,
-  decryptTokens,
   encryptTokens,
   encryptionConfigured,
-  ensureFreshTokens,
   exchangeIntegrationCode,
-  fetchGoogleCalendarTasks,
-  fetchJiraTasks,
   INTEGRATION_PROVIDERS,
   INTEGRATION_STATE_TTL_MS,
   IntegrationError,
@@ -75,6 +66,14 @@ import {
   resolveProvider,
   signIntegrationState,
 } from './integrations';
+import {
+  cacheIntegrationState,
+  clearIntegrationCache,
+  registerTasksBroadcaster,
+  syncIntegration,
+  syncSchedulerStatus,
+} from './integrationSync';
+import { redisConfigured } from './redisCache';
 
 export {
   verifyRazorpayCheckoutSignature,
@@ -625,6 +624,9 @@ app.get('/health', (_req, res) => {
       configured: INTEGRATION_PROVIDERS.filter(
         (provider) => missingEnvFor(provider).length === 0,
       ).map((provider) => provider.id),
+      // Optional cache + hourly scheduler (counts only, no accounts).
+      redisConfigured: redisConfigured(),
+      syncScheduler: syncSchedulerStatus(),
     },
   });
 });
@@ -1637,6 +1639,9 @@ function broadcastTasksUpdated(
   if (!subscribers.size) taskStreamSubscribers.delete(userId);
 }
 
+// Scheduled integration syncs broadcast through the same channel.
+registerTasksBroadcaster(broadcastTasksUpdated);
+
 app.get(
   '/api/tasks/stream',
   requireAuthWith({ allowQueryToken: true }),
@@ -1832,21 +1837,36 @@ function integrationStatus(
 ) {
   const missingEnv = missingEnvFor(provider);
   const configured = missingEnv.length === 0;
+  const needsReconnect = record?.needsReconnect === true;
   return {
     provider: provider.id,
     id: provider.id,
     name: provider.name,
     configured,
+    // A needs-reconnect account still has a stored record, so
+    // `connected` stays true for existing clients; `status` /
+    // `needsReconnect` carry the actionable state (prompt the user
+    // to reconnect). Transient sync failures never set this — only
+    // a revoked/invalid refresh grant does.
     connected: Boolean(record),
+    needsReconnect,
     /** Sync imports tasks (Google Calendar, Jira); others connect-only. */
     implemented: provider.syncImplemented,
     syncImplemented: provider.syncImplemented,
-    status: record ? 'connected' : configured ? 'not_connected' : 'not_configured',
+    status: needsReconnect
+      ? 'needs_reconnect'
+      : record
+        ? 'connected'
+        : configured
+          ? 'not_connected'
+          : 'not_configured',
     missingEnv,
     accountLabel: record?.accountLabel ?? null,
     connectedAt: record?.connectedAt ?? null,
     lastSyncAt: record?.lastSyncAt ?? null,
     lastSyncError: record?.lastSyncError ?? null,
+    /** Provider API calls in the last sync attempt (cost estimate). */
+    lastSyncApiCalls: record?.lastSyncApiCalls ?? null,
   };
 }
 
@@ -1983,12 +2003,14 @@ app.get('/api/integrations/:provider/callback', async (req, res, next) => {
     }
     let encryptedTokens: string;
     let accountLabel: string | null;
+    let connectedTokens;
     try {
       const tokens = await exchangeIntegrationCode(
         provider,
         code,
         integrationCallbackUrl(req, provider),
       );
+      connectedTokens = tokens;
       encryptedTokens = encryptTokens(tokens); // throws without a valid key
       accountLabel = tokens.accountLabel;
     } catch (err) {
@@ -2008,13 +2030,16 @@ app.get('/api/integrations/:provider/callback', async (req, res, next) => {
     const existing = records.find(
       (r) => r.userId === state.userId && r.provider === provider.id,
     );
+    let savedRecord: IntegrationRecord;
     if (existing) {
       existing.encryptedTokens = encryptedTokens;
       existing.accountLabel = accountLabel;
       existing.updatedAt = now;
       existing.lastSyncError = null;
+      existing.needsReconnect = false;
+      savedRecord = existing;
     } else {
-      records.push({
+      savedRecord = {
         id: `${state.userId}:${provider.id}`,
         userId: state.userId,
         provider: provider.id,
@@ -2024,9 +2049,13 @@ app.get('/api/integrations/:provider/callback', async (req, res, next) => {
         updatedAt: now,
         lastSyncAt: null,
         lastSyncError: null,
-      });
+        needsReconnect: false,
+        lastSyncApiCalls: null,
+      };
+      records.push(savedRecord);
     }
     await saveIntegrations();
+    await cacheIntegrationState(savedRecord, connectedTokens);
     return oauthResultPage(
       res,
       200,
@@ -2055,6 +2084,7 @@ app.delete(
         records.push(...kept);
         await saveIntegrations();
       }
+      await clearIntegrationCache(user.id, provider.id);
       // Idempotent: disconnecting a not-connected provider is a no-op.
       // Already-imported tasks are kept (they are the user's tasks now).
       return res.json({
@@ -2091,103 +2121,29 @@ app.post(
           provider: provider.id,
         });
       }
-      let tokens;
+      // Shared with the hourly scheduler (integrationSync.ts):
+      // refresh-on-expiry, transient retry, needs-reconnect only on
+      // a revoked grant, provider API-call counting, SSE broadcast.
       try {
-        tokens = decryptTokens(record.encryptedTokens);
-      } catch (err) {
-        console.error(err);
-        return fail(
-          res,
-          500,
-          'INTEGRATION_TOKEN_INVALID',
-          `${provider.name} connection could not be read (encryption key changed?). Disconnect and reconnect ${provider.name}.`,
-        );
-      }
-
-      const persistTokens = async (fresh: typeof tokens) => {
-        record.encryptedTokens = encryptTokens(fresh);
-        record.accountLabel = fresh.accountLabel;
-        record.updatedAt = new Date().toISOString();
-        await saveIntegrations();
-      };
-      const fetchImported = (accessToken: string, cloudId?: string | null) =>
-        provider.id === 'google-calendar'
-          ? fetchGoogleCalendarTasks(accessToken, user.timezone)
-          : fetchJiraTasks(accessToken, cloudId, user.timezone);
-
-      let imported: Task[];
-      try {
-        let fresh = await ensureFreshTokens(provider, tokens);
-        if (fresh.changed) await persistTokens(fresh.tokens);
-        try {
-          imported = await fetchImported(fresh.tokens.accessToken, fresh.tokens.cloudId);
-        } catch (err) {
-          if (
-            err instanceof IntegrationError &&
-            err.code === 'INTEGRATION_EXPIRED' &&
-            fresh.tokens.refreshToken
-          ) {
-            fresh = await ensureFreshTokens(provider, fresh.tokens, true);
-            if (fresh.changed) await persistTokens(fresh.tokens);
-            imported = await fetchImported(fresh.tokens.accessToken, fresh.tokens.cloudId);
-          } else {
-            throw err;
-          }
-        }
+        const result = await syncIntegration({
+          user,
+          provider,
+          record,
+          broadcast: broadcastTasksUpdated,
+        });
+        return res.json({ ok: true, ...result });
       } catch (err) {
         if (err instanceof IntegrationError) {
-          record.lastSyncError = err.message;
-          record.updatedAt = new Date().toISOString();
-          await saveIntegrations().catch(() => undefined);
           return res.status(err.status).json({
             error: err.message,
             code: err.code,
             provider: provider.id,
+            needsReconnect: err.needsReconnect,
+            providerApiCalls: record.lastSyncApiCalls ?? null,
           });
         }
         throw err;
       }
-
-      const all = await loadTasks();
-      const stored = all[user.id];
-      const today = todayInTimezone(user.timezone);
-      const { tasks: existing } = normalizeTasks(
-        Array.isArray(stored?.tasks) ? stored.tasks : [],
-        today,
-      );
-      const { tasks, counts } = mergeImportedTasks(existing, imported);
-      // Newer than any stored client write so last-write-wins clients
-      // (and the SSE broadcast) apply the imported state.
-      const updatedAt = new Date(
-        Math.max(Date.now(), (stored ? Date.parse(stored.updatedAt) : 0) + 1),
-      ).toISOString();
-      all[user.id] = { tasks, updatedAt };
-      broadcastTasksUpdated(user.id, {
-        tasks,
-        updatedAt,
-        originDeviceId: null,
-        originConnectionId: null,
-      });
-      await saveTasks();
-
-      const now = new Date().toISOString();
-      record.lastSyncAt = now;
-      record.lastSyncError = null;
-      record.updatedAt = now;
-      await saveIntegrations();
-
-      return res.json({
-        ok: true,
-        provider: provider.id,
-        imported: counts.imported,
-        updated: counts.updated,
-        skipped: counts.skipped,
-        total: counts.total,
-        counts,
-        tasks,
-        updatedAt,
-        lastSyncAt: now,
-      });
     } catch (err) {
       return next(err);
     }
