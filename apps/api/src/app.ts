@@ -46,6 +46,7 @@ import {
   Theme,
   User,
 } from './store';
+import { databaseStatus } from './db';
 
 export {
   verifyRazorpayCheckoutSignature,
@@ -606,6 +607,7 @@ app.get('/health', (_req, res) => {
     ok: true,
     service: 'yoloday-api',
     version: '0.3.0',
+    database: databaseStatus(),
     auth: {
       email: Boolean(process.env.BREVO_API_KEY) || !isProduction(),
       google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),

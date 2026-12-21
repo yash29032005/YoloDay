@@ -1,22 +1,25 @@
 import { promises as fs } from 'fs';
 import path from 'path';
+import { getDb, mongoConfigured } from './db';
 
 /**
- * JSON-file store (single instance). Files live in DATA_DIR (default
- * apps/api/data, gitignored):
+ * Storage: MongoDB when MONGO_URL / MONGODB_URI / DATABASE_URL
+ * (mongodb…) is set — collections `users`, `tasks`, `orders`
+ * (see db.ts). Otherwise JSON files in DATA_DIR (default
+ * apps/api/data, gitignored) for local dev / smoke tests:
  *   users.json   — accounts (auth identity + profile + entitlement + devices)
  *   tasks.json   — per-user task sync payloads { [userId]: { tasks, updatedAt } }
  *   orders.json  — Razorpay orders / claimed payments
  *
- * Legacy data/profiles.json (pre-auth profile API) is migrated into
- * users.json on first load if users.json does not exist yet; the legacy
- * file is left untouched as a backup. Legacy device platforms are mapped
- * android/ios -> mobile, web -> desktop.
+ * Route handlers keep the load/save cache API: records are loaded
+ * once into memory and every save writes the full set back (upserts +
+ * deletes of removed ids), serialized per collection. Single-instance
+ * assumption still applies for the in-memory cache.
  *
- * Migration path: swap the load/save functions here for Postgres when
- * scaling beyond one instance — route handlers only use this module.
- * Note: on Render's free tier the filesystem is ephemeral, so data
- * resets on redeploy until a persistent disk / Postgres lands.
+ * Legacy data/profiles.json (pre-auth profile API) is migrated on
+ * first JSON load if users.json does not exist yet; the legacy file
+ * is left untouched as a backup. Legacy device platforms are mapped
+ * android/ios -> mobile, web -> desktop.
  */
 
 export type Language = 'en' | 'hi';
@@ -191,9 +194,16 @@ export function normalizeUser(raw: any): User {
   };
 }
 
-// --- Generic JSON file cache with atomic, serialized writes ---
+// --- Collection cache: MongoDB when configured, else JSON file ---
 
-class JsonFile<T> {
+interface CollectionAdapter<T> {
+  /** Load from MongoDB documents. */
+  fromMongo: () => Promise<T>;
+  /** Write the full set back to MongoDB (upserts + removed-id deletes). */
+  toMongo: (value: T) => Promise<void>;
+}
+
+class CollectionStore<T> {
   private cache: T | null = null;
   private loadPromise: Promise<T> | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
@@ -202,6 +212,7 @@ class JsonFile<T> {
     private file: string,
     private fallback: () => Promise<T>,
     private normalize: (parsed: any) => T,
+    private mongo: CollectionAdapter<T>,
   ) {}
 
   load(): Promise<T> {
@@ -209,15 +220,23 @@ class JsonFile<T> {
     if (!this.loadPromise) {
       this.loadPromise = (async () => {
         try {
-          const raw = await fs.readFile(this.file, 'utf8');
-          this.cache = this.normalize(JSON.parse(raw));
-        } catch (err: any) {
-          if (err && err.code === 'ENOENT') {
-            this.cache = await this.fallback();
+          if (mongoConfigured()) {
+            this.cache = await this.mongo.fromMongo();
           } else {
-            this.loadPromise = null;
-            throw err;
+            try {
+              const raw = await fs.readFile(this.file, 'utf8');
+              this.cache = this.normalize(JSON.parse(raw));
+            } catch (err: any) {
+              if (err && err.code === 'ENOENT') {
+                this.cache = await this.fallback();
+              } else {
+                throw err;
+              }
+            }
           }
+        } catch (err) {
+          this.loadPromise = null;
+          throw err;
         }
         return this.cache;
       })();
@@ -227,23 +246,51 @@ class JsonFile<T> {
 
   /** Persist the current cache. Snapshot is taken now; writes are serialized. */
   save(): Promise<void> {
-    const snapshot = JSON.stringify(this.cache, null, 2);
+    const snapshot: T = JSON.parse(JSON.stringify(this.cache));
     this.writeQueue = this.writeQueue.then(async () => {
+      if (mongoConfigured()) {
+        await this.mongo.toMongo(snapshot);
+        return;
+      }
       await fs.mkdir(DATA_DIR, { recursive: true });
       const tmp = `${this.file}.tmp-${process.pid}-${Date.now()}-${Math.random()
         .toString(36)
         .slice(2)}`;
-      await fs.writeFile(tmp, snapshot, 'utf8');
+      await fs.writeFile(tmp, JSON.stringify(snapshot, null, 2), 'utf8');
       await fs.rename(tmp, this.file);
     });
     return this.writeQueue;
   }
 }
 
-const usersFile = new JsonFile<User[]>(
+/** Full-set sync for id-keyed collections (users, orders). */
+async function syncIdCollection(
+  name: string,
+  records: Array<{ id: string }>,
+): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error('MongoDB not configured');
+  const collection = db.collection(name);
+  const ids = records.map((r) => r.id);
+  if (records.length) {
+    await collection.bulkWrite(
+      records.map((record) => ({
+        replaceOne: {
+          filter: { _id: record.id as any },
+          replacement: { _id: record.id as any, ...record },
+          upsert: true,
+        },
+      })),
+      { ordered: false },
+    );
+  }
+  await collection.deleteMany({ _id: { $nin: ids as any[] } });
+}
+
+const usersStore = new CollectionStore<User[]>(
   USERS_FILE,
   async () => {
-    // One-time migration from the legacy profile store.
+    // One-time migration from the legacy profile store (JSON mode).
     try {
       const raw = await fs.readFile(LEGACY_PROFILES_FILE, 'utf8');
       const parsed = JSON.parse(raw);
@@ -253,8 +300,6 @@ const usersFile = new JsonFile<User[]>(
           `Migrated ${migrated.length} legacy profile(s) from profiles.json to users.json`,
         );
       }
-      // users.json is written on the first mutation; until then this
-      // migration simply re-runs on each boot (idempotent).
       return migrated;
     } catch (err: any) {
       if (err && err.code === 'ENOENT') return [];
@@ -262,24 +307,81 @@ const usersFile = new JsonFile<User[]>(
     }
   },
   (parsed) => (Array.isArray(parsed) ? parsed.map(normalizeUser) : []),
+  {
+    fromMongo: async () => {
+      const db = await getDb();
+      if (!db) return [];
+      const docs = await db.collection('users').find({}).toArray();
+      return docs.map((doc) => {
+        const { _id, ...rest } = doc as any;
+        return normalizeUser({ id: rest.id ?? String(_id), ...rest });
+      });
+    },
+    toMongo: (users) => syncIdCollection('users', users),
+  },
 );
 
-const tasksFile = new JsonFile<Record<string, TaskSyncRecord>>(
+const tasksStore = new CollectionStore<Record<string, TaskSyncRecord>>(
   TASKS_FILE,
   async () => ({}),
   (parsed) =>
     parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {},
+  {
+    fromMongo: async () => {
+      const db = await getDb();
+      if (!db) return {};
+      const docs = await db.collection('tasks').find({}).toArray();
+      const out: Record<string, TaskSyncRecord> = {};
+      for (const doc of docs as any[]) {
+        const userId = doc.userId ?? String(doc._id);
+        out[userId] = { tasks: doc.tasks ?? [], updatedAt: doc.updatedAt };
+      }
+      return out;
+    },
+    toMongo: async (all) => {
+      const db = await getDb();
+      if (!db) throw new Error('MongoDB not configured');
+      const entries = Object.entries(all);
+      if (entries.length) {
+        await db.collection('tasks').bulkWrite(
+          entries.map(([userId, record]) => ({
+            replaceOne: {
+              filter: { _id: userId as any },
+              replacement: { _id: userId as any, userId, ...record },
+              upsert: true,
+            },
+          })),
+          { ordered: false },
+        );
+      }
+      await db
+        .collection('tasks')
+        .deleteMany({ _id: { $nin: entries.map(([userId]) => userId) as any[] } });
+    },
+  },
 );
 
-const ordersFile = new JsonFile<OrderRecord[]>(
+const ordersStore = new CollectionStore<OrderRecord[]>(
   ORDERS_FILE,
   async () => [],
   (parsed) => (Array.isArray(parsed) ? parsed : []),
+  {
+    fromMongo: async () => {
+      const db = await getDb();
+      if (!db) return [];
+      const docs = await db.collection('orders').find({}).toArray();
+      return docs.map((doc) => {
+        const { _id, ...rest } = doc as any;
+        return { id: rest.id ?? String(_id), ...rest } as OrderRecord;
+      });
+    },
+    toMongo: (orders) => syncIdCollection('orders', orders),
+  },
 );
 
-export const loadUsers = () => usersFile.load();
-export const saveUsers = () => usersFile.save();
-export const loadTasks = () => tasksFile.load();
-export const saveTasks = () => tasksFile.save();
-export const loadOrders = () => ordersFile.load();
-export const saveOrders = () => ordersFile.save();
+export const loadUsers = () => usersStore.load();
+export const saveUsers = () => usersStore.save();
+export const loadTasks = () => tasksStore.load();
+export const saveTasks = () => tasksStore.save();
+export const loadOrders = () => ordersStore.load();
+export const saveOrders = () => ordersStore.save();

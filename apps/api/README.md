@@ -200,24 +200,32 @@ existing clients. Changes from the MVP:
 
 ## Storage
 
-JSON files in `data/` (gitignored; override with `DATA_DIR`), atomic
-writes (temp file + rename, serialized queue), in-memory cache:
+**MongoDB** when `MONGO_URL` is set (also accepts `MONGODB_URI` or a
+`mongodb…` `DATABASE_URL`) — official `mongodb` driver, collections
+`users` (unique email index), `tasks` (unique `userId`), `orders`,
+created with indexes on startup. `GET /health` reports
+`database: "connected" | "disconnected" | "json-fallback"`.
+A configured-but-unreachable Mongo is retried in the background and
+requests fail until it connects — never a silent JSON fallback.
 
-- `users.json` — accounts
-- `tasks.json` — `{ [userId]: { tasks, updatedAt } }`
-- `orders.json` — Razorpay orders + claimed payments
+Atlas setup: create/use a cluster → Database Access: add a user →
+Network Access: allow `0.0.0.0/0` (Render IPs change) → Connect →
+Drivers → copy the connection string, put database `yoloday` in the
+path (`mongodb+srv://<user>:<password>@<cluster>/yoloday?retryWrites=true&w=majority`)
+→ set it as `MONGO_URL` on the Render API service (Environment tab)
+and redeploy. Verify `/health` shows `"database":"connected"`.
+
+Without `MONGO_URL` the API falls back to JSON files in `data/`
+(gitignored; override with `DATA_DIR`), atomic writes, for local dev
+and smoke tests only — on Render's ephemeral filesystem that data
+resets on redeploy, so production must set `MONGO_URL`.
 
 Email codes, rate limits, pending signups, and auth sessions are
 in-memory (all 10-minute TTLs); password-reset link token hashes
-(1-hour TTL) are persisted on the user in `users.json`, so a reset
-link survives an API restart. Fine for early users on
-**one instance**. Migration path: swap the load/save functions in
-`src/store.ts` for Postgres (Neon/Supabase) and codes/rate-limits for
-Redis when scaling or deploying multiple instances — route handlers
-don't change. Note: on Render's free tier the filesystem is ephemeral,
-so data resets on redeploy until a persistent disk / Postgres lands —
-attach a disk and set `DATA_DIR` to it, or move to Postgres before
-taking real payments.
+(1-hour TTL) are persisted on the user record, so a reset link
+survives an API restart. Fine for early users on **one instance**
+(in-memory cache); move codes/rate-limits to Redis before scaling
+to multiple instances.
 
 ## Deploy (Render)
 

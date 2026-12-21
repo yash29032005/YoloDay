@@ -1,6 +1,23 @@
 import app from './app';
+import { connectMongo, mongoConfigured } from './db';
 
 const port = Number(process.env.PORT) || 4000;
-app.listen(port, () => {
-  console.log(`yoloday-api listening on http://localhost:${port}`);
-});
+
+async function main(): Promise<void> {
+  if (mongoConfigured()) {
+    // Connect + create indexes before serving; on failure connectMongo
+    // schedules background retries and requests fail until Mongo is up
+    // (never a silent JSON fallback once MONGO_URL is set).
+    await connectMongo().catch(() => undefined);
+  } else {
+    console.log(
+      'MONGO_URL not set — using JSON file store (local dev only; ' +
+        'set MONGO_URL to your MongoDB Atlas connection string in production)',
+    );
+  }
+  app.listen(port, () => {
+    console.log(`yoloday-api listening on http://localhost:${port}`);
+  });
+}
+
+void main();

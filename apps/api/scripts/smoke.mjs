@@ -33,6 +33,7 @@ const API_PUBLIC_URL = 'https://api.yoloday.example';
 const env = { ...process.env };
 for (const k of [
   'BREVO_API_KEY', 'EMAIL_FROM', 'RAZORPAY_KEY_ID', 'WEB_URL', 'API_PUBLIC_URL',
+  'MONGO_URL', 'MONGODB_URI', 'DATABASE_URL', // smoke always uses JSON fallback
 ]) delete env[k];
 Object.assign(env, {
   PORT: String(PORT),
@@ -93,6 +94,8 @@ try {
     } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 200));
   }
+  const health = await call('GET', '/health');
+  check('health reports json-fallback database', health.json?.database === 'json-fallback', JSON.stringify(health.json));
   console.log('health up');
 
   // Email auth + wrong code + entitlement starts false
