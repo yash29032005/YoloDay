@@ -86,33 +86,42 @@ Limits, honestly:
   target. In browser dev mode (`npm run dev`) the button reports that the
   desktop app is required.
 
-## Lock screen / screensaver (Linux)
+## YoloDay screensaver (Linux)
 
-Settings → **Lock screen / screensaver** reads the current system values
-when Settings opens. On GNOME/Ubuntu there is no separate animated
-screensaver to pick: the lock screen shows the YoloDay wallpaper image
-(the wallpaper command sets `org.gnome.desktop.screensaver picture-uri`),
-and this section controls when it appears:
+Settings → **YoloDay screensaver** is YoloDay's own fullscreen overlay
+window: time, date, and today's open tasks grouped by box, sharp and
+readable, updated in realtime when tasks change on this computer or your
+phone. Toggle it on and pick an idle delay (1/5/10/15 minutes, default 5);
+**Preview screensaver** shows it immediately. Mouse move, key press, or
+click dismisses it.
 
-- **Lock when idle** sets both
-  `org.gnome.desktop.screensaver lock-enabled` and
-  `idle-activation-enabled`. Turning it on while GNOME screen blank is
-  "Never" also sets a 5-minute idle delay so the toggle can trigger.
-- **Idle delay** (1/5/10/15 minutes) sets
-  `org.gnome.desktop.session idle-delay`. A different current value is
-  shown as "(current)" rather than silently replaced.
-- **Open GNOME Privacy > Screen Lock settings** launches
-  `gnome-control-center privacy screen-lock` (with Privacy/home fallbacks
-  for older builds).
+Why not the GNOME lock screen? GNOME heavily blurs and darkens the
+wallpaper on its lock screen, so task text set as the lock-screen picture
+is unreadable there (verified on Ubuntu). The overlay is the readable
+screensaver; it does **not** lock your session — the system lock remains
+the security boundary, and YoloDay does not duplicate GNOME's lock toggle
+or blank-delay settings. The only system control kept is an **Open GNOME
+Screen Lock settings** button (KDE: Screen Locking).
 
-KDE Plasma is supported through `kscreenlockerrc`: **Lock when idle** maps
-to `[Daemon] Autolock`, **Idle delay** to `[Daemon] Timeout` (minutes),
-written with `kwriteconfig6`/`kwriteconfig5` and reloaded best-effort via
-`qdbus`; the button opens `systemsettings kcm_screenlocker`. KDE's lock
-screen keeps its own wallpaper, so YoloDay only changes lock timing there.
-Other Linux desktops and non-Linux OSes show an explicit unsupported
-message instead of pretending the setting changed. In browser dev mode the
-section reports that the desktop app is required.
+Idle time comes from the system where possible — GNOME Mutter's
+IdleMonitor over DBus (`GetIdletime`), else the freedesktop ScreenSaver
+interface (KDE) — polled every 2 seconds. When neither answers, YoloDay
+falls back to an in-app activity timer that only sees input inside its own
+window (Settings says so when this happens).
+
+Limits, honestly:
+
+- Keep the YoloDay delay **shorter than GNOME's blank-screen delay**, or
+  GNOME blanks/locks first and the overlay never appears. The overlay
+  cannot cover the GNOME lock screen or login screen.
+- One monitor: the fullscreen overlay covers the display it opens on;
+  other monitors keep showing the desktop. Activity on another monitor
+  still dismisses it (idle watcher backup).
+- Wayland: fullscreen + always-on-top is best-effort — compositors may
+  ignore always-on-top, and the overlay is a normal window, so
+  workspace switching / Activities can move away from it. X11 behaves the
+  same minus compositor restrictions.
+- The app must be running and signed in; there is no system daemon.
 
 ## Configuration
 
@@ -145,7 +154,7 @@ cached session). The desktop registers itself via `POST /api/devices`
 (platform `desktop`; a 409 prompts to replace the other laptop). Tasks pull
 on login and push debounced (`GET`/`PUT /api/tasks`), with localStorage as
 the offline fallback. Today (4 boxes), Sync (integrations grid, OAuth coming
-soon), Settings (account email, desktop wallpaper, Linux lock
-screen/screensaver, logout). The duck-peek logo
+soon), Settings (account email, desktop wallpaper, YoloDay
+screensaver overlay, logout). The duck-peek logo
 (`src/assets/duck-peek3.png`) is used on login, paywall, sidebar, and the
 window/bundle icons.

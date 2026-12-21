@@ -14,14 +14,21 @@ import {
   type Box,
   type TasksSnapshot,
 } from './api';
-import { openExternal } from './external';
 import {
-  getScreensaverSettings,
+  SCREENSAVER_DELAY_OPTIONS,
+  SCREENSAVER_DISMISSED_EVENT,
+  SCREENSAVER_READY_EVENT,
+  SCREENSAVER_TASKS_EVENT,
+  getSystemIdleMs,
+  hideScreensaverWindow,
+  loadScreensaverOverlayPrefs,
   openScreensaverSettings,
-  setLockWhenIdle,
-  setScreensaverIdleDelay,
-  type ScreensaverSettings,
+  saveScreensaverOverlayPrefs,
+  showScreensaverWindow,
+  type ScreensaverDelayMinutes,
 } from './screensaver';
+import ScreensaverOverlay from './ScreensaverOverlay';
+import { isTauri, openExternal } from './external';
 import { setWallpaper } from './wallpaper';
 
 type View = 'today' | 'sync' | 'settings';
@@ -66,14 +73,18 @@ export default function App() {
   const [wallpaperStatus, setWallpaperStatus] = useState('');
   const [wallpaperError, setWallpaperError] = useState(false);
   const [wallpaperBusy, setWallpaperBusy] = useState(false);
-  // Linux lock screen / screensaver (Settings). Values are read from the
-  // system (GNOME gsettings / KDE kscreenlockerrc), never stored locally.
-  const [screensaver, setScreensaver] = useState<ScreensaverSettings | null>(null);
-  const [screensaverStatus, setScreensaverStatus] = useState('');
-  const [screensaverError, setScreensaverError] = useState(false);
-  const [screensaverBusy, setScreensaverBusy] = useState<
-    '' | 'load' | 'toggle' | 'delay' | 'open'
-  >('');
+  // In-app YoloDay screensaver overlay (Settings). Prefs persist per install;
+  // the idle watcher below shows the fullscreen overlay window. GNOME's own
+  // lock toggle/delay are NOT duplicated here — they stay in GNOME Settings,
+  // reachable via the open-settings button.
+  const [overlayPrefs, setOverlayPrefs] = useState(loadScreensaverOverlayPrefs);
+  const [overlayStatus, setOverlayStatus] = useState('');
+  const [overlayError, setOverlayError] = useState(false);
+  const [idleSource, setIdleSource] = useState<'system' | 'app' | null>(null);
+  const [browserOverlayOpen, setBrowserOverlayOpen] = useState(false);
+  const [lockSettingsBusy, setLockSettingsBusy] = useState(false);
+  const [lockSettingsStatus, setLockSettingsStatus] = useState('');
+  const [lockSettingsError, setLockSettingsError] = useState(false);
 
   // Login form state: sign-in, create-account, verification-code, and
   // forgot-password are separate screens linked to each other (no tabs).
@@ -96,16 +107,6 @@ export default function App() {
     day: 'numeric',
     month: 'long',
   });
-
-  const screensaverDesktop = `${screensaver?.method ?? ''} ${screensaver?.desktop ?? ''}`.toLowerCase();
-  const isGnomeScreensaver =
-    screensaverDesktop.includes('gnome') || screensaverDesktop.includes('ubuntu');
-  const isKdeScreensaver =
-    screensaverDesktop.includes('kde') || screensaverDesktop.includes('plasma');
-  const idleDelayMinutes =
-    screensaver?.idleDelaySeconds == null
-      ? null
-      : Math.round(screensaver.idleDelaySeconds / 60);
 
   const bootstrapped = useRef(false);
   const sessionStartedFor = useRef<string | null>(null);
@@ -576,92 +577,183 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [tasks, wallpaperOn, phase, applyWallpaper]);
 
-  // --- Linux lock screen / screensaver ---------------------------------------
-  const loadScreensaver = useCallback(async () => {
-    setScreensaverBusy('load');
+  // --- In-app YoloDay screensaver overlay ------------------------------------
+  // GNOME's lock screen blurs the wallpaper, so readable tasks need our own
+  // fullscreen window. Idle time comes from the system (Mutter IdleMonitor /
+  // freedesktop ScreenSaver via Rust); when that is unavailable we fall back
+  // to an in-app activity timer, which only sees input inside YoloDay.
+  const overlayOpen = useRef(false);
+  const overlayByIdle = useRef(false);
+  const lastActivityAt = useRef(Date.now());
+  const overlayPrefsRef = useRef(overlayPrefs);
+  overlayPrefsRef.current = overlayPrefs;
+
+  const emitOverlayTasks = useCallback(async () => {
+    if (!isTauri()) return;
     try {
-      const settings = await getScreensaverSettings();
-      setScreensaver(settings);
-      setScreensaverError(!settings.supported);
-      setScreensaverStatus(settings.message ?? '');
-    } catch (err) {
-      setScreensaver(null);
-      setScreensaverError(true);
-      setScreensaverStatus(
-        err instanceof Error
-          ? err.message
-          : 'Could not read the system screen-lock settings.',
-      );
-    } finally {
-      setScreensaverBusy('');
+      const { emit } = await import('@tauri-apps/api/event');
+      await emit(SCREENSAVER_TASKS_EVENT, tasksRef.current);
+    } catch {
+      // Overlay falls back to its localStorage snapshot.
     }
   }, []);
 
-  // Read current system values when Settings is opened (and refresh them if
-  // the user changed them in GNOME/KDE Settings in between).
+  const showOverlay = useCallback(
+    async (byIdle: boolean) => {
+      if (overlayOpen.current) {
+        if (byIdle) overlayByIdle.current = true;
+        return;
+      }
+      overlayOpen.current = true;
+      overlayByIdle.current = byIdle;
+      if (!isTauri()) {
+        setBrowserOverlayOpen(true);
+        return;
+      }
+      try {
+        await showScreensaverWindow();
+        await emitOverlayTasks();
+        setOverlayError(false);
+      } catch (err) {
+        overlayOpen.current = false;
+        overlayByIdle.current = false;
+        setOverlayError(true);
+        setOverlayStatus(
+          err instanceof Error ? err.message : 'Could not open the screensaver.',
+        );
+      }
+    },
+    [emitOverlayTasks],
+  );
+
+  const hideOverlay = useCallback(async () => {
+    overlayOpen.current = false;
+    overlayByIdle.current = false;
+    lastActivityAt.current = Date.now();
+    setBrowserOverlayOpen(false);
+    await hideScreensaverWindow();
+  }, []);
+
+  // Realtime: every task change (local edit or phone update) is pushed to
+  // the overlay window, visible or not, so it is never stale when shown.
   useEffect(() => {
-    if (view !== 'settings' || phase !== 'ready') return;
-    void loadScreensaver();
-  }, [view, phase, loadScreensaver]);
+    void emitOverlayTasks();
+  }, [tasks, emitOverlayTasks]);
 
-  const toggleLockWhenIdle = async (enabled: boolean) => {
-    setScreensaverBusy('toggle');
-    try {
-      const settings = await setLockWhenIdle(enabled);
-      setScreensaver(settings);
-      setScreensaverError(false);
-      setScreensaverStatus(
-        settings.message ??
-          (enabled
-            ? 'Automatic screen lock is on.'
-            : 'Automatic screen lock is off. You can still lock manually.'),
-      );
-    } catch (err) {
-      setScreensaverError(true);
-      setScreensaverStatus(
-        err instanceof Error
-          ? err.message
-          : 'Could not change the system screen-lock setting.',
-      );
-    } finally {
-      setScreensaverBusy('');
+  // Overlay handshake: it asks for tasks on mount and reports dismissal.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisteners: (() => void)[] = [];
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { listen } = await import('@tauri-apps/api/event');
+        const offs = await Promise.all([
+          listen(SCREENSAVER_READY_EVENT, () => void emitOverlayTasks()),
+          listen(SCREENSAVER_DISMISSED_EVENT, () => {
+            overlayOpen.current = false;
+            overlayByIdle.current = false;
+            lastActivityAt.current = Date.now();
+          }),
+        ]);
+        if (cancelled) offs.forEach((off) => off());
+        else unlisteners = offs;
+      } catch {
+        // Idle watcher still shows/hides; overlay uses localStorage.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisteners.forEach((off) => off());
+    };
+  }, [emitOverlayTasks]);
+
+  // In-app activity tracking for the fallback idle timer.
+  useEffect(() => {
+    const mark = () => {
+      lastActivityAt.current = Date.now();
+    };
+    const events = ['mousemove', 'keydown', 'mousedown', 'wheel', 'touchstart'] as const;
+    events.forEach((name) =>
+      window.addEventListener(name, mark, { passive: true }),
+    );
+    return () =>
+      events.forEach((name) => window.removeEventListener(name, mark));
+  }, []);
+
+  // Idle watcher: poll every 2s while signed in with the screensaver on.
+  useEffect(() => {
+    if (phase !== 'ready' || !overlayPrefs.on) {
+      if (overlayOpen.current && overlayByIdle.current) void hideOverlay();
+      return;
     }
+    let cancelled = false;
+    const poll = async () => {
+      const systemIdle = await getSystemIdleMs();
+      if (cancelled) return;
+      const idleMs =
+        systemIdle ?? Math.max(0, Date.now() - lastActivityAt.current);
+      setIdleSource((prev) => {
+        const next = systemIdle != null ? 'system' : 'app';
+        return prev === next ? prev : next;
+      });
+      const threshold = overlayPrefsRef.current.minutes * 60_000;
+      if (idleMs >= threshold && !overlayOpen.current) {
+        void showOverlay(true);
+      } else if (
+        idleMs < 5_000 &&
+        overlayOpen.current &&
+        overlayByIdle.current
+      ) {
+        // User is active again (possibly on another monitor/workspace,
+        // where the overlay never saw the input): dismiss as a backup to
+        // the overlay's own input handlers.
+        void hideOverlay();
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [phase, overlayPrefs.on, showOverlay, hideOverlay]);
+
+  const updateOverlayPrefs = (prefs: typeof overlayPrefs) => {
+    setOverlayPrefs(prefs);
+    saveScreensaverOverlayPrefs(prefs);
+    lastActivityAt.current = Date.now();
+    setOverlayError(false);
+    setOverlayStatus(
+      prefs.on
+        ? `Screensaver will appear after ${prefs.minutes} minute${prefs.minutes === 1 ? '' : 's'} idle.`
+        : 'Screensaver off.',
+    );
   };
 
-  const changeIdleDelay = async (minutes: number) => {
-    setScreensaverBusy('delay');
-    try {
-      const settings = await setScreensaverIdleDelay(minutes);
-      setScreensaver(settings);
-      setScreensaverError(false);
-      setScreensaverStatus(
-        settings.message ?? `Idle delay set to ${minutes} minute${minutes === 1 ? '' : 's'}.`,
-      );
-    } catch (err) {
-      setScreensaverError(true);
-      setScreensaverStatus(
-        err instanceof Error ? err.message : 'Could not change the idle delay.',
-      );
-    } finally {
-      setScreensaverBusy('');
-    }
+  const previewOverlay = () => {
+    setOverlayError(false);
+    setOverlayStatus('Previewing — move the mouse or press a key to dismiss.');
+    void showOverlay(false);
   };
 
+  // System lock settings: shortcut only. GNOME's lock toggle/delay already
+  // live in GNOME Settings; duplicating them here only confused things.
   const openSystemLockSettings = async () => {
-    setScreensaverBusy('open');
+    setLockSettingsBusy(true);
     try {
       const result = await openScreensaverSettings();
-      setScreensaverError(false);
-      setScreensaverStatus(result.message);
+      setLockSettingsError(false);
+      setLockSettingsStatus(result.message);
     } catch (err) {
-      setScreensaverError(true);
-      setScreensaverStatus(
+      setLockSettingsError(true);
+      setLockSettingsStatus(
         err instanceof Error
           ? err.message
           : 'Could not open the system screen-lock settings.',
       );
     } finally {
-      setScreensaverBusy('');
+      setLockSettingsBusy(false);
     }
   };
 
@@ -1393,87 +1485,77 @@ export default function App() {
               )}
             </section>
             <section className="card settings-card">
-              <h2>Lock screen / screensaver</h2>
+              <h2>YoloDay screensaver</h2>
               <p className="muted small">
-                {isKdeScreensaver
-                  ? 'Control when KDE Plasma locks the screen. KDE keeps its own lock-screen wallpaper, so this changes timing only.'
-                  : isGnomeScreensaver
-                    ? 'On GNOME, the lock screen shows your YoloDay wallpaper. These controls decide when that lock screen appears after idle time.'
-                    : 'Control when your Linux desktop locks the screen after idle time. On GNOME, the lock screen shows your YoloDay wallpaper.'}
+                A fullscreen YoloDay screen with the time and today's open
+                tasks, shown when this computer is idle. Move the mouse or
+                press a key to dismiss. GNOME's lock screen blurs the
+                wallpaper, so tasks there aren't readable — this is the
+                readable one. It does not lock your session.
               </p>
-              {!wallpaperOn && isGnomeScreensaver && (
-                <p className="muted small">
-                  Turn on “Keep wallpaper updated” above so the lock screen
-                  stays current with your tasks.
-                </p>
-              )}
-              {screensaverBusy === 'load' && !screensaver && (
-                <p className="muted small">Reading system screen-lock settings…</p>
-              )}
-              {screensaver && (
-                <p className="muted small">
-                  Detected: {screensaver.desktop}
-                  {screensaver.method ? ` · ${screensaver.method}` : ''}
-                </p>
-              )}
               <label className="wallpaper-toggle">
                 <input
                   type="checkbox"
-                  checked={screensaver?.lockWhenIdle === true}
-                  disabled={!screensaver?.supported || screensaverBusy !== ''}
-                  onChange={(e) => void toggleLockWhenIdle(e.target.checked)}
+                  checked={overlayPrefs.on}
+                  onChange={(e) =>
+                    updateOverlayPrefs({ ...overlayPrefs, on: e.target.checked })
+                  }
                 />
-                <span>Lock when idle</span>
+                <span>Show screensaver when idle</span>
               </label>
               <label className="screensaver-delay">
                 <span>Idle delay</span>
                 <select
-                  value={idleDelayMinutes ?? ''}
-                  disabled={!screensaver?.supported || screensaverBusy !== ''}
-                  onChange={(e) => void changeIdleDelay(Number(e.target.value))}
+                  value={overlayPrefs.minutes}
+                  onChange={(e) =>
+                    updateOverlayPrefs({
+                      ...overlayPrefs,
+                      minutes: Number(e.target.value) as ScreensaverDelayMinutes,
+                    })
+                  }
                 >
-                  {idleDelayMinutes == null && (
-                    <option value="">Not available</option>
-                  )}
-                  {idleDelayMinutes != null &&
-                    ![1, 5, 10, 15].includes(idleDelayMinutes) && (
-                      <option value={idleDelayMinutes}>
-                        {idleDelayMinutes === 0
-                          ? 'Never (current)'
-                          : `${idleDelayMinutes} minutes (current)`}
-                      </option>
-                    )}
-                  <option value={1}>1 minute</option>
-                  <option value={5}>5 minutes</option>
-                  <option value={10}>10 minutes</option>
-                  <option value={15}>15 minutes</option>
+                  {SCREENSAVER_DELAY_OPTIONS.map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      {minutes} minute{minutes === 1 ? '' : 's'}
+                    </option>
+                  ))}
                 </select>
               </label>
               <div className="screensaver-actions">
+                <button className="connect" onClick={previewOverlay}>
+                  Preview screensaver
+                </button>
                 <button
                   className="connect"
                   onClick={() => void openSystemLockSettings()}
-                  disabled={screensaverBusy !== '' || !screensaver}
+                  disabled={lockSettingsBusy}
                 >
-                  {screensaverBusy === 'open'
+                  {lockSettingsBusy
                     ? 'Opening…'
-                    : isKdeScreensaver
-                      ? 'Open KDE Screen Locking settings'
-                      : isGnomeScreensaver
-                        ? 'Open GNOME Privacy > Screen Lock settings'
-                        : 'Open system screen-lock settings'}
-                </button>
-                <button
-                  className="connect"
-                  onClick={() => void loadScreensaver()}
-                  disabled={screensaverBusy !== ''}
-                >
-                  {screensaverBusy === 'load' ? 'Refreshing…' : 'Refresh'}
+                    : 'Open GNOME Screen Lock settings'}
                 </button>
               </div>
-              {screensaverStatus && (
-                <p className={screensaverError ? 'gate-error' : 'muted small'}>
-                  {screensaverStatus}
+              <p className="muted small">
+                Tip: keep this delay shorter than GNOME's blank-screen delay
+                (Privacy &gt; Screen Lock), or GNOME will blank/lock first
+                and you'll never see the screensaver. Lock-when-idle and
+                blank timing stay in GNOME Settings — YoloDay doesn't
+                duplicate them.
+              </p>
+              {idleSource === 'app' && overlayPrefs.on && (
+                <p className="muted small">
+                  System idle detection isn't available here, so YoloDay can
+                  only see inactivity inside its own window.
+                </p>
+              )}
+              {overlayStatus && (
+                <p className={overlayError ? 'gate-error' : 'muted small'}>
+                  {overlayStatus}
+                </p>
+              )}
+              {lockSettingsStatus && (
+                <p className={lockSettingsError ? 'gate-error' : 'muted small'}>
+                  {lockSettingsStatus}
                 </p>
               )}
             </section>
@@ -1484,6 +1566,12 @@ export default function App() {
           </>
         )}
       </main>
+      {browserOverlayOpen && (
+        <ScreensaverOverlay
+          initialTasks={tasks}
+          onDismiss={() => void hideOverlay()}
+        />
+      )}
     </div>
   );
 }

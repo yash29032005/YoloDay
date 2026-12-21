@@ -1,12 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "description": "Default capability for the main window",
+  "description": "Default capability for the main window and the screensaver overlay window",
   "identifier": "default",
   "permissions": [
     "core:default",
+    "core:event:default",
     "opener:default"
   ],
   "windows": [
-    "main"
+    "main",
+    "screensaver"
   ]
 }
