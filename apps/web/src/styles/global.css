@@ -1,21 +1,72 @@
 @import "tailwindcss";
 
-/* Colours + font: packages/shared/src/theme.ts (single source of truth) */
+/* Colours + font: packages/shared/src/theme.ts (single source of truth).
+   Fixed palette only: black, light-black (surface), light-yellow, white.
+   Everything else is white at low opacity — hairline borders, muted text. */
 
 @theme {
   --color-black: #0A0A0A;
   --color-surface: #1C1C1C;
   --color-yellow: #F7D774;
   --color-white: #FFFFFF;
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 5.5rem;
+  scroll-padding-top: 4.5rem;
 }
 
-body { background: var(--color-black); color: #FFFFFF; }
+body {
+  background: var(--color-black);
+  color: #FFFFFF;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Notion-like typography: tight, quiet headings; no heavy display type. */
+h1, h2, h3 { letter-spacing: -0.03em; }
+h1 { line-height: 1.08; }
+h2 { line-height: 1.15; }
+
+/* Small section label above headings. */
+.eyebrow {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-yellow);
+}
+
+/* Buttons: modest radius, flat colour — no pills, no gradients. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.5rem;
+  padding: 0.75rem 1.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  transition: background-color 120ms ease, border-color 120ms ease, filter 120ms ease;
+}
+.btn-primary { background: var(--color-yellow); color: var(--color-black); }
+.btn-primary:hover { filter: brightness(1.05); }
+.btn-secondary {
+  border: 1px solid rgb(255 255 255 / 0.14);
+  color: #FFFFFF;
+}
+.btn-secondary:hover { background: var(--color-surface); border-color: rgb(255 255 255 / 0.22); }
+
+/* Hairline card used across landing, pricing and docs pages. */
+.card {
+  border: 1px solid rgb(255 255 255 / 0.09);
+  border-radius: 0.75rem;
+  background: rgb(28 28 28 / 0.55);
+}
 
 /* Dark theme everywhere, including native controls. No <select> is used
    today, but any future dropdown must stay readable: dark surface, white
@@ -52,4 +103,5 @@ details > summary::-webkit-details-marker { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  .btn { transition: none; }
 }

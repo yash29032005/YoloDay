@@ -324,6 +324,44 @@ function ChevronIcon() {
   );
 }
 
+/** Small stroke icons for the sidebar nav rows (Notion-style, 16px). */
+function NavIcon({ view }: { view: View }) {
+  const paths: Record<View, React.ReactNode> = {
+    today: (
+      <>
+        <rect x="3" y="4.5" width="18" height="17" rx="2" />
+        <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+        <path d="m9.5 15.5 2 2 3.5-4" />
+      </>
+    ),
+    notes: (
+      <>
+        <path d="M6 2.5h8L19.5 8v13.5h-13.5Z" />
+        <path d="M13.5 2.5v6h6M9 13h6M9 17h6" />
+      </>
+    ),
+    tags: (
+      <>
+        <path d="M3.5 12.5v-9h9l8 8-9 9Z" />
+        <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
+      </>
+    ),
+    settings: (
+      <>
+        <circle cx="12" cy="12" r="3.2" />
+        <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" />
+      </>
+    ),
+  };
+  return (
+    <svg className="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true">
+      {paths[view]}
+    </svg>
+  );
+}
+
 function PinIcon({ filled }: { filled: boolean }) {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'}
@@ -3706,16 +3744,49 @@ export default function App() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="wordmark">
-          <img src={duckPeek} alt="" className="wordmark-duck" /> YoloDay
+        <div className="workspace-head">
+          <span className="workspace-duck">
+            <img src={duckPeek} alt="" className="wordmark-duck" />
+          </span>
+          <span className="workspace-meta">
+            <span className="workspace-name">YoloDay</span>
+            <span className="workspace-date">{today}</span>
+          </span>
         </div>
-        <nav>
-          <button className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>Today</button>
-          <button className={view === 'notes' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('notes'); }}>Notes</button>
-          <button className={view === 'tags' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('tags'); }}>Tags</button>
-          <button className={view === 'settings' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('settings'); }}>Settings</button>
+        <nav aria-label="Main">
+          <p className="side-section">Workspace</p>
+          <button type="button" aria-current={view === 'today' ? 'page' : undefined}
+            className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>
+            <NavIcon view="today" /><span className="nav-label">Today</span>
+          </button>
+          <button type="button" aria-current={view === 'notes' ? 'page' : undefined}
+            className={view === 'notes' ? 'nav active' : 'nav'}
+            onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('notes'); }}>
+            <NavIcon view="notes" /><span className="nav-label">Notes</span>
+          </button>
+          <button type="button" aria-current={view === 'tags' ? 'page' : undefined}
+            className={view === 'tags' ? 'nav active' : 'nav'}
+            onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('tags'); }}>
+            <NavIcon view="tags" /><span className="nav-label">Tags</span>
+          </button>
+          <p className="side-section">General</p>
+          <button type="button" aria-current={view === 'settings' ? 'page' : undefined}
+            className={view === 'settings' ? 'nav active' : 'nav'}
+            onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('settings'); }}>
+            <NavIcon view="settings" /><span className="nav-label">Settings</span>
+          </button>
         </nav>
-        <p className="side-date">{today}</p>
+        <button type="button" className="side-profile"
+          onClick={() => { setSelectedIntegration(null); setView('settings'); openProfile(); }}
+          aria-label={`Profile: ${user?.name || 'Your profile'}`}>
+          {user?.avatarUrl
+            ? <img className="side-avatar" src={user.avatarUrl} alt="" />
+            : <span className="side-avatar side-avatar-fallback" aria-hidden="true">{initials}</span>}
+          <span className="side-profile-meta">
+            <span className="side-profile-name">{user?.name || 'Your profile'}</span>
+            {user?.email && <span className="side-profile-email">{user.email}</span>}
+          </span>
+        </button>
       </aside>
 
       <main className="main">

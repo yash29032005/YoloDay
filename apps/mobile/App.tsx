@@ -67,25 +67,31 @@ interface Palette {
   track: string;
   toggleOff: string;
   shadow: string;
+  hover: string;
+  raised: string;
 }
 
 // Fixed theme: black bg, light-black surfaces, white text, light-yellow accents.
-// Values mirror packages/shared/src/theme.ts (single source of truth).
+// Base values mirror packages/shared/src/theme.ts (single source of truth);
+// border/hover/raised are the Notion-style hairline + press-state derivations
+// of that palette, matching desktop.
 const COLORS: Palette = {
   bg: '#0A0A0A',
-  card: '#1C1C1C',
-  input: '#0A0A0A',
+  card: '#171717',
+  input: '#101010',
   text: '#FFFFFF',
-  muted: 'rgba(255,255,255,0.62)',
-  faint: 'rgba(255,255,255,0.42)',
-  border: 'rgba(255,255,255,0.14)',
+  muted: 'rgba(255,255,255,0.60)',
+  faint: 'rgba(255,255,255,0.40)',
+  border: 'rgba(255,255,255,0.09)',
   yellow: '#F7D774',
   onYellow: '#0A0A0A',
-  chipOnBg: '#F7D774',
-  chipOnText: '#0A0A0A',
-  track: 'rgba(255,255,255,0.18)',
-  toggleOff: 'rgba(255,255,255,0.16)',
+  chipOnBg: 'rgba(247,215,116,0.16)',
+  chipOnText: '#F7D774',
+  track: 'rgba(255,255,255,0.12)',
+  toggleOff: 'rgba(255,255,255,0.14)',
   shadow: '#0A0A0A',
+  hover: 'rgba(255,255,255,0.055)',
+  raised: '#262626',
 };
 
 const STRINGS = {
@@ -1445,7 +1451,7 @@ function IntegrationBrandIcon({
   })();
   return (
     <Svg width={size} height={size} viewBox="0 0 40 40" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Rect x="1" y="1" width="38" height="38" rx="10" fill="#202020" stroke="rgba(255,255,255,0.14)" />
+      <Rect x="1" y="1" width="38" height="38" rx="7" fill="#1F1F1F" stroke="rgba(255,255,255,0.09)" />
       <G transform="translate(8 8)">{glyph}</G>
     </Svg>
   );
@@ -1738,7 +1744,11 @@ function Row({
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={title}
-        style={[styles.row, !last && styles.rowDivider]}
+        style={({ pressed }) => [
+          styles.row,
+          !last && styles.rowDivider,
+          pressed && styles.rowPressed,
+        ]}
       >
         {content}
       </Pressable>
@@ -4534,12 +4544,23 @@ export default function App() {
     setPage('today');
   };
 
-  /** One task row: circle ticks, title tap edits, long-press moves.
+  /** One task row: checkbox ticks, row tap edits, long-press moves.
    *  Up to 2 tag chips inline beside the title on the same line (+N
    *  opens the detail); the title truncates first, then chip labels.
    *  Tapping a chip filters the list by that tag. */
   const renderTaskRow = (task: Task, i: number) => (
-    <View key={task.id} style={[styles.task, i > 0 && styles.taskDivider]}>
+    <Pressable
+      key={task.id}
+      onPress={() => openDetail(task)}
+      onLongPress={() => setMoveId(task.id)}
+      delayLongPress={350}
+      accessibilityLabel={task.title}
+      style={({ pressed }) => [
+        styles.task,
+        i > 0 && styles.taskDivider,
+        pressed && styles.rowPressed,
+      ]}
+    >
       <Pressable
         onPress={() => toggleTask(task.id)}
         hitSlop={8}
@@ -4552,13 +4573,7 @@ export default function App() {
       </Pressable>
       <View style={styles.taskBody}>
         <View style={styles.taskTitleRow}>
-          <Pressable
-            onPress={() => openDetail(task)}
-            onLongPress={() => setMoveId(task.id)}
-            delayLongPress={350}
-            accessibilityLabel={task.title}
-            style={styles.taskTitleWrap}
-          >
+          <View style={styles.taskTitleWrap}>
             <Text
               numberOfLines={1}
               ellipsizeMode="tail"
@@ -4566,7 +4581,7 @@ export default function App() {
             >
               {task.title}
             </Text>
-          </Pressable>
+          </View>
           {task.tags.length > 0 ? (
             <View style={styles.tagChipsRow}>
               {task.tags.slice(0, 2).map((tag) => {
@@ -4579,9 +4594,10 @@ export default function App() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: tagFilter === tag }}
                     accessibilityLabel={t.filterByTag.replace('{name}', tag)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.tagChip,
                       { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
+                      pressed && styles.pressed,
                     ]}
                   >
                     <View style={[styles.tagDot, { backgroundColor: hex }]} />
@@ -4607,7 +4623,7 @@ export default function App() {
         </View>
         {task.source ? <Text style={styles.taskSource}>{task.source}</Text> : null}
       </View>
-    </View>
+    </Pressable>
   );
 
   if (authState !== 'ready') {
@@ -5039,7 +5055,7 @@ export default function App() {
   };
 
   const renderIntegrationMark = (item: IntegrationState, large?: boolean) => (
-    <IntegrationBrandIcon providerKey={item.key} size={large ? 56 : 40} />
+    <IntegrationBrandIcon providerKey={item.key} size={large ? 48 : 36} />
   );
 
   const renderIntegrationCard = (item: IntegrationState) => {
@@ -5050,7 +5066,7 @@ export default function App() {
         onPress={() => openIntegrationDetail(item)}
         accessibilityRole="button"
         accessibilityLabel={`${item.label}, ${status.label}`}
-        style={({ pressed }) => [styles.integrationCard, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.integrationCard, pressed && styles.cardPressed]}
       >
         <View style={styles.integrationCardTop}>
           {renderIntegrationMark(item)}
@@ -5464,7 +5480,7 @@ export default function App() {
               <View style={styles.headerActions}>
                 <Pressable
                   onPress={() => setPage('notes')}
-                  style={({ pressed }) => [styles.notesBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
                   hitSlop={6}
                   accessibilityLabel={t.notes}
                 >
@@ -5472,7 +5488,7 @@ export default function App() {
                 </Pressable>
                 <Pressable
                   onPress={() => setPage('tags')}
-                  style={({ pressed }) => [styles.notesBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
                   hitSlop={6}
                   accessibilityLabel={t.tags}
                 >
@@ -5480,7 +5496,7 @@ export default function App() {
                 </Pressable>
                 <Pressable
                   onPress={() => setPage('settings')}
-                  style={({ pressed }) => [styles.gearBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.gearBtn, pressed && styles.ghostPressed]}
                   hitSlop={6}
                   accessibilityLabel={t.settings}
                 >
@@ -5526,7 +5542,11 @@ export default function App() {
                 onPress={() => setViewMode(mode)}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: viewMode === mode }}
-                style={[styles.segment, viewMode === mode && styles.segmentOn]}
+                style={({ pressed }) => [
+                  styles.segment,
+                  viewMode === mode && styles.segmentOn,
+                  pressed && viewMode !== mode && styles.ghostPressed,
+                ]}
               >
                 <Text style={[styles.segmentText, viewMode === mode && styles.segmentTextOn]}>
                   {mode === 'day' ? t.day : mode === 'week' ? t.week : t.month}
@@ -5540,7 +5560,7 @@ export default function App() {
               onPress={() => shiftPeriod(-1)}
               hitSlop={8}
               accessibilityLabel={t.previous}
-              style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.navBtn, pressed && styles.ghostPressed]}
             >
               <Text style={styles.navBtnText}>‹</Text>
             </Pressable>
@@ -5553,7 +5573,7 @@ export default function App() {
               onPress={() => shiftPeriod(1)}
               hitSlop={8}
               accessibilityLabel={t.next}
-              style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.navBtn, pressed && styles.ghostPressed]}
             >
               <Text style={styles.navBtnText}>›</Text>
             </Pressable>
@@ -5561,7 +5581,7 @@ export default function App() {
               <Pressable
                 onPress={() => setSelectedDate(todayKey)}
                 hitSlop={8}
-                style={({ pressed }) => [styles.todayBtn, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.todayBtn, pressed && styles.ghostPressed]}
               >
                 <Text style={styles.todayBtnText}>{t.today}</Text>
               </Pressable>
@@ -5614,11 +5634,12 @@ export default function App() {
                 onPress={() => setTagFilter(null)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: !tagFilter }}
-                style={[
+                style={({ pressed }) => [
                   styles.filterChip,
                   !tagFilter
                     ? { backgroundColor: c.yellow, borderColor: c.yellow }
                     : { backgroundColor: c.card, borderColor: c.border },
+                  pressed && styles.pressed,
                 ]}
               >
                 <Text
@@ -5640,11 +5661,12 @@ export default function App() {
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
                     accessibilityLabel={t.filterByTag.replace('{name}', tag)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.filterChip,
                       selected
                         ? { backgroundColor: hex, borderColor: hex }
                         : { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
+                      pressed && styles.pressed,
                     ]}
                   >
                     <View
@@ -5719,7 +5741,13 @@ export default function App() {
                     key={date}
                     style={[styles.dayCard, date === todayKey && styles.dayCardToday]}
                   >
-                    <Pressable onPress={() => openDay(date)} style={styles.weekDayHeader}>
+                    <Pressable
+                      onPress={() => openDay(date)}
+                      style={({ pressed }) => [
+                        styles.weekDayHeader,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
                       <Text
                         style={[
                           styles.weekDayLabel,
@@ -5792,10 +5820,11 @@ export default function App() {
                             key={date}
                             onPress={() => openDay(date)}
                             accessibilityLabel={formatDayLabel(lang, date)}
-                            style={[
+                            style={({ pressed }) => [
                               styles.monthCell,
                               isSelected && styles.monthCellSelected,
                               isToday && !isSelected && styles.monthCellToday,
+                              pressed && !isSelected && styles.ghostPressed,
                             ]}
                           >
                             <Text
@@ -5843,7 +5872,7 @@ export default function App() {
 {page === 'notes' && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.settingsHeader}>
-            <Pressable onPress={() => setPage('today')} hitSlop={10} style={styles.backRow}>
+            <Pressable onPress={() => setPage('today')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
               <Text style={styles.backArrow}>←</Text>
               <Text style={styles.settingsTitle}>{t.notes}</Text>
             </Pressable>
@@ -5869,7 +5898,11 @@ export default function App() {
                   <Pressable
                     key={cd.id}
                     onPress={() => openCountdownEditor(cd)}
-                    style={[styles.noteRow, i > 0 && styles.taskDivider]}
+                    style={({ pressed }) => [
+                      styles.noteRow,
+                      i > 0 && styles.taskDivider,
+                      pressed && styles.rowPressed,
+                    ]}
                   >
                     <View style={styles.taskBody}>
                       <Text style={styles.taskText} numberOfLines={1}>{cd.title}</Text>
@@ -5900,7 +5933,10 @@ export default function App() {
             ) : (
               sortedNotes.map((note, i) => (
                 <View key={note.id} style={[styles.noteRow, i > 0 && styles.taskDivider]}>
-                  <Pressable onPress={() => openNoteEditor(note)} style={styles.taskBody}>
+                  <Pressable
+                    onPress={() => openNoteEditor(note)}
+                    style={({ pressed }) => [styles.taskBody, pressed && styles.rowPressed]}
+                  >
                     <Text style={styles.taskText} numberOfLines={1}>
                       {note.title.trim() || note.body.trim()}
                     </Text>
@@ -5933,7 +5969,7 @@ export default function App() {
       {page === 'tags' && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.settingsHeader}>
-            <Pressable onPress={() => setPage('today')} hitSlop={10} style={styles.backRow}>
+            <Pressable onPress={() => setPage('today')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
               <Text style={styles.backArrow}>←</Text>
               <Text style={styles.settingsTitle}>{t.tags}</Text>
             </Pressable>
@@ -5960,7 +5996,11 @@ export default function App() {
               }}
               accessibilityRole="button"
               accessibilityState={{ selected: !tagFilter }}
-              style={[styles.tagManageRow, filterTagNames.length > 0 && styles.taskDivider]}
+              style={({ pressed }) => [
+              styles.tagManageRow,
+              filterTagNames.length > 0 && styles.taskDivider,
+              pressed && styles.rowPressed,
+            ]}
             >
               <View style={[styles.tagRowDot, { backgroundColor: c.yellow }]} />
               <Text style={styles.rowTitle}>{t.allTags}</Text>
@@ -5987,7 +6027,7 @@ export default function App() {
                       accessibilityRole="button"
                       accessibilityState={{ selected: tagFilter === name }}
                       accessibilityLabel={t.filterByTag.replace('{name}', name)}
-                      style={({ pressed }) => [styles.tagManageMain, pressed && styles.pressed]}
+                      style={({ pressed }) => [styles.tagManageMain, pressed && styles.rowPressed]}
                     >
                       <View
                         style={[
@@ -6036,7 +6076,7 @@ export default function App() {
       {page === 'settings' && !integrationDetail && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.settingsHeader}>
-            <Pressable onPress={() => setPage('today')} hitSlop={10} style={styles.backRow}>
+            <Pressable onPress={() => setPage('today')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
               <Text style={styles.backArrow}>←</Text>
               <Text style={styles.settingsTitle}>{t.settings}</Text>
             </Pressable>
@@ -6050,7 +6090,7 @@ export default function App() {
               }}
               accessibilityRole="button"
               accessibilityLabel={t.profile}
-              style={({ pressed }) => [styles.profileRow, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.profileRow, pressed && styles.rowPressed]}
             >
               <View style={styles.avatar}>
                 {user?.avatarUrl ? (
@@ -6138,7 +6178,7 @@ export default function App() {
               accessibilityRole="button"
               accessibilityState={{ expanded: webhookExpanded }}
               accessibilityLabel={`${t.webhook}, ${webhookSummary}`}
-              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >
               <View style={styles.integrationText}>
                 <Text style={styles.rowTitle}>{t.webhook}</Text>
@@ -6271,7 +6311,7 @@ export default function App() {
       {page === 'profile' && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.settingsHeader}>
-            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={styles.backRow}>
+            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
               <Text style={styles.backArrow}>←</Text>
               <Text style={styles.settingsTitle}>{t.profile}</Text>
             </Pressable>
@@ -6418,7 +6458,7 @@ export default function App() {
       {page === 'language' && (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.settingsHeader}>
-            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={styles.backRow}>
+            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
               <Text style={styles.backArrow}>←</Text>
               <Text style={styles.settingsTitle}>{t.language}</Text>
             </Pressable>
@@ -6428,7 +6468,11 @@ export default function App() {
               <Pressable
                 key={id}
                 onPress={() => setLang(id)}
-                style={[styles.optionRow, i === 0 && styles.rowDivider]}
+                style={({ pressed }) => [
+                  styles.optionRow,
+                  i === 0 && styles.rowDivider,
+                  pressed && styles.rowPressed,
+                ]}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: lang === id }}
               >
@@ -6445,7 +6489,7 @@ export default function App() {
       {(page === 'privacy' || page === 'help') && (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.settingsHeader}>
-            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={styles.backRow}>
+            <Pressable onPress={() => setPage('settings')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
               <Text style={styles.backArrow}>←</Text>
               <Text style={styles.settingsTitle}>{page === 'privacy' ? t.privacy : t.help}</Text>
             </Pressable>
@@ -7185,119 +7229,106 @@ function ToastItem({
 function makeStyles(c: Palette) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bg },
-    content: { paddingHorizontal: 20, paddingTop: 60, paddingBottom: 28, gap: 14 },
-    pressed: { opacity: 0.75 },
+    content: { paddingHorizontal: 18, paddingTop: 54, paddingBottom: 28, gap: 12 },
+    pressed: { opacity: 0.7 },
+    // Notion-style press feedback: a quiet fill, like desktop hover.
+    rowPressed: { backgroundColor: c.hover },
+    ghostPressed: { backgroundColor: c.hover },
+    cardPressed: { backgroundColor: c.raised },
 
     header: { gap: 4, marginBottom: 4 },
     headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    wordmark: {
-      fontSize: 13,
-      fontWeight: '800',
-      letterSpacing: 2,
-      textTransform: 'uppercase',
-      color: c.text,
-    },
+    wordmark: { fontSize: 15, fontWeight: '600', letterSpacing: -0.2, color: c.text },
     gearBtn: {
-      width: 40, height: 40, borderRadius: 20,
-      backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
+      width: 34, height: 34, borderRadius: 7,
       alignItems: 'center', justifyContent: 'center',
     },
-    gearIcon: { fontSize: 19, color: c.text, lineHeight: 22 },
-    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    gearIcon: { fontSize: 17, color: c.muted, lineHeight: 20 },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
     notesBtn: {
-      height: 40, borderRadius: 20, paddingHorizontal: 13,
-      backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
+      height: 34, borderRadius: 7, paddingHorizontal: 10,
       alignItems: 'center', justifyContent: 'center',
     },
-    notesBtnText: { fontSize: 14, fontWeight: '600', color: c.text },
+    notesBtnText: { fontSize: 14, fontWeight: '500', color: c.muted },
 
     notesSectionHeader: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
       marginTop: 6,
     },
-    noteRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-    noteBodyPreview: { fontSize: 14, lineHeight: 19, color: c.muted },
-    countdownWhen: { fontSize: 14, fontWeight: '700', color: c.yellow },
+    noteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
+    noteBodyPreview: { fontSize: 13, lineHeight: 18, color: c.muted },
+    countdownWhen: { fontSize: 13, fontWeight: '600', color: c.yellow },
     countdownPast: { color: c.faint },
     pinBtn: {
-      borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7,
-      borderWidth: 1, borderColor: c.border, backgroundColor: c.bg,
+      borderRadius: 6, paddingHorizontal: 10, paddingVertical: 5,
+      borderWidth: 1, borderColor: c.border,
     },
-    pinBtnOn: { backgroundColor: c.yellow, borderColor: c.yellow },
-    pinBtnText: { fontSize: 12, fontWeight: '700', color: c.muted },
-    pinBtnTextOn: { color: c.onYellow },
+    pinBtnOn: { backgroundColor: c.chipOnBg, borderColor: 'transparent' },
+    pinBtnText: { fontSize: 12, fontWeight: '500', color: c.muted },
+    pinBtnTextOn: { color: c.chipOnText },
     noteBodyInput: { minHeight: 96 },
     pinRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    date: { fontSize: 14, color: c.muted },
-    title: { fontSize: 32, fontWeight: '700', letterSpacing: -0.5, color: c.text },
-    progressRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10 },
+    date: { fontSize: 13, color: c.faint },
+    title: { fontSize: 28, fontWeight: '700', letterSpacing: -0.4, color: c.text },
+    progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
     progressTrack: {
-      flex: 1, height: 6, borderRadius: 3,
+      flex: 1, height: 4, borderRadius: 2,
       backgroundColor: c.track, overflow: 'hidden',
     },
-    progressFill: { height: '100%', borderRadius: 3, backgroundColor: c.yellow },
-    progressText: { fontSize: 13, fontWeight: '600', color: c.muted },
+    progressFill: { height: '100%', borderRadius: 2, backgroundColor: c.yellow },
+    progressText: { fontSize: 12, fontWeight: '500', color: c.faint },
 
     addCard: {
       backgroundColor: c.card,
-      borderRadius: 20,
+      borderRadius: 10,
       borderWidth: 1,
       borderColor: c.border,
-      paddingHorizontal: 16,
-      paddingTop: 16,
-      paddingBottom: 16,
-      marginTop: 4,
-      shadowColor: c.shadow,
-      shadowOpacity: 0.05,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: 2,
+      padding: 10,
+      marginTop: 2,
     },
     addBtnWrap: { position: 'relative', flexShrink: 0 },
     duckPeek: {
       position: 'absolute',
-      top: -24,
+      top: -21,
       left: '50%',
-      width: 44,
-      height: 28,
+      width: 38,
+      height: 24,
       zIndex: 2,
-      transform: [{ translateX: -22 }],
+      transform: [{ translateX: -19 }],
     },
-    addRow: { flexDirection: 'row', gap: 10 },
+    addRow: { flexDirection: 'row', gap: 8 },
     slackLinkInput: { textTransform: 'uppercase' },
     input: {
       flex: 1,
       backgroundColor: c.input,
       borderWidth: 1,
       borderColor: c.border,
-      borderRadius: 14,
-      paddingHorizontal: 16,
-      paddingVertical: 13,
-      fontSize: 16,
+      borderRadius: 7,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 15,
       color: c.text,
     },
     addBtn: {
       backgroundColor: c.yellow,
-      borderRadius: 14,
-      paddingHorizontal: 22,
-      paddingVertical: 14,
-      minWidth: 76,
+      borderRadius: 7,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      minWidth: 64,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    addBtnText: { fontSize: 16, fontWeight: '600', color: c.onYellow },
-    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    addBtnText: { fontSize: 15, fontWeight: '600', color: c.onYellow },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     chip: {
-      borderRadius: 999,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
+      borderRadius: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
       borderWidth: 1,
       borderColor: c.border,
-      // Black fill: chips also sit on c.card modal/section surfaces.
-      backgroundColor: c.bg,
     },
-    chipOn: { backgroundColor: c.chipOnBg, borderColor: c.chipOnBg },
-    chipText: { fontSize: 13, fontWeight: '600', color: c.text },
+    chipOn: { backgroundColor: c.chipOnBg, borderColor: 'transparent' },
+    chipText: { fontSize: 13, fontWeight: '500', color: c.muted },
     chipTextOn: { color: c.chipOnText },
 
     segmented: {
@@ -7305,145 +7336,140 @@ function makeStyles(c: Palette) {
       backgroundColor: c.card,
       borderWidth: 1,
       borderColor: c.border,
-      borderRadius: 999,
-      padding: 4,
-      gap: 4,
+      borderRadius: 8,
+      padding: 3,
+      gap: 2,
     },
     segment: {
       flex: 1,
-      borderRadius: 999,
-      paddingVertical: 9,
+      borderRadius: 6,
+      paddingVertical: 7,
       alignItems: 'center',
     },
-    segmentOn: { backgroundColor: c.yellow },
-    segmentText: { fontSize: 14, fontWeight: '600', color: c.muted },
-    segmentTextOn: { color: c.onYellow },
+    segmentOn: { backgroundColor: c.raised },
+    segmentText: { fontSize: 14, fontWeight: '500', color: c.muted },
+    segmentTextOn: { color: c.text, fontWeight: '600' },
     navRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     navBtn: {
-      width: 36, height: 36, borderRadius: 18,
-      backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
+      width: 32, height: 32, borderRadius: 7,
       alignItems: 'center', justifyContent: 'center',
     },
-    navBtnText: { fontSize: 20, fontWeight: '600', color: c.text, lineHeight: 22 },
-    navLabel: { flex: 1, fontSize: 15, fontWeight: '600', color: c.text, textAlign: 'center' },
+    navBtnText: { fontSize: 18, fontWeight: '500', color: c.muted, lineHeight: 20 },
+    navLabel: { flex: 1, fontSize: 14, fontWeight: '600', color: c.text, textAlign: 'center' },
     todayBtn: {
-      borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8,
-      borderWidth: 1, borderColor: c.yellow,
+      borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6,
+      borderWidth: 1, borderColor: c.border,
     },
-    todayBtnText: { fontSize: 13, fontWeight: '700', color: c.yellow },
-    moveHint: { fontSize: 13, lineHeight: 18, color: c.faint, textAlign: 'center' },
-    moreText: { fontSize: 14, fontWeight: '600', color: c.yellow, paddingVertical: 8 },
+    todayBtnText: { fontSize: 13, fontWeight: '500', color: c.text },
+    moveHint: { fontSize: 12, lineHeight: 17, color: c.faint, textAlign: 'center' },
+    moreText: { fontSize: 13, fontWeight: '500', color: c.muted, paddingVertical: 8, paddingHorizontal: 8 },
     dayCard: {
       backgroundColor: c.card,
-      borderRadius: 20,
+      borderRadius: 10,
       borderWidth: 1,
       borderColor: c.border,
-      paddingHorizontal: 18,
-      paddingVertical: 10,
-      shadowColor: c.shadow,
-      shadowOpacity: 0.04,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 3 },
-      elevation: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
     },
-    dayCardToday: { borderColor: c.yellow },
+    dayCardToday: { borderColor: 'rgba(247,215,116,0.45)' },
     weekDayHeader: {
       flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-      paddingVertical: 8,
+      paddingVertical: 8, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6,
     },
-    weekDayLabel: { fontSize: 15, fontWeight: '700', color: c.text },
+    weekDayLabel: { fontSize: 14, fontWeight: '600', color: c.text },
     weekDayLabelToday: { color: c.yellow },
-    weekDayCount: { fontSize: 12, fontWeight: '600', color: c.faint },
+    weekDayCount: { fontSize: 12, fontWeight: '500', color: c.faint },
     monthWeekHeader: { flexDirection: 'row', paddingTop: 8, paddingBottom: 4 },
     monthWeekday: {
-      flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '700',
+      flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '600',
       letterSpacing: 0.6, textTransform: 'uppercase', color: c.faint,
     },
     monthGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingBottom: 8 },
     monthCell: {
       width: '14.2857%',
-      minHeight: 54,
+      minHeight: 50,
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: 14,
+      borderRadius: 8,
       paddingVertical: 6,
       gap: 3,
     },
     monthCellSelected: { backgroundColor: c.yellow },
     monthCellToday: { borderWidth: 1, borderColor: c.yellow },
-    monthDayNum: { fontSize: 15, fontWeight: '600', color: c.text },
+    monthDayNum: { fontSize: 14, fontWeight: '500', color: c.text },
     monthDayNumMuted: { color: c.faint },
     monthDayNumSelected: { color: c.onYellow },
     monthDayNumToday: { color: c.yellow },
     monthDots: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 8 },
-    monthDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.yellow },
+    monthDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: c.yellow },
     monthDotSelected: { backgroundColor: c.onYellow },
     monthCount: { fontSize: 10, fontWeight: '700', color: c.yellow },
-    empty: { fontSize: 15, color: c.faint, paddingVertical: 12 },
-    task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
+    empty: { fontSize: 14, color: c.faint, paddingVertical: 10, paddingHorizontal: 8 },
+    task: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
     taskDivider: { borderTopWidth: 1, borderTopColor: c.border },
     check: {
-      width: 24,
-      height: 24,
-      borderRadius: 12,
-      borderWidth: 2,
-      borderColor: c.yellow,
+      width: 19,
+      height: 19,
+      borderRadius: 5,
+      borderWidth: 1.5,
+      borderColor: c.faint,
       alignItems: 'center',
       justifyContent: 'center',
+      flexShrink: 0,
     },
-    checkOn: { backgroundColor: c.yellow },
-    tick: { fontSize: 13, fontWeight: '800', color: c.onYellow },
-    taskBody: { flex: 1, minWidth: 0, gap: 2 },
+    checkOn: { backgroundColor: c.yellow, borderColor: c.yellow },
+    tick: { fontSize: 11, fontWeight: '800', color: c.onYellow, lineHeight: 13 },
+    taskBody: { flex: 1, minWidth: 0, gap: 2, borderRadius: 6 },
     // Title + tag chips on one line; title truncates before chips do.
     taskTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     taskTitleWrap: { flexShrink: 1, minWidth: 48 },
-    taskText: { fontSize: 16, color: c.text },
+    taskText: { fontSize: 15, lineHeight: 21, color: c.text },
     // Tag chips: small, subtle — translucent color wash, dot, name.
     tagChipsRow: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minWidth: 0 },
     tagChip: {
       flexDirection: 'row', alignItems: 'center', gap: 5,
-      borderRadius: 999, borderWidth: 1,
-      paddingHorizontal: 8, paddingVertical: 3,
+      borderRadius: 4, borderWidth: 1,
+      paddingHorizontal: 7, paddingVertical: 2,
       flexShrink: 1, minWidth: 0, maxWidth: 88,
     },
-    tagDot: { width: 7, height: 7, borderRadius: 4 },
-    tagChipText: { fontSize: 11, fontWeight: '600', color: c.text, flexShrink: 1 },
+    tagDot: { width: 6, height: 6, borderRadius: 3 },
+    tagChipText: { fontSize: 11, fontWeight: '500', color: c.text, flexShrink: 1 },
     tagChipMore: {
-      borderRadius: 999, borderWidth: 1, borderColor: c.border,
-      backgroundColor: c.bg, paddingHorizontal: 8, paddingVertical: 3, flexShrink: 0,
+      borderRadius: 4, borderWidth: 1, borderColor: c.border,
+      paddingHorizontal: 7, paddingVertical: 2, flexShrink: 0,
     },
-    tagChipMoreText: { fontSize: 11, fontWeight: '600', color: c.muted },
-    tagChipDetail: { paddingHorizontal: 11, paddingVertical: 6 },
-    tagChipDetailText: { fontSize: 13, fontWeight: '600', color: c.text },
+    tagChipMoreText: { fontSize: 11, fontWeight: '500', color: c.muted },
+    tagChipDetail: { paddingHorizontal: 9, paddingVertical: 5 },
+    tagChipDetailText: { fontSize: 13, fontWeight: '500', color: c.text },
     suggestionRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
     // Filter row above the task list; bleeds to the screen edges.
-    filterScroll: { marginHorizontal: -20 },
+    filterScroll: { marginHorizontal: -18 },
     filterRow: {
-      flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingVertical: 2,
+      flexDirection: 'row', gap: 6, paddingHorizontal: 18, paddingVertical: 2,
     },
     filterChip: {
       flexDirection: 'row', alignItems: 'center', gap: 6,
-      borderRadius: 999, borderWidth: 1,
-      paddingHorizontal: 12, paddingVertical: 7,
+      borderRadius: 6, borderWidth: 1,
+      paddingHorizontal: 10, paddingVertical: 6,
     },
-    filterChipText: { fontSize: 13, fontWeight: '600', color: c.text },
+    filterChipText: { fontSize: 13, fontWeight: '500', color: c.text },
     filterChipTextOn: { color: c.onYellow },
-    filterCount: { fontSize: 12, fontWeight: '600', color: c.muted },
+    filterCount: { fontSize: 12, fontWeight: '500', color: c.faint },
     // Tags screen.
-    tagRowDot: { width: 12, height: 12, borderRadius: 6 },
-    tagManageRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-    tagManageMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-    addTagRowText: { fontSize: 16, fontWeight: '600', color: c.yellow },
+    tagRowDot: { width: 10, height: 10, borderRadius: 5 },
+    tagManageRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
+    tagManageMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 6, paddingVertical: 2 },
+    addTagRowText: { fontSize: 15, fontWeight: '500', color: c.muted },
     swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     swatch: {
-      width: 36, height: 36, borderRadius: 18,
+      width: 32, height: 32, borderRadius: 16,
       alignItems: 'center', justifyContent: 'center',
       borderWidth: 2, borderColor: 'transparent',
     },
     swatchOn: { borderColor: c.text },
     swatchCheck: { fontSize: 15, fontWeight: '800', color: c.onYellow },
     taskDone: { color: c.faint, textDecorationLine: 'line-through' },
-    taskSource: { fontSize: 12, fontWeight: '600', color: c.faint },
+    taskSource: { fontSize: 12, fontWeight: '500', color: c.faint },
     modalBackdrop: {
       flex: 1,
       backgroundColor: 'rgba(0,0,0,0.72)',
@@ -7459,38 +7485,43 @@ function makeStyles(c: Palette) {
     },
     modalCard: {
       backgroundColor: c.card,
-      borderRadius: 20,
+      borderRadius: 12,
       borderWidth: 1,
       borderColor: c.border,
-      padding: 20,
+      padding: 18,
       gap: 12,
+      shadowColor: c.shadow,
+      shadowOpacity: 0.5,
+      shadowRadius: 24,
+      shadowOffset: { width: 0, height: 12 },
+      elevation: 8,
     },
-    modalTitle: { fontSize: 20, fontWeight: '700', color: c.text },
+    modalTitle: { fontSize: 17, fontWeight: '600', letterSpacing: -0.2, color: c.text },
     modalLabel: {
-      fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
-      textTransform: 'uppercase', color: c.muted,
+      fontSize: 11, fontWeight: '600', letterSpacing: 0.8,
+      textTransform: 'uppercase', color: c.faint,
     },
     modalInput: {
-      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 14,
-      paddingHorizontal: 16, paddingVertical: 13, fontSize: 16, color: c.text,
+      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 7,
+      paddingHorizontal: 12, paddingVertical: 11, fontSize: 15, color: c.text,
     },
     modalInputFlex: {
       flex: 1,
-      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 14,
-      paddingHorizontal: 16, paddingVertical: 11, fontSize: 15, color: c.text,
+      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 7,
+      paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: c.text,
     },
-    modalBtnRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+    modalBtnRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
     modalBtnFlex: { flex: 1 },
-    moveTaskTitle: { fontSize: 16, color: c.text },
-    deleteBtnText: { fontSize: 14, fontWeight: '600', color: c.yellow },
+    moveTaskTitle: { fontSize: 15, lineHeight: 21, color: c.text },
+    deleteBtnText: { fontSize: 14, fontWeight: '500', color: c.yellow },
     smallBtn: {
-      borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9,
-      borderWidth: 1, borderColor: c.border, backgroundColor: c.bg,
+      borderRadius: 6, paddingHorizontal: 12, paddingVertical: 7,
+      borderWidth: 1, borderColor: c.border,
       alignItems: 'center', justifyContent: 'center',
     },
     smallBtnPrimary: { backgroundColor: c.yellow, borderColor: c.yellow },
-    smallBtnText: { fontSize: 14, fontWeight: '600', color: c.text },
-    smallBtnPrimaryText: { fontSize: 14, fontWeight: '700', color: c.onYellow },
+    smallBtnText: { fontSize: 13, fontWeight: '500', color: c.text },
+    smallBtnPrimaryText: { fontSize: 13, fontWeight: '600', color: c.onYellow },
     integrationText: { flex: 1, gap: 2 },
     integrationStatus: { fontSize: 13, color: c.muted },
     integrationBtns: { flexDirection: 'row', gap: 8 },
@@ -7500,18 +7531,16 @@ function makeStyles(c: Palette) {
       justifyContent: 'space-between', rowGap: 12,
     },
     integrationCard: {
-      width: '48%', minHeight: 122,
-      backgroundColor: c.card, borderRadius: 18,
+      width: '48%', minHeight: 104,
+      backgroundColor: c.card, borderRadius: 10,
       borderWidth: 1, borderColor: c.border,
-      padding: 14, gap: 10,
-      shadowColor: c.shadow, shadowOpacity: 0.04, shadowRadius: 10,
-      shadowOffset: { width: 0, height: 3 }, elevation: 1,
+      padding: 12, gap: 8,
     },
     integrationCardTop: {
       flexDirection: 'row', alignItems: 'flex-start',
       justifyContent: 'space-between',
     },
-    integrationCardName: { flex: 1, fontSize: 16, fontWeight: '600', color: c.text },
+    integrationCardName: { flex: 1, fontSize: 15, fontWeight: '600', color: c.text },
     integrationCardStatus: { flex: 1, fontSize: 13, color: c.muted },
     integrationStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
     statusDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
@@ -7519,15 +7548,13 @@ function makeStyles(c: Palette) {
     statusDotAmber: { backgroundColor: '#FF9F0A' },
     statusDotGray: { backgroundColor: 'rgba(255,255,255,0.35)' },
     // Integration detail sub-screen.
-    integrationDetailBack: { fontSize: 17, fontWeight: '600', color: c.text },
+    integrationDetailBack: { fontSize: 16, fontWeight: '600', color: c.text },
     integrationHero: {
-      flexDirection: 'row', alignItems: 'center', gap: 16,
-      backgroundColor: c.card, borderRadius: 20,
-      borderWidth: 1, borderColor: c.border, padding: 18,
-      shadowColor: c.shadow, shadowOpacity: 0.04, shadowRadius: 10,
-      shadowOffset: { width: 0, height: 3 }, elevation: 1,
+      flexDirection: 'row', alignItems: 'center', gap: 14,
+      backgroundColor: c.card, borderRadius: 10,
+      borderWidth: 1, borderColor: c.border, padding: 14,
     },
-    integrationHeroName: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3, color: c.text },
+    integrationHeroName: { fontSize: 20, fontWeight: '700', letterSpacing: -0.3, color: c.text },
     integrationHeroStatus: { flex: 1 },
     integrationActions: { gap: 10 },
     integrationStatusBox: { paddingVertical: 14, gap: 8 },
@@ -7536,10 +7563,10 @@ function makeStyles(c: Palette) {
       flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 12,
     },
     integrationOptionRow: {
-      flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14,
+      flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12,
     },
-    integrationOptionBlock: { paddingVertical: 14, gap: 10 },
-    integrationOptionLabel: { fontSize: 16, color: c.text },
+    integrationOptionBlock: { paddingVertical: 12, gap: 10 },
+    integrationOptionLabel: { fontSize: 15, color: c.text },
     integrationOptionInput: { flexGrow: 0, alignSelf: 'stretch', minHeight: 48 },
     webhookBox: { paddingVertical: 14, gap: 10 },
     // Settings > Advanced > Webhook & API (collapsed row + expanded body).
@@ -7550,8 +7577,8 @@ function makeStyles(c: Palette) {
       paddingTop: 14, paddingBottom: 14, gap: 12,
     },
     webhookLabel: {
-      fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
-      textTransform: 'uppercase', color: c.muted,
+      fontSize: 11, fontWeight: '600', letterSpacing: 0.8,
+      textTransform: 'uppercase', color: c.faint,
     },
     webhookHint: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow },
     webhookDevRow: {
@@ -7562,8 +7589,8 @@ function makeStyles(c: Palette) {
     webhookDevBody: { gap: 10 },
     webhookPresets: { lineHeight: 20 },
     webhookCode: {
-      fontSize: 12, lineHeight: 17, color: c.text, backgroundColor: c.bg,
-      borderWidth: 1, borderColor: c.border, borderRadius: 12,
+      fontSize: 12, lineHeight: 17, color: c.text, backgroundColor: c.input,
+      borderWidth: 1, borderColor: c.border, borderRadius: 6,
       paddingHorizontal: 12, paddingVertical: 10, overflow: 'hidden',
     },
     integrationsError: {
@@ -7572,160 +7599,156 @@ function makeStyles(c: Palette) {
 
     settingsHeader: { marginBottom: 4 },
     backRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    backArrow: { fontSize: 24, fontWeight: '600', color: c.text },
-    settingsTitle: { fontSize: 28, fontWeight: '700', letterSpacing: -0.5, color: c.text },
+    backArrow: { fontSize: 20, fontWeight: '500', color: c.muted },
+    settingsTitle: { fontSize: 24, fontWeight: '700', letterSpacing: -0.4, color: c.text },
 
-    section: { gap: 8 },
+    section: { gap: 6 },
     sectionLabel: {
-      fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
-      textTransform: 'uppercase', color: c.muted, marginLeft: 4,
+      fontSize: 11, fontWeight: '600', letterSpacing: 0.8,
+      textTransform: 'uppercase', color: c.faint, marginLeft: 2,
     },
     sectionCard: {
-      backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border,
-      paddingHorizontal: 18, paddingVertical: 6,
-      shadowColor: c.shadow, shadowOpacity: 0.04, shadowRadius: 10,
-      shadowOffset: { width: 0, height: 3 }, elevation: 1,
+      backgroundColor: c.card, borderRadius: 10, borderWidth: 1, borderColor: c.border,
+      paddingHorizontal: 14, paddingVertical: 4,
     },
-    sectionNote: { fontSize: 13, lineHeight: 18, color: c.faint, marginHorizontal: 4, marginTop: -6 },
+    sectionNote: { fontSize: 13, lineHeight: 18, color: c.faint, marginHorizontal: 2, marginTop: -4 },
     nativeActions: { paddingVertical: 14, gap: 10 },
     nativeStatusError: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 15 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
     rowDivider: { borderBottomWidth: 1, borderBottomColor: c.border },
-    rowTitle: { flex: 1, fontSize: 16, color: c.text },
-    rowValue: { fontSize: 15, color: c.muted },
-    chevron: { fontSize: 20, color: c.faint },
-    bodyText: { fontSize: 16, lineHeight: 24, color: c.text, paddingVertical: 14 },
-    optionRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 17 },
+    rowTitle: { flex: 1, fontSize: 15, lineHeight: 20, color: c.text },
+    rowValue: { fontSize: 14, color: c.muted },
+    chevron: { fontSize: 16, color: c.faint },
+    bodyText: { fontSize: 15, lineHeight: 22, color: c.text, paddingVertical: 12 },
+    optionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
     radio: {
-      width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.faint,
+      width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: c.faint,
       alignItems: 'center', justifyContent: 'center',
     },
     radioOn: { backgroundColor: c.yellow, borderColor: c.yellow },
-    radioTick: { fontSize: 14, fontWeight: '800', color: c.onYellow },
+    radioTick: { fontSize: 12, fontWeight: '800', color: c.onYellow },
     docUpdated: { fontSize: 13, color: c.faint, marginHorizontal: 4 },
     docCard: {
-      backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border,
-      paddingHorizontal: 20, paddingVertical: 8,
-      shadowColor: c.shadow, shadowOpacity: 0.04, shadowRadius: 10,
-      shadowOffset: { width: 0, height: 3 }, elevation: 1,
+      backgroundColor: c.card, borderRadius: 10, borderWidth: 1, borderColor: c.border,
+      paddingHorizontal: 16, paddingVertical: 4,
     },
-    docSection: { paddingVertical: 16, gap: 8 },
+    docSection: { paddingVertical: 14, gap: 6 },
     docDivider: { borderTopWidth: 1, borderTopColor: c.border },
-    docHeading: { fontSize: 17, fontWeight: '700', color: c.text },
-    docBody: { fontSize: 15, lineHeight: 23, color: c.muted },
+    docHeading: { fontSize: 16, fontWeight: '600', color: c.text },
+    docBody: { fontSize: 15, lineHeight: 22, color: c.muted },
     docBrand: {
-      textAlign: 'center', fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
+      textAlign: 'center', fontSize: 11, fontWeight: '600', letterSpacing: 0.8,
       textTransform: 'uppercase', color: c.faint, marginTop: 4,
     },
 
-    profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
+    profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
     avatar: {
-      width: 52, height: 52, borderRadius: 26, overflow: 'hidden',
+      width: 44, height: 44, borderRadius: 22, overflow: 'hidden',
       backgroundColor: c.input, borderWidth: 1, borderColor: c.border,
     },
     avatarImg: { width: '100%', height: '100%' },
     profileText: { flex: 1, gap: 2 },
-    profileName: { fontSize: 17, fontWeight: '700', color: c.text },
-    profileSub: { fontSize: 14, color: c.muted },
+    profileName: { fontSize: 16, fontWeight: '600', color: c.text },
+    profileSub: { fontSize: 13, color: c.muted },
     profileEditBlock: { paddingVertical: 14, gap: 12 },
     profileEmailRow: {
       flexDirection: 'row', alignItems: 'center', gap: 10,
       borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12,
     },
-    deviceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+    deviceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
     deviceNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     thisDeviceBadge: {
-      borderRadius: 999, backgroundColor: c.yellow,
-      paddingHorizontal: 8, paddingVertical: 2, flexShrink: 0,
+      borderRadius: 4, backgroundColor: c.chipOnBg,
+      paddingHorizontal: 7, paddingVertical: 2, flexShrink: 0,
     },
-    thisDeviceBadgeText: { fontSize: 11, fontWeight: '700', color: c.onYellow },
+    thisDeviceBadgeText: { fontSize: 11, fontWeight: '600', color: c.chipOnText },
 
     authContent: {
-      flexGrow: 1, paddingHorizontal: 24, paddingTop: 56, paddingBottom: 32,
+      flexGrow: 1, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 32,
       alignItems: 'center', gap: 12,
     },
     langToggle: { alignSelf: 'flex-end', paddingVertical: 4, paddingHorizontal: 8 },
-    langToggleText: { fontSize: 14, fontWeight: '600', color: c.muted },
+    langToggleText: { fontSize: 14, fontWeight: '500', color: c.muted },
     // Duck peek logo (1354x841), same size on login, paywall, device-limit.
-    authDuck: { width: 168, height: 104, marginTop: 4, alignSelf: 'center' },
-    authTitle: { fontSize: 36, fontWeight: '800', letterSpacing: -0.5, color: c.text },
-    authTagline: { fontSize: 16, color: c.muted, textAlign: 'center' },
+    authDuck: { width: 140, height: 87, marginTop: 4, alignSelf: 'center' },
+    authTitle: { fontSize: 30, fontWeight: '700', letterSpacing: -0.4, color: c.text },
+    authTagline: { fontSize: 15, color: c.muted, textAlign: 'center' },
     authLoading: { alignItems: 'center', gap: 12, marginTop: 24 },
     authCard: {
-      alignSelf: 'stretch', marginTop: 16, gap: 12,
-      backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border,
-      padding: 18,
+      alignSelf: 'stretch', marginTop: 14, gap: 10,
+      backgroundColor: c.card, borderRadius: 10, borderWidth: 1, borderColor: c.border,
+      padding: 16,
     },
-    authHeading: { fontSize: 20, fontWeight: '700', color: c.text, textAlign: 'center' },
+    authHeading: { fontSize: 17, fontWeight: '600', color: c.text, textAlign: 'center' },
     authSubtext: { fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center' },
     fieldHint: { fontSize: 13, color: c.faint, marginTop: -6, marginLeft: 4 },
-    codeInput: { textAlign: 'center', fontSize: 22, fontWeight: '700', letterSpacing: 8 },
+    codeInput: { textAlign: 'center', fontSize: 20, fontWeight: '600', letterSpacing: 8 },
     textLink: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 8 },
-    textLinkText: { fontSize: 15, fontWeight: '600', color: c.yellow },
+    textLinkText: { fontSize: 14, fontWeight: '500', color: c.yellow },
     oauthBtn: {
-      backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 14,
-      paddingVertical: 14, alignItems: 'center',
+      backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 7,
+      paddingVertical: 12, alignItems: 'center',
     },
-    oauthBtnText: { fontSize: 16, fontWeight: '600', color: c.text },
+    oauthBtnText: { fontSize: 15, fontWeight: '500', color: c.text },
     dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 2 },
     dividerLine: { flex: 1, height: 1, backgroundColor: c.border },
     dividerText: { fontSize: 13, fontWeight: '600', color: c.faint },
     authInput: {
-      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 14,
-      paddingHorizontal: 16, paddingVertical: 13, fontSize: 16, color: c.text,
+      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 7,
+      paddingHorizontal: 12, paddingVertical: 11, fontSize: 15, color: c.text,
     },
     primaryBtn: {
-      backgroundColor: c.yellow, borderRadius: 14,
-      paddingVertical: 14, alignItems: 'center',
+      backgroundColor: c.yellow, borderRadius: 7,
+      paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center',
     },
-    primaryBtnText: { fontSize: 16, fontWeight: '700', color: c.onYellow },
+    primaryBtnText: { fontSize: 15, fontWeight: '600', color: c.onYellow },
     secondaryBtn: {
-      backgroundColor: c.bg, borderWidth: 1, borderColor: c.yellow, borderRadius: 14,
-      paddingVertical: 14, alignItems: 'center',
+      backgroundColor: c.hover, borderWidth: 1, borderColor: c.border, borderRadius: 7,
+      paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center',
     },
-    secondaryBtnText: { fontSize: 16, fontWeight: '600', color: c.yellow },
+    secondaryBtnText: { fontSize: 15, fontWeight: '500', color: c.text },
     authError: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: c.yellow, textAlign: 'center' },
     authInfo: { fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center' },
     paywallTitle: {
-      fontSize: 24, fontWeight: '800', letterSpacing: -0.5, color: c.text, textAlign: 'center',
+      fontSize: 22, fontWeight: '700', letterSpacing: -0.4, color: c.text, textAlign: 'center',
     },
     priceRow: {
       flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 8,
     },
-    paywallPrice: { fontSize: 52, fontWeight: '800', letterSpacing: -1, color: c.yellow },
-    paywallOnce: { fontSize: 16, fontWeight: '600', color: c.muted },
-    benefits: { gap: 12, paddingVertical: 6, paddingHorizontal: 4 },
-    benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    paywallPrice: { fontSize: 44, fontWeight: '700', letterSpacing: -1, color: c.yellow },
+    paywallOnce: { fontSize: 15, fontWeight: '500', color: c.muted },
+    benefits: { gap: 10, paddingVertical: 6, paddingHorizontal: 4 },
+    benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     benefitCheck: {
-      width: 24, height: 24, borderRadius: 12, backgroundColor: c.yellow,
+      width: 20, height: 20, borderRadius: 6, backgroundColor: c.yellow,
       alignItems: 'center', justifyContent: 'center',
     },
-    benefitCheckText: { fontSize: 13, fontWeight: '800', color: c.onYellow },
-    benefitText: { flex: 1, fontSize: 16, color: c.text },
+    benefitCheckText: { fontSize: 11, fontWeight: '800', color: c.onYellow },
+    benefitText: { flex: 1, fontSize: 15, color: c.text },
     paywallBody: {
       fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center', paddingHorizontal: 8,
     },
     logoutLink: { alignSelf: 'center', marginTop: 4, paddingVertical: 8, paddingHorizontal: 8 },
-    logoutLinkText: { fontSize: 15, fontWeight: '600', color: c.muted, textDecorationLine: 'underline' },
+    logoutLinkText: { fontSize: 14, fontWeight: '500', color: c.muted },
 
     // Switch pinned to the right edge of its row: grey track + white
     // knob when off, yellow track + black knob when on.
     toggle: {
-      width: 52, height: 32, borderRadius: 16, padding: 3,
+      width: 44, height: 26, borderRadius: 13, padding: 3,
       backgroundColor: c.toggleOff, justifyContent: 'center',
-      borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)',
+      borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)',
       marginLeft: 'auto', flexShrink: 0,
     },
     toggleOn: { backgroundColor: c.yellow, borderColor: c.yellow },
-    toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: c.text },
+    toggleKnob: { width: 18, height: 18, borderRadius: 9, backgroundColor: c.text },
     toggleKnobOn: { alignSelf: 'flex-end', backgroundColor: c.onYellow },
 
     backBtn: {
       marginTop: 24,
       backgroundColor: c.yellow,
-      borderRadius: 999,
-      paddingHorizontal: 22,
-      paddingVertical: 12,
+      borderRadius: 7,
+      paddingHorizontal: 18,
+      paddingVertical: 11,
     },
     backBtnText: { fontSize: 15, fontWeight: '600', color: c.onYellow },
 
@@ -7737,20 +7760,20 @@ function makeStyles(c: Palette) {
       alignItems: 'center',
     },
     wallpaperClockSpace: { height: '24%' },
-    wallpaperDate: { fontSize: 20, fontWeight: '700', color: c.text },
+    wallpaperDate: { fontSize: 19, fontWeight: '600', color: c.text },
     wallpaperCard: {
       alignSelf: 'stretch',
       marginTop: 20,
       backgroundColor: c.card,
-      borderRadius: 24,
+      borderRadius: 12,
       borderWidth: 1,
       borderColor: c.border,
-      padding: 22,
-      gap: 14,
+      padding: 18,
+      gap: 12,
     },
-    wallpaperTask: { fontSize: 17, color: c.text },
+    wallpaperTask: { fontSize: 16, color: c.text },
     wallpaperTaskRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    wallpaperTaskTitle: { fontSize: 17, color: c.text, flexShrink: 1, minWidth: 48 },
+    wallpaperTaskTitle: { fontSize: 16, color: c.text, flexShrink: 1, minWidth: 48 },
     wallpaperMore: { fontSize: 14, fontWeight: '600', color: c.muted },
     wallpaperCountdown: {
       marginTop: 10, fontSize: 16, fontWeight: '700', color: c.yellow,
@@ -7762,9 +7785,8 @@ function makeStyles(c: Palette) {
     wallpaperBrand: {
       marginTop: 20,
       fontSize: 13,
-      fontWeight: '800',
-      letterSpacing: 2,
-      textTransform: 'uppercase',
+      fontWeight: '600',
+      letterSpacing: -0.2,
       color: c.muted,
     },
     wallpaperNote: {
@@ -7781,8 +7803,8 @@ function makeStyles(c: Palette) {
       alignItems: 'flex-end', gap: 8, zIndex: 50, elevation: 8,
     },
     toast: {
-      maxWidth: 320, backgroundColor: c.card,
-      borderWidth: 1, borderColor: c.border, borderRadius: 12,
+      maxWidth: 320, backgroundColor: c.raised,
+      borderWidth: 1, borderColor: c.border, borderRadius: 8,
       shadowColor: c.shadow, shadowOpacity: 0.45, shadowRadius: 12,
       shadowOffset: { width: 0, height: 6 }, elevation: 6,
     },
@@ -7792,7 +7814,7 @@ function makeStyles(c: Palette) {
       paddingVertical: 11, paddingLeft: 14, paddingRight: 10,
     },
     toastIcon: {
-      width: 20, height: 20, borderRadius: 10, backgroundColor: c.yellow,
+      width: 18, height: 18, borderRadius: 5, backgroundColor: c.yellow,
       alignItems: 'center', justifyContent: 'center', flexShrink: 0,
     },
     toastIconText: { fontSize: 12, fontWeight: '800', color: c.onYellow, lineHeight: 15 },

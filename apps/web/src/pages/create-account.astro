@@ -13,7 +13,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
         type="text"
         autocomplete="name"
         placeholder="Name"
-        class="mt-2 w-full rounded-2xl bg-black px-4 py-3 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+        class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
       />
       <label class="mt-4 block text-sm font-medium" for="email">Email</label>
       <input
@@ -21,7 +21,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
         type="email"
         autocomplete="email"
         placeholder="Email"
-        class="mt-2 w-full rounded-2xl bg-black px-4 py-3 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+        class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
       />
       <label class="mt-4 block text-sm font-medium" for="password">Password</label>
       <input
@@ -29,12 +29,12 @@ import OAuthButtons from '../components/OAuthButtons.astro';
         type="password"
         autocomplete="new-password"
         placeholder="Password (8+ characters)"
-        class="mt-2 w-full rounded-2xl bg-black px-4 py-3 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+        class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
       />
       <button
         id="create-button"
         type="submit"
-        class="mt-5 w-full rounded-full bg-yellow px-6 py-3.5 font-semibold text-black disabled:cursor-not-allowed"
+        class="mt-5 w-full btn btn-primary disabled:cursor-not-allowed disabled:opacity-60"
       >
         Create account
       </button>
@@ -58,12 +58,12 @@ import OAuthButtons from '../components/OAuthButtons.astro';
         autocomplete="one-time-code"
         maxlength="6"
         placeholder="123456"
-        class="mt-2 w-full rounded-2xl bg-black px-4 py-3 tracking-[0.3em] text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+        class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 tracking-[0.3em] text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
       />
       <button
         id="verify-button"
         type="submit"
-        class="mt-5 w-full rounded-full bg-yellow px-6 py-3.5 font-semibold text-black disabled:cursor-not-allowed"
+        class="mt-5 w-full btn btn-primary disabled:cursor-not-allowed disabled:opacity-60"
       >
         Verify &amp; continue
       </button>
@@ -75,7 +75,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
     </p>
   </div>
 
-  <p id="auth-status" role="status" aria-live="polite" class="mt-5 hidden rounded-2xl bg-black p-4 text-sm"></p>
+  <p id="auth-status" role="status" aria-live="polite" class="mt-5 hidden rounded-lg border border-white/10 bg-black p-4 text-sm leading-relaxed"></p>
 
   <p class="mt-6 text-center text-sm opacity-70">
     Already have an account? <a href="/signin" data-preserve-next class="font-semibold text-yellow underline underline-offset-4">Sign in</a>
