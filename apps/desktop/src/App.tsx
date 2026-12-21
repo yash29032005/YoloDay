@@ -5,6 +5,7 @@ import {
   ApiError,
   Countdown,
   Integration,
+  IntegrationOptions,
   NotionDatabase,
   Note,
   Provider,
@@ -64,15 +65,87 @@ type CalMode = 'day' | 'week' | 'month';
 
 // Settings > Integrations. Ids are the API provider slugs; the server list
 // (GET /api/integrations) supplies connected/configured state per provider.
-const INTEGRATION_DEFS = [
-  { provider: 'google-calendar', name: 'Google Calendar', hint: 'Events into your day' },
-  { provider: 'jira', name: 'Jira', hint: 'Tickets assigned to you' },
-  { provider: 'slack', name: 'Slack', hint: '/yoloday in Slack adds tasks' },
-  { provider: 'confluence', name: 'Confluence', hint: 'Pages you follow' },
-  { provider: 'notion', name: 'Notion', hint: 'Database pages with a due date' },
-  { provider: 'github', name: 'GitHub', hint: 'PRs and reviews' },
-  { provider: 'outlook', name: 'Outlook', hint: 'Calendar events into your day' },
+// `sync` marks providers with a real task sync; the rest are connect-only
+// (Slack adds tasks via /yoloday instead) and must not show a fake Sync.
+interface IntegrationDef {
+  provider: string;
+  name: string;
+  hint: string;
+  /** Initial letter drawn on the brand mark. */
+  letter: string;
+  /** Brand-ish colour for the mark (no external assets). */
+  color: string;
+  sync: boolean;
+}
+const INTEGRATION_DEFS: IntegrationDef[] = [
+  { provider: 'google-calendar', name: 'Google Calendar', hint: 'Events into your day', letter: 'G', color: '#6EA8FE', sync: true },
+  { provider: 'jira', name: 'Jira', hint: 'Tickets assigned to you', letter: 'J', color: '#4C9AFF', sync: true },
+  { provider: 'slack', name: 'Slack', hint: '/yoloday in Slack adds tasks', letter: 'S', color: '#C86DD7', sync: false },
+  { provider: 'notion', name: 'Notion', hint: 'Database pages with a due date', letter: 'N', color: '#E8E8E8', sync: true },
+  { provider: 'confluence', name: 'Confluence', hint: 'Connect-only for now', letter: 'C', color: '#5B9BD5', sync: false },
+  { provider: 'github', name: 'GitHub', hint: 'Connect-only for now', letter: 'G', color: '#D6D6D6', sync: false },
+  { provider: 'outlook', name: 'Outlook', hint: 'Connect-only for now', letter: 'O', color: '#28A8EA', sync: false },
 ];
+
+/**
+ * Simple geometric brand mark drawn inline: tinted tile, a shape that
+ * hints at the app, and its initial letter. No external images.
+ */
+function IntegrationMark({ def, size = 42 }: { def: IntegrationDef; size?: number }) {
+  const c = def.color;
+  const shape = (() => {
+    switch (def.provider) {
+      case 'google-calendar': // calendar page
+        return (
+          <>
+            <rect x="9" y="11" width="22" height="20" rx="3" fill="none" stroke={c} strokeWidth="2.4" />
+            <path d="M9 18h22M15 8v6M25 8v6" stroke={c} strokeWidth="2.4" strokeLinecap="round" />
+          </>
+        );
+      case 'jira': // diamond
+        return <path d="M20 7l11 13-11 13L9 20Z" fill="none" stroke={c} strokeWidth="2.4" strokeLinejoin="round" />;
+      case 'slack': // four speech-bubble dots
+        return (
+          <>
+            <circle cx="14" cy="14" r="4" fill={c} opacity="0.85" />
+            <circle cx="26" cy="14" r="4" fill={c} opacity="0.55" />
+            <circle cx="14" cy="26" r="4" fill={c} opacity="0.55" />
+            <circle cx="26" cy="26" r="4" fill={c} opacity="0.85" />
+          </>
+        );
+      case 'notion': // page outline
+        return <rect x="11" y="8" width="18" height="24" rx="2" fill="none" stroke={c} strokeWidth="2.4" />;
+      case 'confluence': // two arcs
+        return (
+          <>
+            <path d="M27 11a11 11 0 1 0 0 18" fill="none" stroke={c} strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M31 15a7 7 0 1 0 0 10" fill="none" stroke={c} strokeWidth="2.2" strokeLinecap="round" opacity="0.6" />
+          </>
+        );
+      case 'github': // circle (octocat silhouette is not drawable simply)
+        return <circle cx="20" cy="20" r="12" fill="none" stroke={c} strokeWidth="2.4" />;
+      case 'outlook': // envelope
+        return (
+          <>
+            <rect x="8" y="12" width="24" height="17" rx="3" fill="none" stroke={c} strokeWidth="2.4" />
+            <path d="M9 14l11 8 11-8" fill="none" stroke={c} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        );
+      default:
+        return <circle cx="20" cy="20" r="12" fill="none" stroke={c} strokeWidth="2.4" />;
+    }
+  })();
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" className="integration-mark">
+      <rect x="1" y="1" width="38" height="38" rx="10" fill={`${c}1F`} stroke={`${c}59`} />
+      {shape}
+      <text x="20" y="25" textAnchor="middle" fontSize="13" fontWeight="800"
+        fill="#FFFFFF" style={{ paintOrder: 'stroke', stroke: 'rgba(10,10,10,0.55)', strokeWidth: 3 }}>
+        {def.letter}
+      </text>
+    </svg>
+  );
+}
 
 /** Monday of the week containing `key`. */
 function mondayOf(key: string): string {
@@ -708,6 +781,13 @@ export default function App() {
   const [notionDatabases, setNotionDatabases] = useState<NotionDatabase[] | null>(null);
   const [notionDbError, setNotionDbError] = useState('');
   const [unconfigured, setUnconfigured] = useState<string[]>([]);
+  // Integrations grid -> detail sub-view (provider slug, null = grid).
+  const [selectedIntegration, setSelectedIntegration] = useState<string | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<string | null>(null);
+  const [optionsBusy, setOptionsBusy] = useState('');
+  // Text-option drafts keyed `${provider}:${field}` so the 5s status poll
+  // never clobbers typing; saved on blur, then the draft is dropped.
+  const [optionTextDrafts, setOptionTextDrafts] = useState<Record<string, string>>({});
   // Settings: generic webhook. The full URL exists only right after
   // create/rotate (server stores a hash) — kept in memory, never persisted.
   const [webhook, setWebhook] = useState<WebhookStatus | null>(null);
@@ -808,6 +888,10 @@ export default function App() {
     setWebhookOpen(false);
     setWebhookDetailsOpen(false);
     setWebhookConfirm(null);
+    setSelectedIntegration(null);
+    setDisconnectTarget(null);
+    setOptionTextDrafts({});
+    setIntegrations(null);
     setView('today');
     setToken(null);
     setUser(null);
@@ -2263,6 +2347,113 @@ export default function App() {
   const markUnconfigured = (provider: string) =>
     setUnconfigured((prev) => (prev.includes(provider) ? prev : [...prev, provider]));
 
+  // One derived state per provider for the grid dot + detail page.
+  type IntegrationState =
+    | 'checking' | 'pending' | 'not_configured'
+    | 'needs_reconnect' | 'connected' | 'not_connected';
+  const integrationState = (provider: string, entry?: Integration): IntegrationState => {
+    if (pendingIntegration === provider) return 'pending';
+    if (entry?.configured === false || unconfigured.includes(provider)
+      || entry?.status === 'not_configured' || entry?.status === 'not-configured') {
+      return 'not_configured';
+    }
+    if (entry?.status === 'needs_reconnect' || entry?.status === 'needs-reconnect'
+      || entry?.status === 'reconnect_required') {
+      return 'needs_reconnect';
+    }
+    if (entry?.connected) return 'connected';
+    if (integrations === null && !integrationsError) return 'checking';
+    return 'not_connected';
+  };
+  const integrationStatusText = (state: IntegrationState, entry?: Integration): string => {
+    switch (state) {
+      case 'pending': return 'Waiting for browser…';
+      case 'not_configured': return 'Not configured on server';
+      case 'needs_reconnect': return 'Reconnect needed';
+      case 'connected': return entry?.account ? `Connected · ${entry.account}` : 'Connected';
+      case 'checking': return 'Checking…';
+      default: return 'Not connected';
+    }
+  };
+  const formatSyncTime = (iso?: string): string | null => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toLocaleString('en-IN', {
+      day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+    });
+  };
+
+  // Options auto-save: optimistic local merge, PUT partial, adopt the
+  // server's fully-defaulted options. Toast confirms; failure reverts
+  // from the server. Works whether or not the provider is connected —
+  // the API persists options per user.
+  const saveIntegrationOptions = async (
+    provider: string,
+    patch: IntegrationOptions,
+  ): Promise<boolean> => {
+    if (!token || optionsBusy) return false;
+    setOptionsBusy(provider);
+    setIntegrations((prev) => prev?.map((i) => (
+      i.provider === provider ? { ...i, options: { ...i.options, ...patch } } : i
+    )) ?? prev);
+    try {
+      const { options, integration } = await api.updateIntegrationOptions(token, provider, patch);
+      setIntegrations((prev) => {
+        if (!prev) return prev;
+        if (prev.some((i) => i.provider === provider)) {
+          return prev.map((i) => (i.provider === provider
+            ? { ...(integration ?? i), options }
+            : i));
+        }
+        return integration ? [...prev, { ...integration, options }] : prev;
+      });
+      showToast('Options saved');
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) logout();
+      else {
+        showToast(
+          err instanceof Error ? `Could not save options: ${err.message}` : 'Could not save options.',
+          'error',
+        );
+        await loadIntegrations();
+      }
+      return false;
+    } finally {
+      setOptionsBusy('');
+    }
+  };
+
+  // Text options save on blur (Enter blurs too); unchanged text is a no-op.
+  const saveOptionText = async (
+    provider: string,
+    field: 'projectFilter' | 'defaultTag',
+    serverValue: string,
+  ) => {
+    const key = `${provider}:${field}`;
+    const draft = optionTextDrafts[key];
+    // Another option is mid-save: keep the draft visible; refocusing and
+    // blurring again retries instead of silently dropping the edit.
+    if (optionsBusy && draft !== undefined && draft.trim() !== serverValue) return;
+    if (draft === undefined || draft.trim() === serverValue) {
+      setOptionTextDrafts((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      return;
+    }
+    await saveIntegrationOptions(provider, { [field]: draft.trim() });
+    // Drop the draft either way: success shows the server's value,
+    // failure reverts to it.
+    setOptionTextDrafts((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const connectIntegration = async (provider: string) => {
     if (!token) return;
     setIntegrationBusy(`${provider}:connect`);
@@ -2699,6 +2890,9 @@ export default function App() {
 
   // --- Main app ---------------------------------------------------------------
   const detailTask = detailId ? tasks.find((t) => t.id === detailId) ?? null : null;
+  const selectedIntegrationDef = selectedIntegration
+    ? INTEGRATION_DEFS.find((d) => d.provider === selectedIntegration) ?? null
+    : null;
   const initials = (user?.name || user?.email || 'Y')
     .trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'Y';
 
@@ -2736,6 +2930,315 @@ export default function App() {
       setDragOver(null);
     },
   });
+
+  // --- Settings > Integrations: grid + detail --------------------------------
+  const renderOptionToggle = (
+    provider: string, label: string, value: boolean,
+    patch: (next: boolean) => IntegrationOptions,
+  ) => (
+    <div className="option-row" key={label}>
+      <span className="option-label">{label}</span>
+      <button type="button" role="switch" aria-checked={value} aria-label={label}
+        className={value ? 'switch switch-on' : 'switch'}
+        disabled={optionsBusy === provider || integrations === null}
+        onClick={() => void saveIntegrationOptions(provider, patch(!value))}>
+        <span className="switch-thumb" aria-hidden="true" />
+      </button>
+    </div>
+  );
+
+  const renderOptionSelect = (
+    provider: string, label: string, value: string,
+    choices: { value: string; label: string }[],
+    patch: (next: string) => IntegrationOptions,
+  ) => (
+    <label className="option-row" key={label}>
+      <span className="option-label">{label}</span>
+      <select className="option-select" aria-label={label} value={value}
+        disabled={optionsBusy === provider || integrations === null}
+        onChange={(e) => void saveIntegrationOptions(provider, patch(e.target.value))}>
+        {choices.map((choice) => (
+          <option key={choice.value} value={choice.value}>{choice.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const renderOptionText = (
+    provider: string, label: string,
+    field: 'projectFilter' | 'defaultTag',
+    serverValue: string, placeholder: string,
+  ) => {
+    const key = `${provider}:${field}`;
+    return (
+      <label className="option-row" key={label}>
+        <span className="option-label">{label}</span>
+        <input className="option-input" aria-label={label} placeholder={placeholder}
+          disabled={integrations === null}
+          value={optionTextDrafts[key] ?? serverValue}
+          onChange={(e) => setOptionTextDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+          onBlur={() => void saveOptionText(provider, field, serverValue)}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+      </label>
+    );
+  };
+
+  const renderIntegrationOptions = (def: IntegrationDef, entry?: Integration) => {
+    const o: IntegrationOptions = entry?.options ?? {};
+    let rows: React.ReactNode = null;
+    if (def.provider === 'jira') {
+      rows = (
+        <>
+          {renderOptionToggle(def.provider, 'Assigned to me only', o.assignedToMeOnly ?? true,
+            (v) => ({ assignedToMeOnly: v }))}
+          {renderOptionSelect(def.provider, 'Order by', o.orderBy ?? 'sla', [
+            { value: 'sla', label: 'SLA' },
+            { value: 'due', label: 'Due date' },
+            { value: 'updated', label: 'Recently updated' },
+          ], (v) => ({ orderBy: v as IntegrationOptions['orderBy'] }))}
+          {renderOptionToggle(def.provider, 'Include done', o.includeDone ?? false,
+            (v) => ({ includeDone: v }))}
+          {renderOptionText(def.provider, 'Project filter', 'projectFilter',
+            o.projectFilter ?? '', 'e.g. ENG, OPS')}
+        </>
+      );
+    } else if (def.provider === 'notion') {
+      rows = (
+        <>
+          {renderOptionToggle(def.provider, 'Include undated pages', o.includeUndated ?? false,
+            (v) => ({ includeUndated: v }))}
+          {renderOptionToggle(def.provider, 'Include done pages', o.includeDone ?? false,
+            (v) => ({ includeDone: v }))}
+        </>
+      );
+    } else if (def.provider === 'google-calendar') {
+      rows = (
+        <>
+          {renderOptionSelect(def.provider, 'Range', String(o.rangeDays ?? 1), [
+            { value: '1', label: 'Today only' },
+            { value: '7', label: 'Next 7 days' },
+          ], (v) => ({ rangeDays: Number(v) === 7 ? 7 : 1 }))}
+          {renderOptionToggle(def.provider, 'Include all-day events', o.includeAllDay ?? true,
+            (v) => ({ includeAllDay: v }))}
+        </>
+      );
+    } else if (def.provider === 'slack') {
+      rows = (
+        <>
+          {renderOptionText(def.provider, 'Default tag', 'defaultTag',
+            o.defaultTag ?? 'slack', 'slack')}
+          {renderOptionSelect(def.provider, 'Default date', o.defaultDate ?? 'today', [
+            { value: 'today', label: 'Today' },
+            { value: 'tomorrow', label: 'Tomorrow' },
+          ], (v) => ({ defaultDate: v as IntegrationOptions['defaultDate'] }))}
+        </>
+      );
+    }
+    if (!rows) return null;
+    const connected = entry?.connected === true;
+    return (
+      <section className="card settings-card">
+        <h2>Options</h2>
+        {!connected && (
+          <p className="muted small">Saved now, applied when you connect.</p>
+        )}
+        <div className="option-list">{rows}</div>
+      </section>
+    );
+  };
+
+  const renderIntegrationDetail = (def: IntegrationDef) => {
+    const entry = integrations?.find((i) => i.provider === def.provider);
+    const state = integrationState(def.provider, entry);
+    const connected = state === 'connected';
+    const needsReconnect = state === 'needs_reconnect';
+    const notConfigured = state === 'not_configured';
+    const pending = state === 'pending';
+    const busyHere = integrationBusy.startsWith(`${def.provider}:`);
+    const lastSync = formatSyncTime(entry?.lastSyncAt);
+    const lastError = entry?.lastError
+      ?? (needsReconnect ? entry?.message : undefined);
+    const connectLabel = pending
+      ? 'Waiting for browser…'
+      : integrationBusy === `${def.provider}:connect`
+        ? 'Connecting…'
+        : needsReconnect ? 'Reconnect' : 'Connect';
+    return (
+      <div className="integration-detail">
+        <button type="button" className="back-btn"
+          onClick={() => setSelectedIntegration(null)}>
+          <span className="back-chevron" aria-hidden="true"><ChevronIcon /></span>
+          Integrations
+        </button>
+        <header className="integration-detail-head">
+          <IntegrationMark def={def} size={56} />
+          <div className="integration-detail-meta">
+            <h1>{def.name}</h1>
+            <p className="muted small">{def.hint}</p>
+            <p className="integration-status-line">
+              <span className={`status-dot-lg dot-${state}`} aria-hidden="true" />
+              {integrationStatusText(state, entry)}
+            </p>
+          </div>
+        </header>
+
+        {integrationsError && (
+          <p className="gate-error">
+            {integrationsError}{' '}
+            <button type="button" className="gate-link" onClick={() => void loadIntegrations()}>Retry</button>
+          </p>
+        )}
+
+        <section className="card settings-card">
+          <dl className="integration-facts">
+            <div>
+              <dt>Status</dt>
+              <dd>{integrationStatusText(state, entry)}</dd>
+            </div>
+            {entry?.account && (
+              <div>
+                <dt>Account</dt>
+                <dd>{entry.account}</dd>
+              </div>
+            )}
+            {def.sync && (
+              <div>
+                <dt>Last synced</dt>
+                <dd>{lastSync ?? 'Never'}</dd>
+              </div>
+            )}
+            {def.provider === 'notion' && connected && (
+              <div>
+                <dt>Database</dt>
+                <dd>{entry?.notionDatabaseName ?? 'Not chosen yet'}</dd>
+              </div>
+            )}
+            {lastError && !notConfigured && (
+              <div>
+                <dt>Last error</dt>
+                <dd className="integration-error-text">{lastError}</dd>
+              </div>
+            )}
+          </dl>
+
+          {notConfigured && (
+            <div className="integration-note">
+              <p>
+                {def.name} is not configured on the server yet, so connecting
+                is unavailable.
+              </p>
+              {entry?.missingEnv && entry.missingEnv.length > 0 && (
+                <p className="integration-env-list">
+                  Missing:{' '}
+                  {entry.missingEnv.map((name) => (
+                    <code key={name} className="webhook-inline-code">{name}</code>
+                  ))}
+                </p>
+              )}
+              {!entry?.missingEnv && entry?.message && <p className="muted">{entry.message}</p>}
+            </div>
+          )}
+
+          {pending && (
+            <p className="muted small">
+              Finish connecting {def.name} in your browser — this page updates
+              on its own.
+            </p>
+          )}
+
+          {!def.sync && def.provider !== 'slack' && (
+            <p className="muted small">
+              Connect-only for now — sync isn't available yet, so no tasks are
+              imported from {def.name}.
+            </p>
+          )}
+
+          <div className="integration-detail-actions">
+            {!connected && (
+              <button type="button" className="add-btn integration-primary"
+                disabled={busyHere || pending || notConfigured || integrations === null}
+                onClick={() => void connectIntegration(def.provider)}>
+                {connectLabel}
+              </button>
+            )}
+            {connected && def.sync && (
+              <button type="button" className="connect" disabled={busyHere}
+                onClick={() => void syncIntegration(def.provider)}>
+                {integrationBusy === `${def.provider}:sync` ? 'Syncing…' : 'Sync now'}
+              </button>
+            )}
+            {(connected || needsReconnect) && (
+              <button type="button" className="btn-danger" disabled={busyHere}
+                onClick={() => setDisconnectTarget(def.provider)}>
+                {integrationBusy === `${def.provider}:disconnect` ? 'Disconnecting…' : 'Disconnect'}
+              </button>
+            )}
+          </div>
+        </section>
+
+        {def.provider === 'slack' && (
+          <section className="card settings-card">
+            <h2>Using Slack</h2>
+            <p className="muted small">
+              Connect installs YoloDay in your workspace. Then run{' '}
+              <code className="webhook-inline-code">/yoloday buy milk tomorrow</code>{' '}
+              in Slack and the task lands on your day. Teammates who run
+              /yoloday before linking get a one-time code to enter here.
+            </p>
+            {!connected && !notConfigured && (
+              <div className="integration-actions integration-link-row">
+                <input
+                  className="gate-input slack-link-input"
+                  value={slackLinkCode}
+                  onChange={(e) => setSlackLinkCode(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => { if (e.key === 'Enter') void linkSlack(); }}
+                  placeholder="Link code from /yoloday"
+                  aria-label="Slack link code"
+                />
+                <button type="button" className="connect"
+                  disabled={busyHere || !slackLinkCode.trim()}
+                  onClick={() => void linkSlack()}>
+                  {integrationBusy === 'slack:link' ? 'Linking…' : 'Link'}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {def.provider === 'notion' && connected && (
+          <section className="card settings-card">
+            <h2>Database</h2>
+            <p className="muted small">
+              Pages with a due date in this database become tasks. Choosing a
+              database syncs right away.
+            </p>
+            {notionDatabases === null ? (
+              <p className="muted small">Loading databases…</p>
+            ) : notionDatabases.length === 0 ? (
+              <p className="muted small">
+                {notionDbError || 'No databases shared yet. Disconnect, reconnect Notion and select your database page.'}
+              </p>
+            ) : (
+              <select
+                className="gate-input notion-db-select"
+                aria-label="Notion database"
+                value={entry?.notionDatabaseId ?? ''}
+                disabled={busyHere}
+                onChange={(e) => void selectNotionDatabase(e.target.value)}
+              >
+                <option value="" disabled>Choose a database</option>
+                {notionDatabases.map((db) => (
+                  <option key={db.id} value={db.id}>{db.name}</option>
+                ))}
+              </select>
+            )}
+          </section>
+        )}
+
+        {renderIntegrationOptions(def, entry)}
+      </div>
+    );
+  };
 
   const renderTagSwatches = (selected: TagColor, onPick: (color: TagColor) => void) => (
     <span className="tag-swatches" role="radiogroup" aria-label="Tag colour">
@@ -2985,8 +3488,8 @@ export default function App() {
         </div>
         <nav>
           <button className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>Today</button>
-          <button className={view === 'notes' ? 'nav active' : 'nav'} onClick={() => setView('notes')}>Notes</button>
-          <button className={view === 'settings' ? 'nav active' : 'nav'} onClick={() => setView('settings')}>Settings</button>
+          <button className={view === 'notes' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setView('notes'); }}>Notes</button>
+          <button className={view === 'settings' ? 'nav active' : 'nav'} onClick={() => { setSelectedIntegration(null); setView('settings'); }}>Settings</button>
         </nav>
         <p className="side-date">{today}</p>
       </aside>
@@ -3071,7 +3574,9 @@ export default function App() {
           </>
         )}
 
-        {view === 'settings' && (
+        {view === 'settings' && selectedIntegrationDef
+          ? renderIntegrationDetail(selectedIntegrationDef)
+          : view === 'settings' && (
           <>
             <header className="head"><h1>Settings</h1></header>
 
@@ -3239,111 +3744,37 @@ export default function App() {
                   <button type="button" className="gate-link" onClick={() => void loadIntegrations()}>Retry</button>
                 </p>
               )}
-              <div className="integration-list">
+              <div className="integration-grid">
                 {INTEGRATION_DEFS.map((def) => {
                   const entry = integrations?.find((i) => i.provider === def.provider);
-                  const connected = entry?.connected === true;
-                  const notConfigured = entry?.configured === false || unconfigured.includes(def.provider);
-                  const pending = pendingIntegration === def.provider;
-                  const busyHere = integrationBusy.startsWith(`${def.provider}:`);
-                  const status = pending
-                    ? 'Waiting for browser…'
-                    : notConfigured
-                      ? 'Not configured on server'
-                      : connected
-                        ? entry?.account ? `Connected · ${entry.account}` : 'Connected'
-                        : integrations === null && !integrationsError
-                          ? 'Checking…'
-                          : 'Not connected';
+                  const state = integrationState(def.provider, entry);
+                  const notionNeedsDatabase = def.provider === 'notion'
+                    && state === 'connected' && !entry?.notionDatabaseId;
+                  const cardStatus = notionNeedsDatabase
+                    ? 'Connected · Choose a database'
+                    : integrationStatusText(state, entry);
                   return (
-                    <div key={def.provider} className="integration-row">
-                      <div className="integration-meta">
-                        <h3>{def.name}</h3>
-                        <p className="muted small">{def.hint}</p>
-                        <p className="muted small">
-                          {status}
-                          {connected && entry?.lastSyncAt
-                            ? ` · Last synced ${new Date(entry.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
-                            : ''}
-                          {def.provider === 'notion' && connected
-                            ? entry?.notionDatabaseName
-                              ? ` · Database: ${entry.notionDatabaseName}`
-                              : ' · Choose a database below'
-                            : ''}
-                        </p>
-                      </div>
-                      <div className="integration-actions">
-                        {connected ? (
-                          <>
-                            {def.provider !== 'slack' && (
-                              <button className="connect" disabled={busyHere}
-                                onClick={() => void syncIntegration(def.provider)}>
-                                {integrationBusy === `${def.provider}:sync` ? 'Syncing…' : 'Sync now'}
-                              </button>
-                            )}
-                            <button className="connect" disabled={busyHere}
-                              onClick={() => void disconnectIntegration(def.provider)}>
-                              {integrationBusy === `${def.provider}:disconnect` ? 'Disconnecting…' : 'Disconnect'}
-                            </button>
-                          </>
-                        ) : (
-                          <button className="connect"
-                            disabled={busyHere || pending || notConfigured || integrations === null}
-                            onClick={() => void connectIntegration(def.provider)}>
-                            {pending ? 'Waiting…' : integrationBusy === `${def.provider}:connect` ? 'Connecting…' : 'Connect'}
-                          </button>
-                        )}
-                      </div>
-                      {def.provider === 'slack' && !connected && !notConfigured && (
-                        <div className="integration-actions">
-                          <input
-                            className="gate-input slack-link-input"
-                            value={slackLinkCode}
-                            onChange={(e) => setSlackLinkCode(e.target.value.toUpperCase())}
-                            placeholder="Link code from /yoloday"
-                            aria-label="Slack link code"
-                          />
-                          <button className="connect"
-                            disabled={busyHere || !slackLinkCode.trim()}
-                            onClick={() => void linkSlack()}>
-                            {integrationBusy === 'slack:link' ? 'Linking…' : 'Link'}
-                          </button>
-                        </div>
-                      )}
-                      {def.provider === 'notion' && connected && (
-                        <div className="integration-actions">
-                          {notionDatabases === null ? (
-                            <p className="muted small">Loading databases…</p>
-                          ) : notionDatabases.length === 0 ? (
-                            <p className="muted small">
-                              {notionDbError || 'No databases shared yet. Disconnect, reconnect Notion and select your database page.'}
-                            </p>
-                          ) : (
-                            <select
-                              className="gate-input notion-db-select"
-                              aria-label="Notion database"
-                              value={entry?.notionDatabaseId ?? ''}
-                              disabled={busyHere}
-                              onChange={(e) => void selectNotionDatabase(e.target.value)}
-                            >
-                              <option value="" disabled>Choose a database</option>
-                              {notionDatabases.map((db) => (
-                                <option key={db.id} value={db.id}>{db.name}</option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    <button key={def.provider} type="button" className="integration-card"
+                      onClick={() => setSelectedIntegration(def.provider)}
+                      aria-label={`${def.name}: ${cardStatus}`}>
+                      <IntegrationMark def={def} />
+                      <span className="integration-card-meta">
+                        <span className="integration-card-name">{def.name}</span>
+                        <span className="integration-card-status">
+                          <span className={`status-dot-lg dot-${notionNeedsDatabase ? 'needs_reconnect' : state}`} aria-hidden="true" />
+                          <span className="integration-card-status-text">
+                            {cardStatus}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="integration-card-chevron" aria-hidden="true">
+                        <ChevronIcon />
+                      </span>
+                    </button>
                   );
                 })}
               </div>
-              <p className="muted small">
-                Slack: Connect installs YoloDay in your workspace. Teammates run
-                /yoloday, get a link code, and enter it here.
-              </p>
             </section>
-
 
             <section className="card settings-card advanced-card">
               <h2>Advanced</h2>
@@ -3570,6 +4001,36 @@ export default function App() {
               </button>
             </div>
           ))}
+        </div>
+      )}
+      {disconnectTarget && (
+        <div className="modal-backdrop" onClick={() => setDisconnectTarget(null)}>
+          <div className="modal" role="alertdialog" aria-modal="true"
+            aria-label={`Disconnect ${integrationName(disconnectTarget)}`}
+            onClick={(e) => e.stopPropagation()}>
+            <h2 className="modal-confirm-title">
+              Disconnect {integrationName(disconnectTarget)}?
+            </h2>
+            <p className="muted small">
+              YoloDay will stop using this connection. Tasks already added
+              stay, and you can reconnect any time.
+            </p>
+            <div className="modal-actions">
+              <span />
+              <span className="modal-actions-right">
+                <button type="button" className="connect"
+                  onClick={() => setDisconnectTarget(null)}>Cancel</button>
+                <button type="button" className="btn-delete-confirm"
+                  onClick={() => {
+                    const provider = disconnectTarget;
+                    setDisconnectTarget(null);
+                    void disconnectIntegration(provider);
+                  }}>
+                  Disconnect
+                </button>
+              </span>
+            </div>
+          </div>
         </div>
       )}
       {webhookConfirm && (

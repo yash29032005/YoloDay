@@ -16,6 +16,10 @@ import { getDb, mongoConfigured } from './db';
  *   orders.json  — Razorpay orders / claimed payments
  *   integrations.json — per-user provider connections (tokens are
  *                       AES-256-GCM encrypted; see integrations.ts)
+ *   integration-options.json — per-user provider options (Settings
+ *                       toggles; separate from connections so they
+ *                       can be set before connecting and survive
+ *                       disconnect; see integrationOptions.ts)
  *
  * Route handlers keep the load/save cache API: records are loaded
  * once into memory and every save writes the full set back (upserts +
@@ -152,6 +156,7 @@ const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations.json');
 const WEBHOOKS_FILE = path.join(DATA_DIR, 'webhooks.json');
 const SLACK_LINKS_FILE = path.join(DATA_DIR, 'slack-links.json');
 const SLACK_LINK_CODES_FILE = path.join(DATA_DIR, 'slack-link-codes.json');
+const INTEGRATION_OPTIONS_FILE = path.join(DATA_DIR, 'integration-options.json');
 
 /** One provider connection. `encryptedTokens` is AES-256-GCM
  * ciphertext (integrations.ts) — never plaintext, never returned. */
@@ -588,7 +593,8 @@ export function normalizeSlackLinkCodeRecord(raw: any): SlackLinkCodeRecord {
   };
 }
 
-function slackCollection<T extends { id: string }>(
+/** Full-set store for id-keyed records (Slack links/codes, options). */
+function idKeyedCollection<T extends { id: string }>(
   file: string,
   collection: string,
   normalize: (raw: any) => T,
@@ -608,17 +614,55 @@ function slackCollection<T extends { id: string }>(
   });
 }
 
-const slackLinksStore = slackCollection(SLACK_LINKS_FILE, 'slackLinks', normalizeSlackLinkRecord);
-const slackLinkCodesStore = slackCollection(
+const slackLinksStore = idKeyedCollection(SLACK_LINKS_FILE, 'slackLinks', normalizeSlackLinkRecord);
+const slackLinkCodesStore = idKeyedCollection(
   SLACK_LINK_CODES_FILE,
   'slackLinkCodes',
   normalizeSlackLinkCodeRecord,
+);
+
+/** Per-user integration options (integrationOptions.ts). Kept in
+ * their own collection, keyed `${userId}:${provider}`, independent
+ * of the connection record: settable before connecting (Slack
+ * link-code members have no integration record) and kept on
+ * disconnect (a user preference, not connection state). `options`
+ * is stored normalized; reads re-normalize over the defaults. */
+export interface IntegrationOptionsRecord {
+  /** `${userId}:${provider}` */
+  id: string;
+  userId: string;
+  provider: string;
+  options: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export function normalizeIntegrationOptionsRecord(
+  raw: any,
+): IntegrationOptionsRecord {
+  return {
+    id: raw.id ?? `${raw.userId}:${raw.provider}`,
+    userId: raw.userId,
+    provider: raw.provider,
+    options:
+      raw.options && typeof raw.options === 'object' && !Array.isArray(raw.options)
+        ? raw.options
+        : {},
+    updatedAt: raw.updatedAt ?? new Date().toISOString(),
+  };
+}
+
+const integrationOptionsStore = idKeyedCollection(
+  INTEGRATION_OPTIONS_FILE,
+  'integrationOptions',
+  normalizeIntegrationOptionsRecord,
 );
 
 export const loadSlackLinks = () => slackLinksStore.load();
 export const saveSlackLinks = () => slackLinksStore.save();
 export const loadSlackLinkCodes = () => slackLinkCodesStore.load();
 export const saveSlackLinkCodes = () => slackLinkCodesStore.save();
+export const loadIntegrationOptions = () => integrationOptionsStore.load();
+export const saveIntegrationOptions = () => integrationOptionsStore.save();
 export const loadWebhooks = () => webhooksStore.load();
 export const saveWebhooks = () => webhooksStore.save();
 export const loadIntegrations = () => integrationsStore.load();

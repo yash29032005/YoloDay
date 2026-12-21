@@ -7,7 +7,8 @@
  * legacy box migration) + notes/countdowns/tags sync (tag rename/
  * delete cascade + auto-register) + realtime SSE stream
  * (tasks/notes/countdowns/tags events) → integrations
- * (status/connect/not-configured/callback page, encryption +
+ * (status/connect/not-configured/callback page, per-user options
+ * defaults/PUT/sync mapping, encryption +
  * mapper + dedupe unit checks)
  * (ready/tasks-updated/echo exclusion) → Razorpay verify/webhook
  * signatures → legacy profile API. A second instance without OAuth
@@ -186,6 +187,7 @@ try {
   const notesMod = await import('../dist/notes.js');
   const tagsMod = await import('../dist/tags.js');
   const pageMod = await import('../dist/resultPage.js');
+  const hooksMod = await import('../dist/hooks.js');
   const sampleTokens = {
     accessToken: 'access-123', refreshToken: 'refresh-456',
     expiresAt: null, scope: 'x', accountLabel: 'a@example.com',
@@ -614,6 +616,173 @@ try {
       integrationsMod.resolveProvider('teams') === null &&
       integrationsMod.resolveProvider('microsoft-teams') === null &&
       !integrationsMod.INTEGRATION_PROVIDERS.some((p) => p.id === 'teams'));
+  }
+  // Integration options: defaults, normalize/validate, JQL builder,
+  // calendar/notion mapping + fetch honouring options, Slack defaults.
+  {
+    const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    check('options defaults fully defaulted per provider (connect-only {})',
+      eq(integrationsMod.normalizeIntegrationOptions('jira'),
+        { assignedToMeOnly: true, orderBy: 'sla', includeDone: false, projectFilter: '' }) &&
+      eq(integrationsMod.normalizeIntegrationOptions('notion'),
+        { includeUndated: false, includeDone: false }) &&
+      eq(integrationsMod.normalizeIntegrationOptions('google-calendar'),
+        { rangeDays: 1, includeAllDay: true }) &&
+      eq(integrationsMod.normalizeIntegrationOptions('slack'),
+        { defaultTag: 'slack', defaultDate: 'today' }) &&
+      eq(integrationsMod.normalizeIntegrationOptions('github'), {}) &&
+      eq(integrationsMod.defaultIntegrationOptions('confluence'), {}));
+    check('options normalize: unknown dropped, bad values fall back, tag/projectFilter cleaned',
+      eq(integrationsMod.normalizeIntegrationOptions('jira',
+        { assignedToMeOnly: 'yes', orderBy: 'bogus', nope: 1, projectFilter: '  ABC, DEF  ' }),
+        { assignedToMeOnly: true, orderBy: 'sla', includeDone: false, projectFilter: 'ABC, DEF' }) &&
+      integrationsMod.normalizeIntegrationOptions('slack', { defaultTag: '  #My Tag ' }).defaultTag === 'my-tag' &&
+      integrationsMod.normalizeIntegrationOptions('slack', { defaultTag: '   ' }).defaultTag === 'slack' &&
+      integrationsMod.normalizeIntegrationOptions('google-calendar', { rangeDays: '7' }).rangeDays === 7 &&
+      integrationsMod.normalizeIntegrationOptions('google-calendar', { rangeDays: 3 }).rangeDays === 1);
+    const merged = integrationsMod.validateIntegrationOptions('jira',
+      { includeDone: true, unknownKey: 'x' },
+      { assignedToMeOnly: false, orderBy: 'updated', includeDone: false, projectFilter: 'ABC' });
+    check('options validate: partial merges over current, unknown dropped',
+      merged.error === null && eq(merged.options,
+        { assignedToMeOnly: false, orderBy: 'updated', includeDone: true, projectFilter: 'ABC' }));
+    check('options validate: bad boolean/enum/range/type -> error naming field',
+      integrationsMod.validateIntegrationOptions('jira', { includeDone: 'yes' }, {}).error.includes('includeDone') &&
+      integrationsMod.validateIntegrationOptions('jira', { orderBy: 'priority' }, {}).error.includes('orderBy') &&
+      integrationsMod.validateIntegrationOptions('google-calendar', { rangeDays: 30 }, {}).error.includes('rangeDays') &&
+      integrationsMod.validateIntegrationOptions('slack', { defaultDate: 'next-week' }, {}).error.includes('defaultDate') &&
+      integrationsMod.validateIntegrationOptions('slack', { defaultTag: 42 }, {}).error.includes('defaultTag') &&
+      integrationsMod.validateIntegrationOptions('notion', 'nope', {}).error !== null &&
+      eq(integrationsMod.validateIntegrationOptions('outlook', { anything: 1 }, {}).options, {}));
+    check('jira JQL: defaults reproduce original query exactly',
+      integrationsMod.buildJiraJql() === integrationsMod.JIRA_JQL &&
+      integrationsMod.JIRA_JQL ===
+        'assignee = currentUser() AND statusCategory != Done ORDER BY due ASC');
+    check('jira JQL: options shape clauses, project keys sanitized+quoted, updated order',
+      integrationsMod.buildJiraJql({
+        assignedToMeOnly: false, includeDone: true, orderBy: 'updated',
+        projectFilter: 'ABC, de f!, ABC, x"; DROP',
+      }) === 'project IN ("ABC", "def", "xDROP") ORDER BY updated DESC' &&
+      integrationsMod.buildJiraJql({ orderBy: 'due', projectFilter: 'OPS-1' }) ===
+        'assignee = currentUser() AND project IN ("OPS-1") AND statusCategory != Done ORDER BY due ASC' &&
+      integrationsMod.buildJiraJql({ assignedToMeOnly: false, includeDone: true }) ===
+        'ORDER BY due ASC');
+    // Calendar mapping with options: all-day skip/date, timed event
+    // dated by its own day, multi-day event clamped to today.
+    check('calendar mapping: all-day dated by event day, skipped when includeAllDay=false',
+      integrationsMod.googleEventToTask(
+        { id: 'ad1', summary: 'Holiday', start: { date: '2026-12-25' } }, '2026-12-21',
+      ).date === '2026-12-25' &&
+      integrationsMod.googleEventToTask(
+        { id: 'ad1', summary: 'Holiday', start: { date: '2026-12-25' } }, '2026-12-21',
+        { includeAllDay: false },
+      ) === null);
+    check('calendar mapping: timed event dated by event day in timezone, past start clamped',
+      integrationsMod.googleEventToTask(
+        { id: 't1', summary: 'Later', start: { dateTime: '2026-12-23T10:00:00+05:30' } },
+        '2026-12-21', { timezone: 'Asia/Kolkata' },
+      ).date === '2026-12-23' &&
+      integrationsMod.googleEventToTask(
+        { id: 't2', summary: 'Ongoing', start: { dateTime: '2026-12-20T10:00:00+05:30' } },
+        '2026-12-21', { timezone: 'Asia/Kolkata' },
+      ).date === '2026-12-21');
+    {
+      // rangeDays=7: timeMax is exactly 7 day-bounds after timeMin,
+      // future events keep their day, all-day skipped when opted out.
+      const todayKey = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date());
+      const addDays = (key, n) => {
+        const [y, m, d] = key.split('-').map(Number);
+        return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+      };
+      let seenUrl = '';
+      const tasks = await integrationsMod.fetchGoogleCalendarTasks('tok', 'Asia/Kolkata', {
+        sleep: noSleep,
+        options: { rangeDays: 7, includeAllDay: false },
+        fetchImpl: async (url) => {
+          seenUrl = url;
+          return jsonRes(200, { items: [
+            { id: 'f1', summary: 'Future', start: { dateTime: `${addDays(todayKey, 3)}T10:00:00+05:30` } },
+            { id: 'f2', summary: 'All day', start: { date: addDays(todayKey, 2) } },
+          ] });
+        },
+      });
+      const params = new URL(seenUrl).searchParams;
+      const spanDays = (Date.parse(params.get('timeMax')) - Date.parse(params.get('timeMin'))) / 86400000;
+      check('calendar fetch rangeDays=7 + includeAllDay=false honoured',
+        spanDays === 7 && tasks.length === 1 &&
+        tasks[0].externalId === 'f1' && tasks[0].date === addDays(todayKey, 3),
+        `${seenUrl} ${JSON.stringify(tasks)}`);
+    }
+    {
+      // Jira fetch sends the options-built JQL; done issue -> done task.
+      let seenBody = null;
+      const tasks = await integrationsMod.fetchJiraTasks('tok', 'cloud-1', 'Asia/Kolkata', {
+        sleep: noSleep,
+        options: { assignedToMeOnly: false, includeDone: true, orderBy: 'updated', projectFilter: 'ABC' },
+        fetchImpl: async (_url, init) => {
+          seenBody = JSON.parse(init.body);
+          return jsonRes(200, { isLast: true, issues: [
+            { key: 'ABC-7', fields: { summary: 'Shipped', status: { statusCategory: { key: 'done', name: 'Done' } } } },
+          ] });
+        },
+      });
+      check('jira fetch uses options JQL, includeDone imports done task',
+        seenBody.jql === 'project IN ("ABC") ORDER BY updated DESC' &&
+        tasks.length === 1 && tasks[0].done === true, JSON.stringify(seenBody));
+    }
+    // Notion mapping with options.
+    const undatedPage = { id: 'np1', properties: {
+      Name: { type: 'title', title: [{ plain_text: 'Backlog' }] },
+      Due: { type: 'date', date: null },
+    } };
+    const donePage = { id: 'np2', properties: {
+      Name: { type: 'title', title: [{ plain_text: 'Finished' }] },
+      Due: { type: 'date', date: { start: '2026-12-25' } },
+      Status: { type: 'status', status: { name: 'Completed' } },
+    } };
+    check('notion mapping: includeUndated dates today, includeDone imports done:true',
+      integrationsMod.notionPageToTask(undatedPage) === null &&
+      integrationsMod.notionPageToTask(undatedPage,
+        { options: { includeUndated: true }, today: '2026-12-21' }).date === '2026-12-21' &&
+      integrationsMod.notionPageToTask(donePage) === null &&
+      integrationsMod.notionPageToTask(donePage,
+        { options: { includeDone: true } }).done === true &&
+      integrationsMod.notionPageToTask({ ...donePage, archived: true },
+        { options: { includeDone: true, includeUndated: true }, today: '2026-12-21' }) === null);
+    {
+      const tasks = await integrationsMod.fetchNotionTasks('tok', 'db-1', {
+        sleep: noSleep, today: '2026-12-21',
+        options: { includeUndated: true, includeDone: true },
+        fetchImpl: async () => jsonRes(200, {
+          results: [undatedPage, donePage], has_more: false,
+        }),
+      });
+      check('notion fetch honours includeUndated/includeDone options',
+        tasks.length === 2 && tasks[0].date === '2026-12-21' && tasks[1].done === true,
+        JSON.stringify(tasks));
+    }
+    // Slack /yoloday defaults: defaultTag replaces 'slack', #tags
+    // added+deduped, defaultDate applies only without explicit word.
+    const slackForm = (text) => ({ command: '/yoloday', text, trigger_id: 'tr1' });
+    const withDefaults = hooksMod.parseHookPayload(
+      slackForm('buy milk #home'), 'Asia/Kolkata', null,
+      { defaultTag: 'work', defaultDate: 'tomorrow' });
+    const explicit = hooksMod.parseHookPayload(
+      slackForm('buy milk today #work'), 'Asia/Kolkata', null,
+      { defaultTag: 'work', defaultDate: 'tomorrow' });
+    const plain = hooksMod.parseHookPayload(slackForm('buy milk'), 'Asia/Kolkata', null);
+    const todayKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+    const [ty, tm, td] = todayKey.split('-').map(Number);
+    const tomorrowKey = new Date(Date.UTC(ty, tm - 1, td + 1)).toISOString().slice(0, 10);
+    check('slack options: defaultTag+defaultDate applied, explicit date wins, defaults unchanged',
+      withDefaults.tags.join(',') === 'work,home' && withDefaults.date === tomorrowKey &&
+      explicit.tags.join(',') === 'work' && explicit.date === todayKey &&
+      plain.tags.join(',') === 'slack' && plain.date === todayKey,
+      JSON.stringify({ withDefaults, explicit, plain }));
   }
   // Scheduler: interval parsing, per-user isolation, no overlap,
   // needs-reconnect accounts skipped, counts-only summary.
@@ -1303,6 +1472,18 @@ try {
     byProvider.slack.configured === true && byProvider.slack.status === 'not_connected' &&
     byProvider.slack.implemented === false && byProvider.slack.missingEnv.length === 0,
     JSON.stringify(byProvider.slack));
+  check('integrations status carries fully-defaulted options for every provider',
+    JSON.stringify(byProvider.jira.options) === JSON.stringify(
+      { assignedToMeOnly: true, orderBy: 'sla', includeDone: false, projectFilter: '' }) &&
+    JSON.stringify(byProvider.notion.options) === JSON.stringify(
+      { includeUndated: false, includeDone: false }) &&
+    JSON.stringify(byProvider['google-calendar'].options) === JSON.stringify(
+      { rangeDays: 1, includeAllDay: true }) &&
+    JSON.stringify(byProvider.slack.options) === JSON.stringify(
+      { defaultTag: 'slack', defaultDate: 'today' }) &&
+    ['confluence', 'github', 'outlook'].every(
+      (id) => JSON.stringify(byProvider[id].options) === '{}'),
+    JSON.stringify(intList.json.integrations.map((i) => [i.provider, i.options])));
   const gcalConnect = await call('POST', '/api/integrations/google-calendar/connect', { token: tokenA, body: {} });
   const gcalUrl = new URL(gcalConnect.json.authUrl ?? 'http://invalid');
   check('google-calendar connect returns authUrl + redirectUri',
@@ -1361,6 +1542,82 @@ try {
   check('disconnect not-connected is idempotent ok',
     disconnect.status === 200 && disconnect.json.ok === true &&
     disconnect.json.integration.connected === false);
+  // Integration options PUT: persist before connect, partial merge,
+  // normalization, invalid handling, connect-only no-op, kept on disconnect.
+  const optNoAuth = await call('PUT', '/api/integrations/jira/options',
+    { body: { options: { includeDone: true } } });
+  check('options PUT without token 401', optNoAuth.status === 401);
+  const jiraOpt = await call('PUT', '/api/integrations/jira/options',
+    { token: tokenA, body: { options: {
+      assignedToMeOnly: false, orderBy: 'UPDATED', projectFilter: '  ABC, DEF  ',
+      unknownKey: 'dropped',
+    } } });
+  check('options PUT jira before connect: normalized, unknown dropped, status returned',
+    jiraOpt.status === 200 && jiraOpt.json.ok === true &&
+    JSON.stringify(jiraOpt.json.options) === JSON.stringify(
+      { assignedToMeOnly: false, orderBy: 'updated', includeDone: false, projectFilter: 'ABC, DEF' }) &&
+    jiraOpt.json.integration.provider === 'jira' &&
+    jiraOpt.json.integration.connected === false &&
+    JSON.stringify(jiraOpt.json.integration.options) === JSON.stringify(jiraOpt.json.options),
+    JSON.stringify(jiraOpt.json));
+  const jiraOpt2 = await call('PUT', '/api/integrations/jira/options',
+    { token: tokenA, body: { options: { includeDone: true } } });
+  check('options PUT partial merge keeps earlier values',
+    jiraOpt2.json.options.includeDone === true &&
+    jiraOpt2.json.options.assignedToMeOnly === false &&
+    jiraOpt2.json.options.projectFilter === 'ABC, DEF');
+  const jiraOptBad = await call('PUT', '/api/integrations/jira/options',
+    { token: tokenA, body: { options: { orderBy: 'priority' } } });
+  const jiraOptBadBool = await call('PUT', '/api/integrations/jira/options',
+    { token: tokenA, body: { options: { includeDone: 'yes' } } });
+  const optNoBody = await call('PUT', '/api/integrations/jira/options',
+    { token: tokenA, body: {} });
+  check('options PUT invalid enum/boolean/missing options 400 INVALID_OPTIONS',
+    jiraOptBad.status === 400 && jiraOptBad.json.code === 'INVALID_OPTIONS' &&
+    jiraOptBad.json.error.includes('orderBy') &&
+    jiraOptBadBool.status === 400 && jiraOptBadBool.json.code === 'INVALID_OPTIONS' &&
+    optNoBody.status === 400 && optNoBody.json.code === 'INVALID_OPTIONS',
+    JSON.stringify([jiraOptBad.json, jiraOptBadBool.json, optNoBody.json]));
+  const slackOpt = await call('PUT', '/api/integrations/slack/options',
+    { token: tokenA, body: { options: { defaultTag: '  #My Tag ', defaultDate: 'tomorrow' } } });
+  check('options PUT slack (no integration record): tag normalized, date stored',
+    slackOpt.status === 200 &&
+    JSON.stringify(slackOpt.json.options) === JSON.stringify(
+      { defaultTag: 'my-tag', defaultDate: 'tomorrow' }) &&
+    slackOpt.json.integration.connected === false, JSON.stringify(slackOpt.json));
+  const calOpt = await call('PUT', '/api/integrations/google-calendar/options',
+    { token: tokenA, body: { options: { rangeDays: 7, includeAllDay: false } } });
+  const calOptBad = await call('PUT', '/api/integrations/google-calendar/options',
+    { token: tokenA, body: { options: { rangeDays: 30 } } });
+  const notionOpt = await call('PUT', '/api/integrations/notion/options',
+    { token: tokenA, body: { options: { includeUndated: true } } });
+  check('options PUT calendar rangeDays/all-day + notion partial; bad range 400',
+    calOpt.status === 200 && calOpt.json.options.rangeDays === 7 &&
+    calOpt.json.options.includeAllDay === false &&
+    calOptBad.status === 400 && calOptBad.json.code === 'INVALID_OPTIONS' &&
+    notionOpt.json.options.includeUndated === true &&
+    notionOpt.json.options.includeDone === false,
+    JSON.stringify([calOpt.json, calOptBad.json, notionOpt.json]));
+  const githubOpt = await call('PUT', '/api/integrations/github/options',
+    { token: tokenA, body: { options: { whatever: true } } });
+  const unknownOpt = await call('PUT', '/api/integrations/myspace/options',
+    { token: tokenA, body: { options: {} } });
+  check('options PUT connect-only {} no-op; unknown provider 404',
+    githubOpt.status === 200 && JSON.stringify(githubOpt.json.options) === '{}' &&
+    JSON.stringify(githubOpt.json.integration.options) === '{}' &&
+    unknownOpt.status === 404 && unknownOpt.json.code === 'UNKNOWN_PROVIDER',
+    JSON.stringify([githubOpt.json, unknownOpt.json]));
+  const jiraDisconnect = await call('DELETE', '/api/integrations/jira', { token: tokenA });
+  const intListOpt = await call('GET', '/api/integrations', { token: tokenA });
+  const byProviderOpt = Object.fromEntries(
+    intListOpt.json.integrations.map((i) => [i.provider, i]));
+  check('options persist in status list and survive disconnect',
+    jiraDisconnect.json.integration.options.includeDone === true &&
+    byProviderOpt.jira.options.projectFilter === 'ABC, DEF' &&
+    byProviderOpt.slack.options.defaultTag === 'my-tag' &&
+    byProviderOpt['google-calendar'].options.rangeDays === 7 &&
+    byProviderOpt.notion.options.includeUndated === true,
+    JSON.stringify(intListOpt.json.integrations.map((i) => [i.provider, i.options])));
   const intBadState = await call('GET', '/api/integrations/jira/callback?code=x&state=tampered.state', { redirect: 'manual' });
   check('integration callback invalid state 400 branded HTML page',
     intBadState.status === 400 && intBadState.text.includes('Connection failed') &&
@@ -1768,10 +2025,26 @@ try {
   check('slack retry deduped by trigger_id', slackDupe.json.text.includes('Already in YoloDay'));
   const slackUsage = await slackCmd({ text: '', trigger_id: 'slack-trg-2' });
   check('slack empty command usage reply', slackUsage.json.text.includes('Usage: /yoloday'));
+  // Slack options set earlier (defaultTag my-tag, defaultDate
+  // tomorrow, before any link existed) apply to /yoloday end to end.
+  const slackOptAdded = await slackCmd({ text: 'Water plants #home', trigger_id: 'slack-trg-opt' });
+  const tasksAfterSlackOpt = await call('GET', '/api/tasks', { token: tokenA });
+  const optTask = tasksAfterSlackOpt.json.tasks.find((t) => t.title === 'Water plants');
+  const kolkataToday = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  const [ky, km, kd] = kolkataToday.split('-').map(Number);
+  const kolkataTomorrow = new Date(Date.UTC(ky, km - 1, kd + 1)).toISOString().slice(0, 10);
+  check('slack /yoloday honours stored defaultTag/defaultDate end to end',
+    slackOptAdded.json.text.includes('Added to YoloDay: Water plants') &&
+    optTask?.date === kolkataTomorrow &&
+    optTask?.tags.join(',') === 'my-tag,home',
+    JSON.stringify({ slackOptAdded: slackOptAdded.json, optTask }));
   const slackStatus = await call('GET', '/api/integrations', { token: tokenA });
   const slackEntry = slackStatus.json.integrations.find((i) => i.provider === 'slack');
   check('slack status connected via link + workspace label',
-    slackEntry.connected === true && slackEntry.status === 'connected' && slackEntry.accountLabel === 'acme');
+    slackEntry.connected === true && slackEntry.status === 'connected' && slackEntry.accountLabel === 'acme' &&
+    slackEntry.options.defaultTag === 'my-tag' && slackEntry.options.defaultDate === 'tomorrow');
   const slackDisconnect = await call('DELETE', '/api/integrations/slack', { token: tokenA });
   const slackAfter = await slackCmd({ text: 'Again', trigger_id: 'slack-trg-3' });
   check('slack disconnect removes linking (code issued again)',

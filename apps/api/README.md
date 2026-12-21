@@ -219,13 +219,33 @@ set.
 
 | Method | Path | Auth | Body / notes |
 | ------ | ---- | ---- | ------------ |
-| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, needsReconnect, implemented, status: "connected"\|"needs_reconnect"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError, lastSyncApiCalls }] }` for all 7 providers. Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`; if `status` is `"needs_reconnect"` (`needsReconnect: true`), prompt the user to reconnect — the provider revoked the refresh grant. Transient sync failures never set that state. |
+| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, needsReconnect, implemented, status: "connected"\|"needs_reconnect"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError, lastSyncApiCalls, options }] }` for all 7 providers (`options` fully defaulted — see below). Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`; if `status` is `"needs_reconnect"` (`needsReconnect: true`), prompt the user to reconnect — the provider revoked the refresh grant. Transient sync failures never set that state. |
 | POST | `/api/integrations/:provider/connect` | Bearer | → `{ provider, authUrl, redirectUri, expiresInSeconds: 600 }`. Open `authUrl` in a browser. Missing provider env or `INTEGRATION_ENCRYPTION_KEY` → `503 NOT_CONFIGURED` + `missingEnv` (fail closed: tokens are never stored unencrypted). Unknown provider → `404 UNKNOWN_PROVIDER` + supported list. Aliases: `google`/`calendar`, `microsoft-outlook`. Notion entries also carry `notionDatabaseId`/`notionDatabaseName` (the database picked in Settings, null until picked). |
 | GET | `/api/integrations/:provider/callback` | signed `state` | Provider redirect target (register this URI — see below). Exchanges the code, stores tokens encrypted, returns a "Connected — you can close this tab" page (or an error page). State is HMAC-signed, binds account+provider, expires in 10 minutes. |
-| DELETE | `/api/integrations/:provider` | Bearer | Disconnect (deletes stored tokens; already-imported tasks stay). Idempotent. |
+| DELETE | `/api/integrations/:provider` | Bearer | Disconnect (deletes stored tokens; already-imported tasks stay; options are kept). Idempotent. |
+| PUT | `/api/integrations/:provider/options` | Bearer | `{ options: {...partial} }` → `{ ok, provider, options, integration }`. Partial merge; unknown keys dropped; bad boolean/enum/type → `400 INVALID_OPTIONS`. Works before connecting; connect-only providers accept a `{}` no-op; unknown provider → `404`. |
 | GET | `/api/integrations/notion/databases` | Bearer | Databases shared with the Notion connection → `{ databases: [{ id, name }], selectedDatabaseId, selectedDatabaseName }`. Not connected → `409 NOT_CONNECTED`. |
 | PUT | `/api/integrations/notion/database` | Bearer | `{ databaseId }` → stores the pick (verified against the live database list; name taken from Notion). Not shared → `409 NOTION_NOT_SHARED`. |
 | POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/tags follow the source. → `{ ok, provider, imported, updated, skipped, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
+
+**Per-user options.** Each status object carries `options`, always
+fully defaulted: Jira `{ assignedToMeOnly: true, orderBy:
+"sla"|"due"|"updated" = "sla", includeDone: false, projectFilter:
+"" }` (comma-separated project keys), Notion `{ includeUndated:
+false, includeDone: false }`, Google Calendar `{ rangeDays: 1|7 =
+1, includeAllDay: true }` (7 = today + next 6 days, events dated
+by event day), Slack `{ defaultTag: "slack", defaultDate:
+"today"|"tomorrow" = "today" }`, Confluence/GitHub/Outlook `{}`.
+`PUT .../options` merges a partial object (strings trimmed/
+capped, `defaultTag` normalized like a task tag). Options live in
+their own `integrationOptions` collection /
+`integration-options.json`, separate from the connection: they can
+be set before connecting (Slack link-code members have no
+integration record) and survive disconnect. Manual and hourly
+syncs share one path, so both honour them; the Slack `/yoloday`
+command applies `defaultTag` (replacing the plain `slack` tag,
+explicit `#tags` added) and `defaultDate` (an explicit
+today/tomorrow word wins).
 
 Token storage: AES-256-GCM (`v1.<iv>.<tag>.<ciphertext>`) in the
 `integrations` Mongo collection (unique `userId+provider`) or
@@ -310,12 +330,20 @@ Calendar default quota is far above ~50 calls/user/day; Jira
 rate-limits per app/site, and sequential syncing keeps bursts low).
 
 **Google Calendar sync** reads today's events from the primary
-calendar (user's timezone day bounds, recurring events expanded,
-cancelled/declined skipped) → tasks `{ date: today, tags: ["calendar"], source: "google-calendar", externalId: <event id> }`.
+calendar by default (`rangeDays: 7` reads today + the next 6 days,
+each event dated by its start day; `includeAllDay: false` skips
+all-day events; user's timezone day bounds, recurring events
+expanded, cancelled/declined skipped) → tasks `{ date: <event
+day>, tags: ["calendar"], source: "google-calendar", externalId:
+<event id> }`.
 
-**Jira sync** runs JQL
+**Jira sync** runs JQL built from the user's options — by default
 `assignee = currentUser() AND statusCategory != Done ORDER BY due ASC`
-(max 500 issues) → tasks `{ title: "<KEY>: <summary>", date: duedate or today, tags: ["jira", <priority lowercased>?], source: "jira", externalId: <issue key> }`.
+(`assignedToMeOnly: false` drops the assignee clause,
+`projectFilter` adds `project IN (...)` with keys sanitized to
+`[A-Za-z0-9_-]`, `includeDone: true` drops the Done exclusion and
+imports done issues as done tasks, `orderBy: "updated"` orders by
+updated DESC; `"sla"`/`"due"` order by due ASC) (max 500 issues) → tasks `{ title: "<KEY>: <summary>", date: duedate or today, tags: ["jira", <priority lowercased>?], source: "jira", externalId: <issue key> }`.
 SLA (Jira Service Management): the SLA custom-field id differs per
 instance, so set `JIRA_SLA_FIELD_ID=customfield_xxxxx` to read it
 exactly; otherwise sync requests `*all` fields and scans
@@ -334,8 +362,10 @@ need a title property and a due/deadline/date property → tasks
 `{ date: due date, tags: ["notion", <Tags multi-select>?], source:
 "notion", externalId: <page id> }` (max 1000 pages). Undated,
 archived, and done/completed (checkbox or status) pages are
-skipped. API version pinned to `2025-09-03` (databases are queried
-as data sources).
+skipped — unless `includeUndated` (undated pages dated today)
+and/or `includeDone` (done pages imported as done tasks) is on;
+archived pages are always skipped. API version pinned to
+`2025-09-03` (databases are queried as data sources).
 
 ### Provider app creation (one-time, per provider)
 
@@ -516,6 +546,7 @@ existing clients. Changes from the MVP:
 `users` (unique email index), `tasks` / `notes` / `countdowns` / `tags`
 (each unique `userId`, one sync record per account), `orders`,
 `integrations` (unique `userId+provider`, encrypted tokens),
+`integrationOptions` (per-user provider options),
 created with indexes on startup. `GET /health` reports
 `database: "connected" | "disconnected" | "json-fallback"`.
 A configured-but-unreachable Mongo is retried in the background and

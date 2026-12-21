@@ -14,7 +14,14 @@ import {
 } from './integrations';
 import { cacheDel, cacheGet, cacheSet, integrationCacheKey } from './redisCache';
 import {
+  GoogleCalendarIntegrationOptions,
+  JiraIntegrationOptions,
+  NotionIntegrationOptions,
+  optionsForUser,
+} from './integrationOptions';
+import {
   IntegrationRecord,
+  loadIntegrationOptions,
   loadIntegrations,
   loadTags,
   loadTasks,
@@ -29,7 +36,9 @@ import { mergeImportedTasks, normalizeTasks, Task, todayInTimezone } from './tas
 
 /**
  * One sync path for manual (`POST /api/integrations/:provider/sync`)
- * and scheduled syncs, plus the hourly background scheduler.
+ * and scheduled syncs, plus the hourly background scheduler. Both
+ * load the user's integration options (integrationOptions.ts) here,
+ * so the hourly job honours them exactly like a manual sync.
  *
  * Failure contract (see integrations.ts): transient provider
  * failures retry with backoff and never disconnect the account;
@@ -220,12 +229,28 @@ export async function syncIntegration(input: {
       await saveIntegrations();
       await cacheIntegrationState(record, fresh);
     };
+    // Per-user options, re-read on every sync (manual + hourly
+    // share this path) so a Settings change applies to the next
+    // run with no reconnect. A read failure falls back to defaults
+    // rather than failing the sync.
+    const optionRecords = await loadIntegrationOptions().catch(() => []);
+    const options = optionsForUser(optionRecords, user.id, provider.id);
     const fetchImported = (accessToken: string, cloudId?: string | null) =>
       provider.id === 'google-calendar'
-        ? fetchGoogleCalendarTasks(accessToken, user.timezone, { counter })
+        ? fetchGoogleCalendarTasks(accessToken, user.timezone, {
+            counter,
+            options: options as GoogleCalendarIntegrationOptions,
+          })
         : provider.id === 'notion'
-          ? fetchNotionTasks(accessToken, record.notionDatabaseId, { counter })
-          : fetchJiraTasks(accessToken, cloudId, user.timezone, { counter });
+          ? fetchNotionTasks(accessToken, record.notionDatabaseId, {
+              counter,
+              options: options as NotionIntegrationOptions,
+              today: todayInTimezone(user.timezone),
+            })
+          : fetchJiraTasks(accessToken, cloudId, user.timezone, {
+              counter,
+              options: options as JiraIntegrationOptions,
+            });
 
     let imported: Task[];
     try {

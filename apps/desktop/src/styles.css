@@ -364,17 +364,127 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .profile-form .add-btn { min-width: 0; padding: 10px 22px; font-size: 14px; }
 .profile-form .add-btn:disabled { opacity: 0.55; cursor: default; }
 
-.integration-list { display: flex; flex-direction: column; width: 100%; }
-.integration-row {
-  display: flex; justify-content: space-between; align-items: center; gap: 16px;
-  padding: 14px 0; border-top: 1px solid var(--border);
+.integration-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+.slack-link-input { width: 230px; max-width: 100%; padding: 9px 13px; text-transform: uppercase; }
+.notion-db-select { width: 300px; max-width: 100%; padding: 10px 13px; }
+.integration-mark { flex-shrink: 0; display: block; }
+
+/* Integrations grid: two columns of app cards */
+.integration-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%;
+  margin-top: 6px;
 }
-.integration-row:first-child { border-top: 0; padding-top: 4px; }
-.integration-meta h3 { font-size: 15px; margin-bottom: 2px; }
-.integration-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
-.integration-row { flex-wrap: wrap; }
-.slack-link-input { width: 190px; padding: 8px 12px; text-transform: uppercase; }
-.notion-db-select { width: 230px; max-width: 100%; padding: 8px 12px; }
+@media (max-width: 760px) {
+  .integration-grid { grid-template-columns: 1fr; }
+}
+.integration-card {
+  display: flex; align-items: center; gap: 13px; text-align: left;
+  padding: 15px 16px; border: 1px solid var(--border); border-radius: 16px;
+  background: var(--black); color: var(--white); cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.integration-card:hover { border-color: rgba(247, 215, 116, 0.55); background: #141414; }
+.integration-card-meta {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+}
+.integration-card-name { font-size: 15px; font-weight: 650; }
+.integration-card-status {
+  display: flex; align-items: center; gap: 7px;
+  color: var(--muted); font-size: 13px; min-width: 0;
+}
+.integration-card-status-text {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.integration-card-chevron {
+  flex-shrink: 0; display: inline-flex; color: var(--muted);
+  transform: rotate(-90deg);
+}
+.integration-card:hover .integration-card-chevron { color: var(--yellow); }
+
+/* Status dots: green connected, amber reconnect, gray otherwise */
+.status-dot-lg {
+  flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+}
+.dot-connected { background: #5FD68B; }
+.dot-needs_reconnect, .dot-pending { background: #F2B880; }
+
+/* Integration detail sub-view */
+.integration-detail { max-width: 780px; }
+.back-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: none; border: 0; padding: 4px 2px; margin-bottom: 18px;
+  color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.back-btn:hover { color: var(--yellow); }
+.back-chevron { display: inline-flex; transform: rotate(90deg); }
+.integration-detail-head {
+  display: flex; align-items: center; gap: 16px; margin-bottom: 22px;
+}
+.integration-detail-head h1 { font-size: 27px; line-height: 1.15; }
+.integration-detail-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.integration-status-line {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 13.5px; font-weight: 600; margin-top: 3px;
+}
+.integration-facts { display: flex; flex-direction: column; width: 100%; }
+.integration-facts > div {
+  display: grid; grid-template-columns: 140px 1fr; gap: 14px;
+  padding: 10px 0; border-top: 1px solid var(--border); align-items: baseline;
+}
+.integration-facts > div:first-child { border-top: 0; padding-top: 2px; }
+.integration-facts dt { color: var(--muted); font-size: 13px; font-weight: 600; }
+.integration-facts dd { font-size: 14.5px; min-width: 0; overflow-wrap: anywhere; }
+.integration-error-text { color: #F2B880; }
+.integration-note {
+  width: 100%; background: var(--black); border: 1px solid var(--border);
+  border-radius: 14px; padding: 14px 16px; font-size: 14px; line-height: 1.5;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.integration-env-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.integration-detail-actions {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px;
+}
+.integration-primary { min-width: 0; padding: 11px 24px; font-size: 14.5px; border-radius: 999px; }
+.integration-primary:disabled { opacity: 0.55; cursor: default; }
+.integration-detail-actions .btn-danger:disabled { opacity: 0.55; cursor: default; }
+.integration-link-row { justify-content: flex-start; margin-top: 4px; }
+
+/* Integration options: auto-saving rows */
+.option-list { display: flex; flex-direction: column; width: 100%; }
+.option-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  padding: 12px 0; border-top: 1px solid var(--border); cursor: pointer;
+}
+.option-row:first-child { border-top: 0; padding-top: 4px; }
+.option-label { font-size: 14.5px; font-weight: 550; }
+.option-select, .option-input {
+  padding: 9px 13px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--black); color: var(--white); font: inherit; font-size: 14px;
+  font-weight: 600; outline: none; max-width: 260px;
+}
+.option-select { cursor: pointer; }
+.option-input { width: 220px; font-weight: 500; }
+.option-input::placeholder { color: var(--muted); }
+.option-select:focus, .option-input:focus { border-color: var(--yellow); }
+.option-select:disabled { opacity: 0.55; cursor: default; }
+.switch {
+  flex-shrink: 0; width: 46px; height: 27px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--black);
+  padding: 2px; cursor: pointer; display: inline-flex; align-items: center;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.switch-thumb {
+  width: 21px; height: 21px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+.switch-on { background: var(--yellow); border-color: var(--yellow); }
+.switch-on .switch-thumb { transform: translateX(19px); background: var(--black); }
+.switch:disabled { opacity: 0.55; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .switch, .switch-thumb, .integration-card { transition: none; }
+}
 
 /* Screensaver: today's tasks, one list */
 .screensaver-list {

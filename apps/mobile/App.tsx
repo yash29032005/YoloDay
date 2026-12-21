@@ -4,6 +4,7 @@ import {
   Alert,
   Animated,
   AppState,
+  BackHandler,
   Image,
   Linking,
   Modal,
@@ -263,7 +264,6 @@ const STRINGS = {
     tomorrow: 'Tomorrow',
     countdownLabel: '{title} · {when}',
     syncIntegrations: 'Sync integrations',
-    integrationsNote: 'Connect a service to bring its items into your day. Slack: Connect installs YoloDay in your workspace; teammates run /yoloday and enter the link code below.',
     slackLinkPlaceholder: 'Slack link code',
     slackLink: 'Link Slack',
     slackLinked: 'Slack linked — /yoloday now adds to your day.',
@@ -273,6 +273,33 @@ const STRINGS = {
     notionNoDatabases: 'No databases shared yet. Disconnect, reconnect Notion and select your database page.',
     notionDatabaseSet: 'Notion database set.',
     notionDatabaseFailed: 'Could not set the Notion database. Try again.',
+    integrationsGridNote: 'Tap an app to connect it and set its options.',
+    reconnect: 'Reconnect',
+    needsReconnect: 'Needs reconnect',
+    integrationOptions: 'Options',
+    optionsSaved: 'Options saved.',
+    optionsSaveFailed: 'Could not save options. Try again.',
+    connectOnlyNote: '{label} is connect-only for now — items do not sync yet.',
+    slackDetailNote: 'Connect installs YoloDay in your workspace. Teammates run /yoloday and enter the link code below. Slack does not sync — /yoloday adds tasks directly.',
+    missingEnv: 'Missing on the server: {vars}',
+    lastSyncError: 'Last error: {error}',
+    jiraAssignedToMeOnly: 'Assigned to me only',
+    jiraOrderBy: 'Order by',
+    jiraOrderSla: 'SLA',
+    jiraOrderDue: 'Due',
+    jiraOrderUpdated: 'Updated',
+    includeDone: 'Include done',
+    jiraProjectFilter: 'Project filter',
+    jiraProjectFilterPlaceholder: 'ENG, OPS',
+    jiraProjectFilterHint: 'Project keys, comma separated. Leave blank for all projects.',
+    notionIncludeUndated: 'Include undated',
+    calendarRange: 'Events from',
+    calendarTodayOnly: 'Today only',
+    calendarNext7Days: 'Next 7 days',
+    calendarIncludeAllDay: 'Include all-day events',
+    slackDefaultTag: 'Default tag',
+    slackDefaultTagPlaceholder: 'slack',
+    slackDefaultDate: 'Default date',
     advanced: 'Advanced',
     webhook: 'Webhook & API',
     webhookNote: 'Add tasks from other apps with a private URL.',
@@ -513,7 +540,6 @@ const STRINGS = {
     tomorrow: 'कल',
     countdownLabel: '{title} · {when}',
     syncIntegrations: 'सिंक एकीकरण',
-    integrationsNote: 'सेवा जोड़कर उसके आइटम अपने दिन में लाएँ। Slack: Connect से YoloDay आपके workspace में लगेगा; साथी /yoloday चलाकर नीचे link code डालें।',
     slackLinkPlaceholder: 'Slack link code',
     slackLink: 'Slack जोड़ें',
     slackLinked: 'Slack जुड़ गया — /yoloday अब आपके दिन में जोड़ेगा।',
@@ -523,6 +549,33 @@ const STRINGS = {
     notionNoDatabases: 'अभी कोई डेटाबेस साझा नहीं है। डिस्कनेक्ट करके Notion फिर जोड़ें और अपना डेटाबेस पेज चुनें।',
     notionDatabaseSet: 'Notion डेटाबेस सेट हो गया।',
     notionDatabaseFailed: 'Notion डेटाबेस सेट नहीं हुआ। फिर प्रयास करें।',
+    integrationsGridNote: 'ऐप जोड़ने और उसके विकल्प सेट करने के लिए उस पर टैप करें।',
+    reconnect: 'फिर जोड़ें',
+    needsReconnect: 'फिर जोड़ना ज़रूरी है',
+    integrationOptions: 'विकल्प',
+    optionsSaved: 'विकल्प सहेजे गए।',
+    optionsSaveFailed: 'विकल्प सहेज नहीं सके। फिर प्रयास करें।',
+    connectOnlyNote: '{label} अभी केवल कनेक्ट होता है — आइटम अभी सिंक नहीं होते।',
+    slackDetailNote: 'Connect से YoloDay आपके workspace में लगेगा। साथी /yoloday चलाकर नीचे link code डालें। Slack सिंक नहीं होता — /yoloday सीधे कार्य जोड़ता है।',
+    missingEnv: 'सर्वर पर गायब है: {vars}',
+    lastSyncError: 'अंतिम त्रुटि: {error}',
+    jiraAssignedToMeOnly: 'केवल मुझे सौंपे गए',
+    jiraOrderBy: 'क्रम',
+    jiraOrderSla: 'SLA',
+    jiraOrderDue: 'नियत तारीख़',
+    jiraOrderUpdated: 'अपडेट',
+    includeDone: 'पूर्ण शामिल करें',
+    jiraProjectFilter: 'प्रोजेक्ट फ़िल्टर',
+    jiraProjectFilterPlaceholder: 'ENG, OPS',
+    jiraProjectFilterHint: 'प्रोजेक्ट कुंजियाँ, कॉमा से अलग। सभी प्रोजेक्ट के लिए खाली छोड़ें।',
+    notionIncludeUndated: 'बिना तारीख़ वाले शामिल करें',
+    calendarRange: 'इवेंट कब से',
+    calendarTodayOnly: 'केवल आज',
+    calendarNext7Days: 'अगले 7 दिन',
+    calendarIncludeAllDay: 'पूरे दिन के इवेंट शामिल करें',
+    slackDefaultTag: 'डिफ़ॉल्ट टैग',
+    slackDefaultTagPlaceholder: 'slack',
+    slackDefaultDate: 'डिफ़ॉल्ट तारीख़',
     advanced: 'उन्नत',
     webhook: 'Webhook और API',
     webhookNote: 'निजी URL से दूसरे ऐप से कार्य जोड़ें।',
@@ -1194,7 +1247,13 @@ function lockPinnedNote(notes: Note[]): string | undefined {
 //   GET    /api/integrations                 -> list with per-provider status
 //   POST   /api/integrations/:provider/connect    -> { authUrl }
 //   DELETE /api/integrations/:provider
-//   POST   /api/integrations/:provider/sync
+//   POST   /api/integrations/:provider/sync   (google-calendar/jira/notion)
+//   PUT    /api/integrations/:provider/options {options: partial}
+//          -> { ok, options, integration }
+// Status objects carry `options` (defaulted server-side), and may carry a
+// `needs_reconnect` status, a last-sync error, and missing-env names when
+// the provider is not configured. All of it is read defensively below, so
+// an older server without these fields still renders with local defaults.
 // Provider ids/status field names are matched defensively (aliases below),
 // and the server's own id is used for calls when it reports one.
 // ---------------------------------------------------------------------------
@@ -1203,17 +1262,86 @@ interface IntegrationDef {
   key: string;
   label: string;
   aliases: string[];
+  /** Brand mark: initial letter(s) on a colored rounded square (no assets). */
+  mark: string;
+  markBg: string;
+  markText: string;
 }
 
 const INTEGRATION_DEFS: IntegrationDef[] = [
-  { key: 'google-calendar', label: 'Google Calendar', aliases: ['googlecalendar', 'google', 'gcal'] },
-  { key: 'jira', label: 'Jira', aliases: ['jira', 'atlassianjira'] },
-  { key: 'slack', label: 'Slack', aliases: ['slack'] },
-  { key: 'confluence', label: 'Confluence', aliases: ['confluence', 'atlassianconfluence'] },
-  { key: 'notion', label: 'Notion', aliases: ['notion'] },
-  { key: 'github', label: 'GitHub', aliases: ['github'] },
-  { key: 'outlook', label: 'Outlook', aliases: ['outlook', 'microsoftoutlook', 'microsoft'] },
+  { key: 'google-calendar', label: 'Google Calendar', aliases: ['googlecalendar', 'google', 'gcal'], mark: 'G', markBg: '#4285F4', markText: '#FFFFFF' },
+  { key: 'jira', label: 'Jira', aliases: ['jira', 'atlassianjira'], mark: 'J', markBg: '#2684FF', markText: '#FFFFFF' },
+  { key: 'slack', label: 'Slack', aliases: ['slack'], mark: 'S', markBg: '#611F69', markText: '#FFFFFF' },
+  { key: 'confluence', label: 'Confluence', aliases: ['confluence', 'atlassianconfluence'], mark: 'C', markBg: '#1868DB', markText: '#FFFFFF' },
+  { key: 'notion', label: 'Notion', aliases: ['notion'], mark: 'N', markBg: '#FFFFFF', markText: '#0A0A0A' },
+  { key: 'github', label: 'GitHub', aliases: ['github'], mark: 'GH', markBg: '#24292F', markText: '#FFFFFF' },
+  { key: 'outlook', label: 'Outlook', aliases: ['outlook', 'microsoftoutlook', 'microsoft'], mark: 'O', markBg: '#0078D4', markText: '#FFFFFF' },
 ];
+
+/** Providers whose items actually sync; the rest are connect-only (Slack
+ *  adds tasks via /yoloday instead of syncing). */
+const SYNCABLE_INTEGRATIONS = new Set(['google-calendar', 'jira', 'notion']);
+const CONNECT_ONLY_INTEGRATIONS = new Set(['confluence', 'github', 'outlook']);
+
+/** Per-provider options; only the fields for that provider are present. */
+interface IntegrationOptions {
+  // jira
+  assignedToMeOnly?: boolean;
+  orderBy?: 'sla' | 'due' | 'updated';
+  projectFilter?: string;
+  // jira + notion
+  includeDone?: boolean;
+  // notion
+  includeUndated?: boolean;
+  // google-calendar
+  rangeDays?: 1 | 7;
+  includeAllDay?: boolean;
+  // slack
+  defaultTag?: string;
+  defaultDate?: 'today' | 'tomorrow';
+}
+
+function defaultIntegrationOptions(key: string): IntegrationOptions {
+  switch (key) {
+    case 'jira':
+      return { assignedToMeOnly: true, orderBy: 'sla', includeDone: false, projectFilter: '' };
+    case 'notion':
+      return { includeUndated: false, includeDone: false };
+    case 'google-calendar':
+      return { rangeDays: 1, includeAllDay: true };
+    case 'slack':
+      return { defaultTag: 'slack', defaultDate: 'today' };
+    default:
+      return {};
+  }
+}
+
+/** Validate a server options object over the defaults; junk is dropped. */
+function normalizeIntegrationOptions(key: string, raw: unknown): IntegrationOptions {
+  const options = defaultIntegrationOptions(key);
+  if (!raw || typeof raw !== 'object') return options;
+  const obj = raw as Record<string, unknown>;
+  if (key === 'jira') {
+    if (typeof obj.assignedToMeOnly === 'boolean') options.assignedToMeOnly = obj.assignedToMeOnly;
+    if (obj.orderBy === 'sla' || obj.orderBy === 'due' || obj.orderBy === 'updated') {
+      options.orderBy = obj.orderBy;
+    }
+    if (typeof obj.includeDone === 'boolean') options.includeDone = obj.includeDone;
+    if (typeof obj.projectFilter === 'string') options.projectFilter = obj.projectFilter;
+  } else if (key === 'notion') {
+    if (typeof obj.includeUndated === 'boolean') options.includeUndated = obj.includeUndated;
+    if (typeof obj.includeDone === 'boolean') options.includeDone = obj.includeDone;
+  } else if (key === 'google-calendar') {
+    if (obj.rangeDays === 1 || obj.rangeDays === 7) options.rangeDays = obj.rangeDays;
+    if (typeof obj.includeAllDay === 'boolean') options.includeAllDay = obj.includeAllDay;
+  } else if (key === 'slack') {
+    if (typeof obj.defaultTag === 'string') options.defaultTag = obj.defaultTag;
+    if (obj.defaultDate === 'today' || obj.defaultDate === 'tomorrow') {
+      options.defaultDate = obj.defaultDate;
+    }
+  }
+  return options;
+}
 
 interface IntegrationState {
   key: string;
@@ -1221,12 +1349,18 @@ interface IntegrationState {
   /** Id used in API paths; the server's own id when it reports one. */
   providerId: string;
   connected: boolean;
+  /** Server says the stored connection expired / must be redone. */
+  needsReconnect: boolean;
   /** false = server says this provider is not configured; null = unknown. */
   configured: boolean | null;
+  /** Env var names the server reports missing (not-configured providers). */
+  missingEnv: string[];
   lastSyncAt?: string;
+  lastError?: string;
   account?: string;
   notionDatabaseId?: string;
   notionDatabaseName?: string;
+  options: IntegrationOptions;
 }
 
 interface NotionDatabaseOption {
@@ -1240,8 +1374,15 @@ function defaultIntegrations(): IntegrationState[] {
     label: def.label,
     providerId: def.key,
     connected: false,
+    needsReconnect: false,
     configured: null,
+    missingEnv: [],
+    options: defaultIntegrationOptions(def.key),
   }));
+}
+
+function integrationDef(key: string): IntegrationDef {
+  return INTEGRATION_DEFS.find((def) => def.key === key) ?? INTEGRATION_DEFS[0];
 }
 
 function providerKeyFor(rawId: string): string | null {
@@ -1263,6 +1404,9 @@ function mergeIntegrations(
     const obj = data as Record<string, unknown>;
     if (Array.isArray(obj.integrations)) entries = obj.integrations;
     else if (Array.isArray(obj.providers)) entries = obj.providers;
+    else if (obj.integration && typeof obj.integration === 'object') {
+      entries = [obj.integration];
+    }
     else {
       entries = Object.entries(obj)
         .filter(([, value]) => value && typeof value === 'object')
@@ -1285,22 +1429,54 @@ function mergeIntegrations(
     const status = typeof obj.status === 'string' ? obj.status.toLowerCase() : '';
     if (typeof obj.connected === 'boolean') item.connected = obj.connected;
     else if (status) item.connected = status === 'connected' || status === 'active';
+    item.needsReconnect =
+      obj.needsReconnect === true ||
+      obj.needs_reconnect === true ||
+      status === 'needs_reconnect' ||
+      status === 'needs-reconnect' ||
+      status === 'reconnect_required' ||
+      status === 'expired';
+    // Missing-env names, however the server spells the field.
+    const missingRaw = [obj.missingEnv, obj.missingEnvVars, obj.missing, obj.missing_env].find(
+      (value) => Array.isArray(value) || typeof value === 'string',
+    );
+    item.missingEnv = (Array.isArray(missingRaw)
+      ? missingRaw.filter((value): value is string => typeof value === 'string' && value.length > 0)
+      : typeof missingRaw === 'string'
+        ? missingRaw.split(',').map((value) => value.trim()).filter(Boolean)
+        : []
+    ).slice(0, 8);
     if (typeof obj.configured === 'boolean') item.configured = obj.configured;
-    else if (status === 'not_configured' || status === 'not-configured' || status === 'unconfigured') {
+    else if (
+      status === 'not_configured' ||
+      status === 'not-configured' ||
+      status === 'unconfigured' ||
+      item.missingEnv.length > 0
+    ) {
       item.configured = false;
-    } else if (item.configured === null) {
+    } else {
+      // The server listed this provider with no not-configured signal.
       item.configured = true;
     }
     const lastSync = [obj.lastSyncAt, obj.lastSyncedAt, obj.last_sync_at].find(
       (value): value is string => typeof value === 'string' && value.length > 0,
     );
     if (lastSync) item.lastSyncAt = lastSync;
+    const lastError = [obj.lastError, obj.lastSyncError, obj.syncError, obj.errorMessage].find(
+      (value): value is string => typeof value === 'string' && value.length > 0,
+    );
+    item.lastError = lastError;
     const account = [obj.accountLabel, obj.accountEmail, obj.email, obj.account, obj.accountName].find(
       (value): value is string => typeof value === 'string' && value.length > 0,
     );
     if (account) item.account = account;
     if (typeof obj.notionDatabaseId === 'string') item.notionDatabaseId = obj.notionDatabaseId;
     if (typeof obj.notionDatabaseName === 'string') item.notionDatabaseName = obj.notionDatabaseName;
+    // Options are server-defaulted; an older server omits them, in which
+    // case the current (default or last-saved) values stand.
+    if (obj.options && typeof obj.options === 'object') {
+      item.options = normalizeIntegrationOptions(key, obj.options);
+    }
   }
   return INTEGRATION_DEFS.map((def) => byKey.get(def.key) ?? current.find((i) => i.key === def.key)!);
 }
@@ -1325,18 +1501,21 @@ function Toggle({
   on,
   onPress,
   styles,
+  disabled,
 }: {
   on: boolean;
   onPress: () => void;
   styles: ReturnType<typeof makeStyles>;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       hitSlop={8}
       accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
-      style={[styles.toggle, on && styles.toggleOn]}
+      accessibilityState={{ checked: on, disabled: !!disabled }}
+      style={[styles.toggle, on && styles.toggleOn, disabled && styles.pressed]}
     >
       <View style={[styles.toggleKnob, on && styles.toggleKnobOn]} />
     </Pressable>
@@ -1450,6 +1629,12 @@ export default function App() {
   const [integrationsUnavailable, setIntegrationsUnavailable] = useState(false);
   const [slackLinkCode, setSlackLinkCode] = useState('');
   const [notionDatabases, setNotionDatabases] = useState<NotionDatabaseOption[] | null>(null);
+  // Integrations grid -> per-app detail sub-screen (null = grid in Settings).
+  const [integrationDetailKey, setIntegrationDetailKey] = useState<string | null>(null);
+  const [optionsBusy, setOptionsBusy] = useState<string | null>(null);
+  // Text-option drafts, seeded when the detail opens, saved on blur/submit.
+  const [jiraProjectFilterDraft, setJiraProjectFilterDraft] = useState('');
+  const [slackDefaultTagDraft, setSlackDefaultTagDraft] = useState('');
   // Generic webhook (Settings > Advanced, collapsed by default): the full
   // URL lives only in memory right after create/rotate, never persisted.
   const [webhook, setWebhook] = useState<{
@@ -1758,8 +1943,15 @@ export default function App() {
     setAuthInfo(null);
     connectPollRef.current += 1;
     setIntegrations(defaultIntegrations());
+    integrationsRef.current = defaultIntegrations();
     setIntegrationsError(null);
     setIntegrationsUnavailable(false);
+    setIntegrationDetailKey(null);
+    setOptionsBusy(null);
+    setSlackLinkCode('');
+    setNotionDatabases(null);
+    setJiraProjectFilterDraft('');
+    setSlackDefaultTagDraft('');
     setDetailId(null);
     setMoveId(null);
     setEditingName(false);
@@ -2646,6 +2838,21 @@ export default function App() {
   useEffect(() => {
     integrationsRef.current = integrations;
   }, [integrations]);
+
+  // Leaving Settings closes any integration detail sub-screen.
+  useEffect(() => {
+    if (page !== 'settings') setIntegrationDetailKey(null);
+  }, [page]);
+
+  // Android hardware back returns from an integration detail to the grid.
+  useEffect(() => {
+    if (!integrationDetailKey) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setIntegrationDetailKey(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [integrationDetailKey]);
 
   // Fresh integration status every time Settings opens.
   useEffect(() => {
@@ -3755,7 +3962,8 @@ export default function App() {
           await new Promise((resolve) => setTimeout(resolve, 3000));
           if (connectPollRef.current !== pollId || tokenRef.current !== token) return;
           const merged = await loadIntegrations();
-          if (merged?.find((i) => i.key === item.key)?.connected) {
+          const now = merged?.find((i) => i.key === item.key);
+          if (now?.connected && !now.needsReconnect) {
             showToast(`${item.label}: ${t.connected}.`);
             void pullTasks(token);
             void pullTags(token);
@@ -3767,7 +3975,8 @@ export default function App() {
         showToast(t.couldNotOpen.replace('{url}', authUrl), 'error');
       });
       const merged = await loadIntegrations();
-      if (merged?.find((i) => i.key === item.key)?.connected) {
+      const now = merged?.find((i) => i.key === item.key);
+      if (now?.connected && !now.needsReconnect) {
         showToast(`${item.label}: ${t.connected}.`);
         void pullTasks(token);
         void pullTags(token);
@@ -3869,7 +4078,7 @@ export default function App() {
       setIntegrations((v) =>
         v.map((i) =>
           i.key === item.key
-            ? { ...i, connected: false, account: undefined, notionDatabaseId: undefined, notionDatabaseName: undefined }
+            ? { ...i, connected: false, needsReconnect: false, lastError: undefined, account: undefined, notionDatabaseId: undefined, notionDatabaseName: undefined }
             : i,
         ),
       );
@@ -3934,6 +4143,74 @@ export default function App() {
     }
   };
 
+  /** Open an app's detail sub-screen, seeding its text-option drafts. */
+  const openIntegrationDetail = (item: IntegrationState) => {
+    setJiraProjectFilterDraft(item.options.projectFilter ?? '');
+    setSlackDefaultTagDraft(item.options.defaultTag ?? 'slack');
+    setIntegrationDetailKey(item.key);
+  };
+
+  /**
+   * Auto-save one options change: optimistic local update, then
+   * PUT /api/integrations/:provider/options {options: partial}. The
+   * response's options/integration (when sent) replace the optimistic
+   * values; on failure the previous options are restored. Toast either way.
+   */
+  const saveIntegrationOptions = async (
+    item: IntegrationState,
+    partial: IntegrationOptions,
+  ) => {
+    const token = tokenRef.current;
+    if (!token || optionsBusy) return;
+    const previous =
+      integrationsRef.current.find((i) => i.key === item.key)?.options ?? item.options;
+    // No-op (e.g. blur right after submit, or tapping the selected chip).
+    const entries = Object.entries(partial) as [keyof IntegrationOptions, unknown][];
+    if (entries.every(([key, value]) => previous[key] === value)) return;
+    const optimistic = { ...previous, ...partial };
+    const applyOptions = (options: IntegrationOptions) => {
+      setIntegrations((v) =>
+        v.map((i) => (i.key === item.key ? { ...i, options } : i)),
+      );
+      integrationsRef.current = integrationsRef.current.map((i) =>
+        i.key === item.key ? { ...i, options } : i,
+      );
+    };
+    applyOptions(optimistic);
+    setOptionsBusy(item.key);
+    try {
+      const { status, data } = await apiFetch(
+        `/api/integrations/${encodeURIComponent(item.providerId)}/options`,
+        { method: 'PUT', token, body: { options: partial } },
+      );
+      if (tokenRef.current !== token) return;
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        applyOptions(previous);
+        showToast(friendlyApiError(data, t.optionsSaveFailed), 'error');
+        return;
+      }
+      if (data?.integration && typeof data.integration === 'object') {
+        const merged = mergeIntegrations(integrationsRef.current, data);
+        integrationsRef.current = merged;
+        setIntegrations(merged);
+      } else if (data?.options && typeof data.options === 'object') {
+        applyOptions(normalizeIntegrationOptions(item.key, data.options));
+      }
+      showToast(t.optionsSaved);
+    } catch {
+      if (tokenRef.current === token) {
+        applyOptions(previous);
+        showToast(networkError, 'error');
+      }
+    } finally {
+      setOptionsBusy(null);
+    }
+  };
+
   const selectedTasks = sortDayTasks(tasks.filter((task) => task.date === selectedDate));
   const todayTasks = sortDayTasks(tasks.filter((task) => task.date === todayKey));
   const done = selectedTasks.filter((task) => task.done).length;
@@ -3943,6 +4220,9 @@ export default function App() {
   const sortedCountdowns = sortCountdowns(countdowns, todayKey);
   const previewCountdownLabel = lockCountdownLabel(countdowns, t, todayKey);
   const previewPinnedNote = lockPinnedNote(notes);
+  const integrationDetail = integrationDetailKey
+    ? integrations.find((i) => i.key === integrationDetailKey)
+    : undefined;
   const detailTask = detailId ? tasks.find((task) => task.id === detailId) : undefined;
   const moveTaskItem = moveId ? tasks.find((task) => task.id === moveId) : undefined;
   const sortedTagDefs = sortTagDefs(tagDefs);
@@ -4421,6 +4701,443 @@ export default function App() {
     );
   }
 
+  // --- Integrations grid + detail (Settings) -------------------------------
+  const integrationStatusOf = (item: IntegrationState) => {
+    const notConfigured = item.configured === false || integrationsUnavailable;
+    if (item.needsReconnect) {
+      return { notConfigured, label: t.needsReconnect, dotStyle: styles.statusDotAmber };
+    }
+    if (item.connected) {
+      return { notConfigured, label: t.connected, dotStyle: styles.statusDotGreen };
+    }
+    if (notConfigured) {
+      return { notConfigured, label: t.notConfigured, dotStyle: styles.statusDotGray };
+    }
+    return { notConfigured, label: t.notConnected, dotStyle: styles.statusDotGray };
+  };
+
+  const renderIntegrationMark = (item: IntegrationState, large?: boolean) => {
+    const def = integrationDef(item.key);
+    return (
+      <View
+        style={[
+          large ? styles.integrationMarkLarge : styles.integrationMark,
+          { backgroundColor: def.markBg },
+        ]}
+      >
+        <Text
+          style={[
+            large ? styles.integrationMarkTextLarge : styles.integrationMarkText,
+            { color: def.markText },
+          ]}
+        >
+          {def.mark}
+        </Text>
+      </View>
+    );
+  };
+
+  const renderIntegrationCard = (item: IntegrationState) => {
+    const status = integrationStatusOf(item);
+    return (
+      <Pressable
+        key={item.key}
+        onPress={() => openIntegrationDetail(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.label}, ${status.label}`}
+        style={({ pressed }) => [styles.integrationCard, pressed && styles.pressed]}
+      >
+        <View style={styles.integrationCardTop}>
+          {renderIntegrationMark(item)}
+          <Text style={styles.chevron}>›</Text>
+        </View>
+        <Text style={styles.integrationCardName} numberOfLines={2}>
+          {item.label}
+        </Text>
+        <View style={styles.integrationStatusRow}>
+          <View style={[styles.statusDot, status.dotStyle]} />
+          <Text style={styles.integrationCardStatus} numberOfLines={1}>
+            {status.label}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  };
+
+  const renderOptionToggle = (
+    label: string,
+    on: boolean,
+    onToggle: () => void,
+    last?: boolean,
+  ) => (
+    <View style={[styles.integrationOptionRow, !last && styles.rowDivider]}>
+      <Text style={styles.rowTitle}>{label}</Text>
+      <Toggle
+        styles={styles}
+        on={on}
+        disabled={optionsBusy !== null}
+        onPress={onToggle}
+      />
+    </View>
+  );
+
+  const renderOptionChip = (
+    key: string,
+    label: string,
+    selected: boolean,
+    onPress: () => void,
+  ) => (
+    <Pressable
+      key={key}
+      onPress={onPress}
+      disabled={optionsBusy !== null}
+      accessibilityRole="radio"
+      accessibilityState={{ selected, disabled: optionsBusy !== null }}
+      style={({ pressed }) => [
+        styles.chip,
+        selected && styles.chipOn,
+        (pressed || optionsBusy !== null) && styles.pressed,
+      ]}
+    >
+      <Text style={[styles.chipText, selected && styles.chipTextOn]}>{label}</Text>
+    </Pressable>
+  );
+
+  const renderIntegrationOptions = (item: IntegrationState) => {
+    const o: IntegrationOptions = {
+      ...defaultIntegrationOptions(item.key),
+      ...item.options,
+    };
+    const save = (partial: IntegrationOptions) =>
+      void saveIntegrationOptions(item, partial);
+    if (item.key === 'jira') {
+      const saveProjectFilter = () => {
+        const normalized = [
+          ...new Set(
+            jiraProjectFilterDraft
+              .split(',')
+              .map((value) => value.trim().toUpperCase())
+              .filter(Boolean),
+          ),
+        ].join(', ');
+        setJiraProjectFilterDraft(normalized);
+        save({ projectFilter: normalized });
+      };
+      return (
+        <Section label={t.integrationOptions} styles={styles}>
+          {renderOptionToggle(t.jiraAssignedToMeOnly, !!o.assignedToMeOnly, () =>
+            save({ assignedToMeOnly: !o.assignedToMeOnly }),
+          )}
+          <View style={[styles.integrationOptionBlock, styles.rowDivider]}>
+            <Text style={styles.integrationOptionLabel}>{t.jiraOrderBy}</Text>
+            <View style={styles.chips}>
+              {renderOptionChip('sla', t.jiraOrderSla, o.orderBy === 'sla', () =>
+                save({ orderBy: 'sla' }),
+              )}
+              {renderOptionChip('due', t.jiraOrderDue, o.orderBy === 'due', () =>
+                save({ orderBy: 'due' }),
+              )}
+              {renderOptionChip('updated', t.jiraOrderUpdated, o.orderBy === 'updated', () =>
+                save({ orderBy: 'updated' }),
+              )}
+            </View>
+          </View>
+          {renderOptionToggle(t.includeDone, !!o.includeDone, () =>
+            save({ includeDone: !o.includeDone }),
+          )}
+          <View style={styles.integrationOptionBlock}>
+            <Text style={styles.integrationOptionLabel}>{t.jiraProjectFilter}</Text>
+            <TextInput
+              value={jiraProjectFilterDraft}
+              onChangeText={setJiraProjectFilterDraft}
+              onBlur={saveProjectFilter}
+              onSubmitEditing={saveProjectFilter}
+              placeholder={t.jiraProjectFilterPlaceholder}
+              placeholderTextColor={c.faint}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="done"
+              editable={optionsBusy === null}
+              style={[styles.input, styles.integrationOptionInput]}
+            />
+            <Text style={styles.integrationStatus}>{t.jiraProjectFilterHint}</Text>
+          </View>
+        </Section>
+      );
+    }
+    if (item.key === 'notion') {
+      return (
+        <Section label={t.integrationOptions} styles={styles}>
+          {renderOptionToggle(t.notionIncludeUndated, !!o.includeUndated, () =>
+            save({ includeUndated: !o.includeUndated }),
+          )}
+          {renderOptionToggle(
+            t.includeDone,
+            !!o.includeDone,
+            () => save({ includeDone: !o.includeDone }),
+            true,
+          )}
+        </Section>
+      );
+    }
+    if (item.key === 'google-calendar') {
+      return (
+        <Section label={t.integrationOptions} styles={styles}>
+          <View style={[styles.integrationOptionBlock, styles.rowDivider]}>
+            <Text style={styles.integrationOptionLabel}>{t.calendarRange}</Text>
+            <View style={styles.chips}>
+              {renderOptionChip('1', t.calendarTodayOnly, o.rangeDays === 1, () =>
+                save({ rangeDays: 1 }),
+              )}
+              {renderOptionChip('7', t.calendarNext7Days, o.rangeDays === 7, () =>
+                save({ rangeDays: 7 }),
+              )}
+            </View>
+          </View>
+          {renderOptionToggle(
+            t.calendarIncludeAllDay,
+            !!o.includeAllDay,
+            () => save({ includeAllDay: !o.includeAllDay }),
+            true,
+          )}
+        </Section>
+      );
+    }
+    if (item.key === 'slack') {
+      const saveDefaultTag = () => {
+        const normalized = normalizeTagName(slackDefaultTagDraft) || 'slack';
+        setSlackDefaultTagDraft(normalized);
+        save({ defaultTag: normalized });
+      };
+      return (
+        <Section label={t.integrationOptions} styles={styles}>
+          <View style={[styles.integrationOptionBlock, styles.rowDivider]}>
+            <Text style={styles.integrationOptionLabel}>{t.slackDefaultTag}</Text>
+            <TextInput
+              value={slackDefaultTagDraft}
+              onChangeText={setSlackDefaultTagDraft}
+              onBlur={saveDefaultTag}
+              onSubmitEditing={saveDefaultTag}
+              placeholder={t.slackDefaultTagPlaceholder}
+              placeholderTextColor={c.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="done"
+              editable={optionsBusy === null}
+              style={[styles.input, styles.integrationOptionInput]}
+            />
+          </View>
+          <View style={styles.integrationOptionBlock}>
+            <Text style={styles.integrationOptionLabel}>{t.slackDefaultDate}</Text>
+            <View style={styles.chips}>
+              {renderOptionChip('today', t.today, o.defaultDate === 'today', () =>
+                save({ defaultDate: 'today' }),
+              )}
+              {renderOptionChip('tomorrow', t.tomorrow, o.defaultDate === 'tomorrow', () =>
+                save({ defaultDate: 'tomorrow' }),
+              )}
+            </View>
+          </View>
+        </Section>
+      );
+    }
+    return null;
+  };
+
+  const renderIntegrationDetail = (item: IntegrationState) => {
+    const status = integrationStatusOf(item);
+    const busy = integrationsBusy === item.key;
+    const anyBusy = integrationsBusy !== null;
+    const showConnect = !item.connected || item.needsReconnect;
+    const showSync =
+      item.connected && !item.needsReconnect && SYNCABLE_INTEGRATIONS.has(item.key);
+    const showDisconnect = item.connected || item.needsReconnect;
+    const statusLines: string[] = [];
+    if ((item.connected || item.needsReconnect) && item.lastSyncAt) {
+      statusLines.push(
+        t.lastSynced.replace(
+          '{date}',
+          new Date(item.lastSyncAt).toLocaleDateString(localeFor(lang), {
+            day: 'numeric',
+            month: 'short',
+          }),
+        ),
+      );
+    }
+    if (item.lastError) {
+      statusLines.push(t.lastSyncError.replace('{error}', item.lastError));
+    }
+    if (status.notConfigured) {
+      statusLines.push(
+        item.missingEnv.length > 0
+          ? t.missingEnv.replace('{vars}', item.missingEnv.join(', '))
+          : t.notConfigured,
+      );
+    }
+    if (CONNECT_ONLY_INTEGRATIONS.has(item.key)) {
+      statusLines.push(t.connectOnlyNote.replace('{label}', item.label));
+    }
+    if (item.key === 'slack') statusLines.push(t.slackDetailNote);
+    return (
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.settingsHeader}>
+          <Pressable
+            onPress={() => setIntegrationDetailKey(null)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={t.back}
+            style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}
+          >
+            <Text style={styles.backArrow}>←</Text>
+            <Text style={styles.integrationDetailBack}>{t.back}</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.integrationHero}>
+          {renderIntegrationMark(item, true)}
+          <View style={styles.integrationText}>
+            <Text style={styles.integrationHeroName}>{item.label}</Text>
+            <View style={styles.integrationStatusRow}>
+              <View style={[styles.statusDot, status.dotStyle]} />
+              <Text style={[styles.integrationStatus, styles.integrationHeroStatus]} numberOfLines={1}>
+                {status.label}
+                {(item.connected || item.needsReconnect) && item.account
+                  ? ` · ${item.account}`
+                  : ''}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.integrationActions}>
+          {showConnect ? (
+            <Pressable
+              onPress={() => void connectIntegration(item)}
+              disabled={status.notConfigured || anyBusy}
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                (pressed || status.notConfigured || anyBusy) && styles.pressed,
+              ]}
+            >
+              <Text style={styles.primaryBtnText}>
+                {busy ? '…' : item.needsReconnect ? t.reconnect : t.connect}
+              </Text>
+            </Pressable>
+          ) : null}
+          {showSync ? (
+            <Pressable
+              onPress={() => void syncIntegration(item)}
+              disabled={anyBusy}
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                (pressed || anyBusy) && styles.pressed,
+              ]}
+            >
+              <Text style={styles.primaryBtnText}>{busy ? '…' : t.syncNow}</Text>
+            </Pressable>
+          ) : null}
+          {showDisconnect ? (
+            <Pressable
+              onPress={() => void disconnectIntegration(item)}
+              disabled={anyBusy}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                (pressed || anyBusy) && styles.pressed,
+              ]}
+            >
+              <Text style={styles.secondaryBtnText}>{t.disconnect}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {statusLines.length > 0 ? (
+          <View style={styles.sectionCard}>
+            <View style={styles.integrationStatusBox}>
+              {statusLines.map((line, i) => (
+                <Text key={i} style={styles.integrationStatusLine}>
+                  {line}
+                </Text>
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {integrationsError ? (
+          <Text style={styles.integrationsError}>{integrationsError}</Text>
+        ) : null}
+
+        {item.key === 'notion' && item.connected && !item.needsReconnect ? (
+          <Section label={t.notionChooseDatabase} styles={styles}>
+            <View style={styles.webhookBox}>
+              <Text style={styles.integrationStatus}>{t.notionChooseHint}</Text>
+              {notionDatabases === null ? (
+                <Text style={styles.integrationStatus}>…</Text>
+              ) : notionDatabases.length === 0 ? (
+                <Text style={styles.integrationStatus}>{t.notionNoDatabases}</Text>
+              ) : (
+                notionDatabases.map((db) => {
+                  const selected = item.notionDatabaseId === db.id;
+                  return (
+                    <Pressable
+                      key={db.id}
+                      onPress={() => void selectNotionDatabase(db)}
+                      disabled={anyBusy}
+                      style={({ pressed }) => [
+                        styles.smallBtn,
+                        selected && styles.smallBtnPrimary,
+                        (pressed || anyBusy) && styles.pressed,
+                      ]}
+                    >
+                      <Text
+                        style={
+                          selected ? styles.smallBtnPrimaryText : styles.smallBtnText
+                        }
+                      >
+                        {selected ? `✓ ${db.name}` : db.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })
+              )}
+            </View>
+          </Section>
+        ) : null}
+
+        {item.key === 'slack' ? (
+          <View style={styles.sectionCard}>
+            <View style={styles.integrationSlackLinkRow}>
+              <TextInput
+                value={slackLinkCode}
+                onChangeText={(v) => setSlackLinkCode(v.toUpperCase())}
+                placeholder={t.slackLinkPlaceholder}
+                placeholderTextColor={c.faint}
+                autoCapitalize="characters"
+                style={[styles.input, styles.slackLinkInput]}
+              />
+              <Pressable
+                onPress={() => void linkSlack()}
+                disabled={!slackLinkCode.trim() || anyBusy}
+                style={({ pressed }) => [
+                  styles.smallBtn,
+                  styles.smallBtnPrimary,
+                  (pressed || !slackLinkCode.trim() || anyBusy) && styles.pressed,
+                ]}
+              >
+                <Text style={styles.smallBtnPrimaryText}>
+                  {busy ? '…' : t.slackLink}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        {renderIntegrationOptions(item)}
+      </ScrollView>
+    );
+  };
+
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
@@ -4891,7 +5608,11 @@ export default function App() {
         </ScrollView>
       )}
 
-      {page === 'settings' && (
+      {page === 'settings' && integrationDetail
+        ? renderIntegrationDetail(integrationDetail)
+        : null}
+
+      {page === 'settings' && !integrationDetail && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.settingsHeader}>
             <Pressable onPress={() => setPage('today')} hitSlop={10} style={styles.backRow}>
@@ -5066,146 +5787,16 @@ export default function App() {
           <Text style={styles.sectionNote}>{t.widgetGuide}</Text>
           <Text style={styles.sectionNote}>{t.screensaverGuide}</Text>
 
-          <Section label={t.syncIntegrations} styles={styles}>
-            {integrations.map((item, i) => {
-              const busy = integrationsBusy === item.key;
-              const notConfigured = item.configured === false || integrationsUnavailable;
-              return (
-                <View
-                  key={item.key}
-                  style={[
-                    styles.integrationRow,
-                    i < integrations.length - 1 && styles.rowDivider,
-                  ]}
-                >
-                  <View style={styles.integrationText}>
-                    <Text style={styles.rowTitle}>{item.label}</Text>
-                    <Text style={styles.integrationStatus}>
-                      {item.connected
-                        ? `${t.connected}${item.account ? ` · ${item.account}` : ''}${
-                            item.lastSyncAt
-                              ? ` · ${t.lastSynced.replace(
-                                  '{date}',
-                                  new Date(item.lastSyncAt).toLocaleDateString(localeFor(lang), {
-                                    day: 'numeric',
-                                    month: 'short',
-                                  }),
-                                )}`
-                              : ''
-                          }`
-                        : notConfigured
-                          ? t.notConfigured
-                          : t.notConnected}
-                    </Text>
-                  </View>
-                  {item.connected ? (
-                    <View style={styles.integrationBtns}>
-                      {item.key !== 'slack' ? (
-                      <Pressable
-                        onPress={() => void syncIntegration(item)}
-                        disabled={busy || integrationsBusy !== null}
-                        style={({ pressed }) => [
-                          styles.smallBtn,
-                          styles.smallBtnPrimary,
-                          (pressed || integrationsBusy !== null) && styles.pressed,
-                        ]}
-                      >
-                        <Text style={styles.smallBtnPrimaryText}>
-                          {busy ? '…' : t.syncNow}
-                        </Text>
-                      </Pressable>
-                      ) : null}
-                      <Pressable
-                        onPress={() => void disconnectIntegration(item)}
-                        disabled={integrationsBusy !== null}
-                        style={({ pressed }) => [
-                          styles.smallBtn,
-                          (pressed || integrationsBusy !== null) && styles.pressed,
-                        ]}
-                      >
-                        <Text style={styles.smallBtnText}>{t.disconnect}</Text>
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <Pressable
-                      onPress={() => void connectIntegration(item)}
-                      disabled={notConfigured || integrationsBusy !== null}
-                      style={({ pressed }) => [
-                        styles.smallBtn,
-                        styles.smallBtnPrimary,
-                        (pressed || notConfigured || integrationsBusy !== null) &&
-                          styles.pressed,
-                      ]}
-                    >
-                      <Text style={styles.smallBtnPrimaryText}>
-                        {busy ? '…' : t.connect}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              );
-            })}
-          </Section>
-          {integrations.find((i) => i.key === 'notion')?.connected ? (
-            <Section label={t.notionChooseDatabase} styles={styles}>
-              <View style={styles.webhookBox}>
-                <Text style={styles.integrationStatus}>{t.notionChooseHint}</Text>
-                {notionDatabases === null ? (
-                  <Text style={styles.integrationStatus}>…</Text>
-                ) : notionDatabases.length === 0 ? (
-                  <Text style={styles.integrationStatus}>{t.notionNoDatabases}</Text>
-                ) : (
-                  notionDatabases.map((db) => {
-                    const selected =
-                      integrations.find((i) => i.key === 'notion')?.notionDatabaseId === db.id;
-                    return (
-                      <Pressable
-                        key={db.id}
-                        onPress={() => void selectNotionDatabase(db)}
-                        disabled={integrationsBusy !== null}
-                        style={({ pressed }) => [
-                          styles.smallBtn,
-                          selected && styles.smallBtnPrimary,
-                          (pressed || integrationsBusy !== null) && styles.pressed,
-                        ]}
-                      >
-                        <Text style={selected ? styles.smallBtnPrimaryText : styles.smallBtnText}>
-                          {selected ? `✓ ${db.name}` : db.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })
-                )}
-              </View>
-            </Section>
-          ) : null}
-          <View style={styles.slackLinkRow}>
-            <TextInput
-              value={slackLinkCode}
-              onChangeText={(v) => setSlackLinkCode(v.toUpperCase())}
-              placeholder={t.slackLinkPlaceholder}
-              placeholderTextColor={c.faint}
-              autoCapitalize="characters"
-              style={[styles.input, styles.slackLinkInput]}
-            />
-            <Pressable
-              onPress={() => void linkSlack()}
-              disabled={!slackLinkCode.trim() || integrationsBusy !== null}
-              style={({ pressed }) => [
-                styles.smallBtn, styles.smallBtnPrimary,
-                (pressed || !slackLinkCode.trim() || integrationsBusy !== null) && styles.pressed,
-              ]}
-            >
-              <Text style={styles.smallBtnPrimaryText}>
-                {integrationsBusy === 'slack' ? '…' : t.slackLink}
-              </Text>
-            </Pressable>
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>{t.syncIntegrations}</Text>
+            <View style={styles.integrationGrid}>
+              {integrations.map((item) => renderIntegrationCard(item))}
+            </View>
           </View>
-          <Text style={styles.sectionNote}>{t.integrationsNote}</Text>
+          <Text style={styles.sectionNote}>{t.integrationsGridNote}</Text>
           {integrationsError ? (
             <Text style={styles.integrationsError}>{integrationsError}</Text>
           ) : null}
-
 
           <Section label={t.advanced} styles={styles}>
             <Pressable
@@ -6081,7 +6672,6 @@ function makeStyles(c: Palette) {
       transform: [{ translateX: -22 }],
     },
     addRow: { flexDirection: 'row', gap: 10 },
-    slackLinkRow: { flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 12 },
     slackLinkInput: { textTransform: 'uppercase' },
     input: {
       flex: 1,
@@ -6307,12 +6897,66 @@ function makeStyles(c: Palette) {
     smallBtnPrimary: { backgroundColor: c.yellow, borderColor: c.yellow },
     smallBtnText: { fontSize: 14, fontWeight: '600', color: c.text },
     smallBtnPrimaryText: { fontSize: 14, fontWeight: '700', color: c.onYellow },
-    integrationRow: {
-      flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13,
-    },
     integrationText: { flex: 1, gap: 2 },
     integrationStatus: { fontSize: 13, color: c.muted },
     integrationBtns: { flexDirection: 'row', gap: 8 },
+    // Settings > Integrations: 2-column app grid, tap opens the detail.
+    integrationGrid: {
+      flexDirection: 'row', flexWrap: 'wrap',
+      justifyContent: 'space-between', rowGap: 12,
+    },
+    integrationCard: {
+      width: '48%', minHeight: 122,
+      backgroundColor: c.card, borderRadius: 18,
+      borderWidth: 1, borderColor: c.border,
+      padding: 14, gap: 10,
+      shadowColor: c.shadow, shadowOpacity: 0.04, shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 }, elevation: 1,
+    },
+    integrationCardTop: {
+      flexDirection: 'row', alignItems: 'flex-start',
+      justifyContent: 'space-between',
+    },
+    integrationCardName: { flex: 1, fontSize: 16, fontWeight: '600', color: c.text },
+    integrationCardStatus: { flex: 1, fontSize: 13, color: c.muted },
+    integrationMark: {
+      width: 40, height: 40, borderRadius: 11,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    integrationMarkText: { fontSize: 17, fontWeight: '800' },
+    integrationMarkLarge: {
+      width: 56, height: 56, borderRadius: 15,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    integrationMarkTextLarge: { fontSize: 24, fontWeight: '800' },
+    integrationStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    statusDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+    statusDotGreen: { backgroundColor: '#30D158' },
+    statusDotAmber: { backgroundColor: '#FF9F0A' },
+    statusDotGray: { backgroundColor: 'rgba(255,255,255,0.35)' },
+    // Integration detail sub-screen.
+    integrationDetailBack: { fontSize: 17, fontWeight: '600', color: c.text },
+    integrationHero: {
+      flexDirection: 'row', alignItems: 'center', gap: 16,
+      backgroundColor: c.card, borderRadius: 20,
+      borderWidth: 1, borderColor: c.border, padding: 18,
+      shadowColor: c.shadow, shadowOpacity: 0.04, shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 }, elevation: 1,
+    },
+    integrationHeroName: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3, color: c.text },
+    integrationHeroStatus: { flex: 1 },
+    integrationActions: { gap: 10 },
+    integrationStatusBox: { paddingVertical: 14, gap: 8 },
+    integrationStatusLine: { fontSize: 14, lineHeight: 20, color: c.muted },
+    integrationSlackLinkRow: {
+      flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 12,
+    },
+    integrationOptionRow: {
+      flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14,
+    },
+    integrationOptionBlock: { paddingVertical: 14, gap: 10 },
+    integrationOptionLabel: { fontSize: 16, color: c.text },
+    integrationOptionInput: { flexGrow: 0, alignSelf: 'stretch', minHeight: 48 },
     webhookBox: { paddingVertical: 14, gap: 10 },
     // Settings > Advanced > Webhook & API (collapsed row + expanded body).
     webhookDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.yellow },

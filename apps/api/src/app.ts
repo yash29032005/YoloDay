@@ -37,6 +37,7 @@ import {
   Language,
   IntegrationRecord,
   loadCountdowns,
+  loadIntegrationOptions,
   loadIntegrations,
   loadNotes,
   loadOrders,
@@ -48,6 +49,7 @@ import {
   loadWebhooks,
   publicUser,
   saveCountdowns,
+  saveIntegrationOptions,
   saveIntegrations,
   saveNotes,
   saveOrders,
@@ -105,6 +107,12 @@ import {
   resolveProvider,
   signIntegrationState,
 } from './integrations';
+import {
+  IntegrationOptions,
+  optionsForUser,
+  SlackIntegrationOptions,
+  validateIntegrationOptions,
+} from './integrationOptions';
 import {
   cacheIntegrationState,
   clearIntegrationCache,
@@ -736,7 +744,15 @@ app.post(
       if (!user) {
         return ephemeral('Your linked YoloDay account no longer exists. Disconnect Slack in YoloDay Settings and link again.');
       }
-      const input = parseHookPayload(form, user.timezone, null);
+      // The linked account's Slack options (default tag/date);
+      // settable in Settings even for link-code members, who have
+      // no integration record.
+      const slackOptions = optionsForUser(
+        await loadIntegrationOptions(),
+        user.id,
+        'slack',
+      ) as SlackIntegrationOptions;
+      const input = parseHookPayload(form, user.timezone, null, slackOptions);
       if (!input) {
         return ephemeral('Usage: /yoloday <task> [today|tomorrow] [#tag] — e.g. /yoloday buy milk tomorrow #home');
       }
@@ -756,7 +772,7 @@ app.post(
       if (!deduped || counts.updated > 0) {
         const updatedAt = new Date().toISOString();
         all[user.id] = { tasks, updatedAt };
-        // Registry entries for the new task's tags (slack + #tags),
+        // Registry entries for the new task's tags (default tag + #tags),
         // broadcast before tasks-updated so clients can colour it.
         await autoRegisterTaskTags(user.id, incoming.tags);
         broadcastTasksUpdated(user.id, {
@@ -2385,7 +2401,8 @@ function integrationCallbackUrl(req: Request, provider: IntegrationProvider): st
 function integrationStatus(
   provider: IntegrationProvider,
   record: IntegrationRecord | undefined,
-  slackLink?: SlackLinkRecord,
+  slackLink: SlackLinkRecord | undefined,
+  options: IntegrationOptions,
 ) {
   const missingEnv = missingEnvFor(provider);
   const configured = missingEnv.length === 0;
@@ -2425,7 +2442,18 @@ function integrationStatus(
      * picked yet; sync then asks the user to choose one). */
     notionDatabaseId: record?.notionDatabaseId ?? null,
     notionDatabaseName: record?.notionDatabaseName ?? null,
+    /** Per-user options, always fully defaulted (integrationOptions.ts).
+     * Kept on disconnect and settable before connecting. */
+    options,
   };
+}
+
+/** One user's options for one provider, fully defaulted. */
+async function userIntegrationOptions(
+  userId: string,
+  provider: IntegrationProvider,
+): Promise<IntegrationOptions> {
+  return optionsForUser(await loadIntegrationOptions(), userId, provider.id);
 }
 
 function integrationNotConfigured(res: Response, provider: IntegrationProvider) {
@@ -2462,6 +2490,7 @@ app.get('/api/integrations', requireAuth, async (req: AuthedRequest, res, next) 
     const records = await loadIntegrations();
     const slackLinks = await loadSlackLinks();
     const slackLink = slackLinks.find((l) => l.userId === user.id);
+    const optionRecords = await loadIntegrationOptions();
     return res.json({
       encryptionConfigured: encryptionConfigured(),
       integrations: INTEGRATION_PROVIDERS.map((provider) =>
@@ -2469,6 +2498,7 @@ app.get('/api/integrations', requireAuth, async (req: AuthedRequest, res, next) 
           provider,
           records.find((r) => r.userId === user.id && r.provider === provider.id),
           provider.id === 'slack' ? slackLink : undefined,
+          optionsForUser(optionRecords, user.id, provider.id),
         ),
       ),
     });
@@ -2699,9 +2729,97 @@ app.delete(
       await clearIntegrationCache(user.id, provider.id);
       // Idempotent: disconnecting a not-connected provider is a no-op.
       // Already-imported tasks are kept (they are the user's tasks now).
+      // Options are kept too — a user preference, not connection
+      // state — so reconnecting restores the same sync behaviour.
       return res.json({
         ok: true,
-        integration: integrationStatus(provider, undefined),
+        integration: integrationStatus(
+          provider,
+          undefined,
+          undefined,
+          await userIntegrationOptions(user.id, provider),
+        ),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+
+/**
+ * PUT /api/integrations/:provider/options { options: {...partial} }
+ * — per-user integration options (integrationOptions.ts). Partial
+ * merge over the stored value; unknown keys dropped; a bad
+ * boolean/enum/type is 400 INVALID_OPTIONS naming the field.
+ * Persisted even when the provider is not connected (Slack
+ * link-code members have no integration record) and kept on
+ * disconnect. Connect-only providers (confluence/github/outlook)
+ * accept the call as a {} no-op. No provider-env requirement:
+ * options are a preference, settable before the server is even
+ * configured for that provider. Returns the full normalized
+ * options plus the provider's status object.
+ */
+app.put(
+  '/api/integrations/:provider/options',
+  requireAuth,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const provider = resolveProvider(req.params.provider);
+      if (!provider) return unknownProvider(res);
+      const user = req.user as User;
+      const body = isPlainObject(req.body) ? req.body : {};
+      if (!isPlainObject(body.options)) {
+        return fail(
+          res,
+          400,
+          'INVALID_OPTIONS',
+          'options must be an object, e.g. { "options": { "includeDone": true } }.',
+        );
+      }
+      const optionRecords = await loadIntegrationOptions();
+      const current = optionsForUser(optionRecords, user.id, provider.id);
+      const validated = validateIntegrationOptions(
+        provider.id,
+        body.options,
+        current,
+      );
+      if (validated.error || !validated.options) {
+        return res.status(400).json({
+          error: validated.error ?? 'Invalid options.',
+          code: 'INVALID_OPTIONS',
+          provider: provider.id,
+          options: current,
+        });
+      }
+      const options = validated.options;
+      const now = new Date().toISOString();
+      const existing = optionRecords.find(
+        (r) => r.userId === user.id && r.provider === provider.id,
+      );
+      if (existing) {
+        existing.options = options as Record<string, unknown>;
+        existing.updatedAt = now;
+      } else {
+        optionRecords.push({
+          id: `${user.id}:${provider.id}`,
+          userId: user.id,
+          provider: provider.id,
+          options: options as Record<string, unknown>,
+          updatedAt: now,
+        });
+      }
+      await saveIntegrationOptions();
+      const record = await userIntegrationRecord(user.id, provider);
+      const slackLink =
+        provider.id === 'slack'
+          ? (await loadSlackLinks()).find((l) => l.userId === user.id)
+          : undefined;
+      return res.json({
+        ok: true,
+        provider: provider.id,
+        options,
+        integration: integrationStatus(provider, record, slackLink, options),
       });
     } catch (err) {
       return next(err);
@@ -2852,7 +2970,15 @@ app.put(
       return res.json({
         ok: true,
         database: picked,
-        integration: integrationStatus(found.provider, found.record),
+        integration: integrationStatus(
+          found.provider,
+          found.record,
+          undefined,
+          await userIntegrationOptions(
+            (req.user as User).id,
+            found.provider,
+          ),
+        ),
       });
     } catch (err) {
       try {
@@ -2981,7 +3107,12 @@ app.post('/api/slack/link', requireAuth, async (req: AuthedRequest, res, next) =
     await saveSlackLinks();
     return res.json({
       ok: true,
-      integration: integrationStatus(slack, undefined, linkRecord),
+      integration: integrationStatus(
+        slack,
+        undefined,
+        linkRecord,
+        await userIntegrationOptions(user.id, slack),
+      ),
     });
   } catch (err) {
     return next(err);

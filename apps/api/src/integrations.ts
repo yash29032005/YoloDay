@@ -6,6 +6,27 @@ import {
   timingSafeEqual,
 } from 'crypto';
 import { Task, todayInTimezone, zonedDayRange, isDateKey } from './tasks';
+import {
+  GoogleCalendarIntegrationOptions,
+  JiraIntegrationOptions,
+  normalizeIntegrationOptions,
+  NotionIntegrationOptions,
+} from './integrationOptions';
+
+// Per-user options (integrationOptions.ts): re-exported here so
+// sync callers and smoke tests have one import surface.
+export {
+  defaultIntegrationOptions,
+  normalizeIntegrationOptions,
+  validateIntegrationOptions,
+} from './integrationOptions';
+export type {
+  GoogleCalendarIntegrationOptions,
+  IntegrationOptions,
+  JiraIntegrationOptions,
+  NotionIntegrationOptions,
+  SlackIntegrationOptions,
+} from './integrationOptions';
 
 /**
  * Sync integrations framework.
@@ -49,6 +70,11 @@ import { Task, todayInTimezone, zonedDayRange, isDateKey } from './tasks';
  * marks it `needs_reconnect` (see integrationSync.ts). The hourly
  * background sync lives in integrationSync.ts; Redis caching of the
  * encrypted token payload is optional (redisCache.ts).
+ *
+ * Per-user options (integrationOptions.ts) shape each sync: Jira
+ * JQL (assignee/project/done/order), Notion undated/done pages,
+ * Calendar range/all-day, Slack default tag/date. Manual and
+ * hourly syncs share syncIntegration, so both honour them.
  */
 
 export type IntegrationProviderId =
@@ -814,13 +840,46 @@ export async function ensureFreshTokens(
 
 // --- Google Calendar sync ---
 
-/** Map one Calendar event to a task. Exported for smoke tests. */
-export function googleEventToTask(event: any, today: string): Task | null {
+function addDaysToDateKey(dateKey: string, days: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/**
+ * Map one Calendar event to a task, dated by the event's start day
+ * (in `timezone` for timed events; all-day events carry a plain
+ * date). An event that started before `today` but is still running
+ * (multi-day) is dated today, never in the past. All-day events
+ * (start.date, no dateTime) are skipped when includeAllDay is
+ * false. Exported for smoke tests.
+ */
+export function googleEventToTask(
+  event: any,
+  today: string,
+  opts: { timezone?: string; includeAllDay?: boolean } = {},
+): Task | null {
   if (!event || event.status === 'cancelled' || !event.id) return null;
   const self = Array.isArray(event.attendees)
     ? event.attendees.find((a: any) => a?.self)
     : undefined;
   if (self?.responseStatus === 'declined') return null;
+  const allDayDate =
+    typeof event.start?.date === 'string' && isDateKey(event.start.date)
+      ? event.start.date
+      : null;
+  const startDateTime =
+    typeof event.start?.dateTime === 'string' ? event.start.dateTime : null;
+  if (allDayDate && !startDateTime && opts.includeAllDay === false) return null;
+  let date = today;
+  if (startDateTime && !Number.isNaN(Date.parse(startDateTime))) {
+    date = opts.timezone
+      ? todayInTimezone(opts.timezone, new Date(startDateTime))
+      : startDateTime.slice(0, 10);
+    if (!isDateKey(date)) date = today;
+  } else if (allDayDate) {
+    date = allDayDate;
+  }
+  if (date < today) date = today; // still-running multi-day event
   const title =
     typeof event.summary === 'string' && event.summary.trim()
       ? event.summary.trim().slice(0, 500)
@@ -829,7 +888,7 @@ export function googleEventToTask(event: any, today: string): Task | null {
     id: `google-calendar:${String(event.id)}`,
     title,
     done: false,
-    date: today,
+    date,
     tags: ['calendar'],
     createdAt: Date.now(),
     source: 'google-calendar',
@@ -869,18 +928,31 @@ export function googleCalendarErrorMessage(status: number, data: any): string {
 }
 
 /**
- * Today's primary-calendar events as tasks. Provider API calls:
- * 1 per page (maxResults 250, up to 4 pages) — typically exactly 1,
- * plus retries on transient failures. Counted via opts.counter.
+ * Primary-calendar events as tasks: today only by default, or
+ * today + the next 6 days with options.rangeDays=7 (7 days total),
+ * each dated by its event day. options.includeAllDay=false skips
+ * all-day events. Provider API calls: 1 per page (maxResults 250,
+ * up to 4 pages) — typically exactly 1, plus retries on transient
+ * failures. Counted via opts.counter.
  */
 export async function fetchGoogleCalendarTasks(
   accessToken: string,
   timezone: string,
-  opts: ProviderCallOptions = {},
+  opts: ProviderCallOptions & {
+    options?: Partial<GoogleCalendarIntegrationOptions> | null;
+  } = {},
 ): Promise<Task[]> {
   const provider = resolveProvider('google-calendar') as IntegrationProvider;
+  const options = normalizeIntegrationOptions(
+    'google-calendar',
+    opts.options,
+  ) as GoogleCalendarIntegrationOptions;
   const today = todayInTimezone(timezone);
-  const { start, end } = zonedDayRange(today, timezone);
+  const { start } = zonedDayRange(today, timezone);
+  const { start: end } = zonedDayRange(
+    addDaysToDateKey(today, options.rangeDays),
+    timezone,
+  );
   const tasks: Task[] = [];
   let pageToken: string | undefined;
   for (let page = 0; page < 4; page++) {
@@ -910,7 +982,10 @@ export async function fetchGoogleCalendarTasks(
       );
     }
     for (const event of Array.isArray(data.items) ? data.items : []) {
-      const task = googleEventToTask(event, today);
+      const task = googleEventToTask(event, today, {
+        timezone,
+        includeAllDay: options.includeAllDay,
+      });
       if (task) tasks.push(task);
     }
     pageToken = typeof data.nextPageToken === 'string' ? data.nextPageToken : undefined;
@@ -972,10 +1047,17 @@ export function jiraIssueToTask(issue: any, today: string): Task | null {
   if (priority) tags.push(priority.slice(0, 40));
   const sla = jiraSlaTag(fields);
   if (sla) tags.push(sla);
+  // Only fetched when options.includeDone is on (the default JQL
+  // excludes Done); imported as a done task, like Notion.
+  const statusCategory = fields.status?.statusCategory;
+  const done =
+    statusCategory?.key === 'done' ||
+    (typeof statusCategory?.name === 'string' &&
+      statusCategory.name.trim().toLowerCase() === 'done');
   return {
     id: `jira:${String(issue.key)}`,
     title: `${String(issue.key)}: ${summary}`.slice(0, 500),
-    done: false,
+    done,
     date: isDateKey(fields.duedate) ? fields.duedate : today,
     tags,
     createdAt: Date.now(),
@@ -984,11 +1066,47 @@ export function jiraIssueToTask(issue: any, today: string): Task | null {
   };
 }
 
-export const JIRA_JQL =
-  'assignee = currentUser() AND statusCategory != Done ORDER BY due ASC';
+/**
+ * JQL from the user's Jira options. Defaults reproduce the
+ * original query exactly. projectFilter is comma-separated
+ * project keys, each sanitized to [A-Za-z0-9_-] (anything else is
+ * stripped, empties dropped, max 20 keys, quoted in the IN list)
+ * so user text can never break out of the clause. orderBy 'sla'
+ * and 'due' both order by due date ('sla' additionally keeps the
+ * SLA tags jiraIssueToTask adds); 'updated' is newest first.
+ * Exported for smoke tests.
+ */
+export function buildJiraJql(
+  rawOptions?: Partial<JiraIntegrationOptions> | null,
+): string {
+  const options = normalizeIntegrationOptions(
+    'jira',
+    rawOptions,
+  ) as JiraIntegrationOptions;
+  const clauses: string[] = [];
+  if (options.assignedToMeOnly) clauses.push('assignee = currentUser()');
+  const projects: string[] = [];
+  for (const part of options.projectFilter.split(',')) {
+    const key = part.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    if (key && !projects.some((k) => k.toLowerCase() === key.toLowerCase())) {
+      projects.push(key);
+    }
+    if (projects.length >= 20) break;
+  }
+  if (projects.length) {
+    clauses.push(`project IN (${projects.map((k) => `"${k}"`).join(', ')})`);
+  }
+  if (!options.includeDone) clauses.push('statusCategory != Done');
+  const order =
+    options.orderBy === 'updated' ? 'ORDER BY updated DESC' : 'ORDER BY due ASC';
+  return clauses.length ? `${clauses.join(' AND ')} ${order}` : order;
+}
+
+export const JIRA_JQL = buildJiraJql();
 
 /**
- * Open issues assigned to the user as tasks. Provider API calls:
+ * Issues as tasks, scoped by the user's Jira options (default:
+ * open issues assigned to the user). Provider API calls:
  * 1 search request per page (maxResults 100, up to 5 pages) —
  * typically exactly 1, plus retries on transient failures.
  * Counted via opts.counter.
@@ -997,7 +1115,9 @@ export async function fetchJiraTasks(
   accessToken: string,
   cloudId: string | null | undefined,
   timezone: string,
-  opts: ProviderCallOptions = {},
+  opts: ProviderCallOptions & {
+    options?: Partial<JiraIntegrationOptions> | null;
+  } = {},
 ): Promise<Task[]> {
   const provider = resolveProvider('jira') as IntegrationProvider;
   if (!cloudId) {
@@ -1028,7 +1148,7 @@ export async function fetchJiraTasks(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          jql: JIRA_JQL,
+          jql: buildJiraJql(opts.options),
           maxResults: 100,
           fields,
           ...(nextPageToken ? { nextPageToken } : {}),
@@ -1157,38 +1277,57 @@ const NOTION_DONE = /^(done|completed|complete|finished|closed)$/i;
 /**
  * Map one Notion database page to a task. Title = the title
  * property; date = the due/deadline/date property (first date
- * property otherwise). Pages without a due date, archived pages,
- * and pages marked done (checkbox or status) are skipped — an
- * undated backlog page must not land on today. Exported for smoke.
+ * property otherwise). Archived pages are always skipped. By
+ * default undated pages and done/completed pages (checkbox or
+ * status) are skipped too — an undated backlog page must not land
+ * on today unasked; options.includeUndated imports undated pages
+ * dated `today`, options.includeDone imports done pages as done
+ * tasks. Exported for smoke tests.
  */
-export function notionPageToTask(page: any): Task | null {
+export function notionPageToTask(
+  page: any,
+  opts: {
+    options?: Partial<NotionIntegrationOptions> | null;
+    /** YYYY-MM-DD for undated pages (user's today); UTC if omitted. */
+    today?: string;
+  } = {},
+): Task | null {
   if (!page?.id || page.archived === true || page.in_trash === true) return null;
+  const options = normalizeIntegrationOptions(
+    'notion',
+    opts.options,
+  ) as NotionIntegrationOptions;
   const properties =
     page.properties && typeof page.properties === 'object' ? page.properties : {};
   const entries = Object.entries(properties) as [string, any][];
   const titleEntry = entries.find(([, v]) => v?.type === 'title');
   const title = titleEntry ? richTextPlain(titleEntry[1].title) : '';
   if (!title) return null;
+  let done = false;
   for (const [name, value] of entries) {
     if (value?.type === 'checkbox' && value.checkbox === true && /done|complete/i.test(name)) {
-      return null;
+      done = true;
     }
     if (
       (value?.type === 'status' || value?.type === 'select') &&
       /status|state/i.test(name) &&
       NOTION_DONE.test(String(value[value.type]?.name ?? '').trim())
     ) {
-      return null;
+      done = true;
     }
   }
+  if (done && !options.includeDone) return null;
   const dateEntries = entries.filter(([, v]) => v?.type === 'date');
   const dueEntry =
     dateEntries.find(([name]) => /due|deadline/i.test(name)) ??
     dateEntries.find(([name]) => /date/i.test(name)) ??
     dateEntries[0];
   const start = dueEntry?.[1]?.date?.start;
-  const date = typeof start === 'string' ? start.slice(0, 10) : '';
-  if (!isDateKey(date)) return null;
+  let date = typeof start === 'string' ? start.slice(0, 10) : '';
+  if (!isDateKey(date)) {
+    if (!options.includeUndated) return null;
+    date = isDateKey(opts.today) ? opts.today : todayInTimezone('UTC');
+  }
   const tags = ['notion'];
   const tagsEntry = entries.find(
     ([name, v]) => v?.type === 'multi_select' && /tags?/i.test(name),
@@ -1202,7 +1341,7 @@ export function notionPageToTask(page: any): Task | null {
   return {
     id: `notion:${String(page.id)}`,
     title: title.slice(0, 500),
-    done: false,
+    done,
     date,
     tags,
     createdAt: Date.now(),
@@ -1212,7 +1351,8 @@ export function notionPageToTask(page: any): Task | null {
 }
 
 /**
- * Pages of the chosen database as tasks. Provider API calls: 1
+ * Pages of the chosen database as tasks (undated/done pages per
+ * the user's Notion options). Provider API calls: 1
  * query request per page (page_size 100, up to 10 pages) —
  * typically exactly 1, plus retries on transient failures.
  * Counted via opts.counter. No database chosen is a plain 409,
@@ -1221,7 +1361,11 @@ export function notionPageToTask(page: any): Task | null {
 export async function fetchNotionTasks(
   accessToken: string,
   databaseId: string | null | undefined,
-  opts: ProviderCallOptions = {},
+  opts: ProviderCallOptions & {
+    options?: Partial<NotionIntegrationOptions> | null;
+    /** User's today (YYYY-MM-DD) for options.includeUndated. */
+    today?: string;
+  } = {},
 ): Promise<Task[]> {
   const provider = resolveProvider('notion') as IntegrationProvider;
   if (!databaseId) {
@@ -1249,7 +1393,7 @@ export async function fetchNotionTasks(
     );
     if (status < 200 || status >= 300) throw notionError(status, data, 'sync');
     for (const result of Array.isArray(data.results) ? data.results : []) {
-      const task = notionPageToTask(result);
+      const task = notionPageToTask(result, { options: opts.options, today: opts.today });
       if (task) tasks.push(task);
     }
     cursor =

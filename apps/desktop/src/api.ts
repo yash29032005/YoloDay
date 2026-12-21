@@ -658,6 +658,63 @@ export type AuthSessionStatus =
   | { status: 'complete'; token: string; user: User | null }
   | { status: 'error'; error: string };
 
+/**
+ * Per-integration options (Settings detail page). One flat shape; each
+ * provider uses only its own fields. The server returns them fully
+ * defaulted, and parseIntegrations fills the same defaults when an older
+ * API omits them.
+ */
+export interface IntegrationOptions {
+  // Jira
+  assignedToMeOnly?: boolean;
+  orderBy?: 'sla' | 'due' | 'updated';
+  includeDone?: boolean;
+  projectFilter?: string;
+  // Notion
+  includeUndated?: boolean;
+  // Google Calendar
+  rangeDays?: 1 | 7;
+  includeAllDay?: boolean;
+  // Slack
+  defaultTag?: string;
+  defaultDate?: 'today' | 'tomorrow';
+}
+
+export function defaultIntegrationOptions(provider: string): IntegrationOptions {
+  switch (provider) {
+    case 'jira':
+      return { assignedToMeOnly: true, orderBy: 'sla', includeDone: false, projectFilter: '' };
+    case 'notion':
+      return { includeUndated: false, includeDone: false };
+    case 'google-calendar':
+      return { rangeDays: 1, includeAllDay: true };
+    case 'slack':
+      return { defaultTag: 'slack', defaultDate: 'today' };
+    default:
+      return {};
+  }
+}
+
+/** Defaults overlaid with whatever valid values the server sent. */
+export function normalizeIntegrationOptions(
+  provider: string,
+  raw: unknown,
+): IntegrationOptions {
+  const out = defaultIntegrationOptions(provider);
+  if (!raw || typeof raw !== 'object') return out;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.assignedToMeOnly === 'boolean') out.assignedToMeOnly = o.assignedToMeOnly;
+  if (o.orderBy === 'sla' || o.orderBy === 'due' || o.orderBy === 'updated') out.orderBy = o.orderBy;
+  if (typeof o.includeDone === 'boolean') out.includeDone = o.includeDone;
+  if (typeof o.projectFilter === 'string') out.projectFilter = o.projectFilter;
+  if (typeof o.includeUndated === 'boolean') out.includeUndated = o.includeUndated;
+  if (o.rangeDays === 1 || o.rangeDays === 7) out.rangeDays = o.rangeDays;
+  if (typeof o.includeAllDay === 'boolean') out.includeAllDay = o.includeAllDay;
+  if (typeof o.defaultTag === 'string') out.defaultTag = o.defaultTag;
+  if (o.defaultDate === 'today' || o.defaultDate === 'tomorrow') out.defaultDate = o.defaultDate;
+  return out;
+}
+
 export interface Integration {
   provider: string;
   name?: string;
@@ -668,6 +725,12 @@ export interface Integration {
   status?: string;
   lastSyncAt?: string;
   message?: string;
+  /** Last sync/connect error reported by the server, when any. */
+  lastError?: string;
+  /** Env var names the server still needs (not-configured providers). */
+  missingEnv?: string[];
+  /** Always present, fully defaulted (see normalizeIntegrationOptions). */
+  options: IntegrationOptions;
   /** Notion only: database picked in Settings. */
   notionDatabaseId?: string;
   notionDatabaseName?: string;
@@ -713,8 +776,17 @@ export function parseIntegrations(body: unknown): Integration[] {
       typeof o.configured === 'boolean' ? o.configured
       : status === 'not_configured' || status === 'not-configured' ? false
       : undefined;
+    const provider = normalizeProviderId(providerRaw);
+    // Missing-env names arrive under a few possible keys; accept an
+    // array of names or a comma/space separated string.
+    const missingRaw = o.missingEnv ?? o.missing_env ?? o.missingConfig ?? o.missing;
+    const missingEnv = Array.isArray(missingRaw)
+      ? missingRaw.filter((v): v is string => typeof v === 'string' && v.length > 0)
+      : typeof missingRaw === 'string' && missingRaw.trim()
+        ? missingRaw.split(/[\s,]+/).filter(Boolean)
+        : undefined;
     out.push({
-      provider: normalizeProviderId(providerRaw),
+      provider,
       name: typeof o.name === 'string' ? o.name : typeof o.label === 'string' ? o.label : undefined,
       connected: o.connected === true || status === 'connected' || status === 'active',
       configured,
@@ -725,6 +797,12 @@ export function parseIntegrations(body: unknown): Integration[] {
         : typeof o.lastSyncedAt === 'string' ? o.lastSyncedAt : undefined,
       message: typeof o.message === 'string' ? o.message
         : typeof o.error === 'string' ? o.error : undefined,
+      lastError: typeof o.lastError === 'string' && o.lastError ? o.lastError
+        : typeof o.last_error === 'string' && o.last_error ? o.last_error
+        : typeof o.error === 'string' && o.error ? o.error
+        : undefined,
+      missingEnv: missingEnv && missingEnv.length > 0 ? missingEnv : undefined,
+      options: normalizeIntegrationOptions(provider, o.options),
       notionDatabaseId: typeof o.notionDatabaseId === 'string' ? o.notionDatabaseId : undefined,
       notionDatabaseName: typeof o.notionDatabaseName === 'string' ? o.notionDatabaseName : undefined,
     });
@@ -1060,6 +1138,28 @@ export const api = {
     return {
       imported,
       message: typeof body?.message === 'string' ? body.message : undefined,
+    };
+  },
+
+  // Save a partial options patch; the server persists it per user and
+  // answers { ok, options (fully defaulted), integration }.
+  updateIntegrationOptions: async (
+    token: string,
+    provider: string,
+    options: IntegrationOptions,
+  ): Promise<{ options: IntegrationOptions; integration?: Integration }> => {
+    const body = await request<Record<string, unknown>>(
+      `/api/integrations/${encodeURIComponent(provider)}/options`,
+      { method: 'PUT', body: JSON.stringify({ options }) },
+      token,
+    );
+    const list = parseIntegrations(body);
+    const integration = list.find((i) => i.provider === provider) ?? list[0];
+    return {
+      options: body?.options != null
+        ? normalizeIntegrationOptions(provider, body.options)
+        : integration?.options ?? normalizeIntegrationOptions(provider, options),
+      integration,
     };
   },
 

@@ -1,5 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { isDateKey, normalizeTags, Task, todayInTimezone } from './tasks';
+import {
+  normalizeIntegrationOptions,
+  SlackIntegrationOptions,
+} from './integrationOptions';
 
 /**
  * Generic webhook / API token: one personal URL per user that any
@@ -84,15 +88,17 @@ function addDays(dateKey: string, days: number): string {
 function parseFreeText(
   raw: string,
   today: string,
-): { title: string; date: string; tags: string[] } {
+): { title: string; date: string; tags: string[]; explicitDate: boolean } {
   const tags: string[] = [];
   let text = raw.replace(/#([A-Za-z0-9_-]+)/g, (_m, tag: string) => {
     tags.push(tag);
     return ' ';
   });
   let date = today;
+  let explicitDate = false;
   const trailing = text.match(/\b(today|tomorrow)\s*$/i);
   if (trailing) {
+    explicitDate = true;
     if (trailing[1].toLowerCase() === 'tomorrow') date = addDays(today, 1);
     text = text.slice(0, trailing.index);
   }
@@ -100,6 +106,7 @@ function parseFreeText(
     title: text.replace(/\s+/g, ' ').trim().slice(0, 500),
     date,
     tags: normalizeTags(tags),
+    explicitDate,
   };
 }
 
@@ -108,12 +115,15 @@ function parseFreeText(
  *  - JSON { title, date?, tags? (array or "a,b"), source?, externalId? }
  *  - Slack slash-command form { command, text, trigger_id, user_name }
  *  - text/plain body = the task title
- * Returns null when there is no usable title.
+ * Returns null when there is no usable title. `slackOptions` is
+ * the account's Slack integration options (default tag/date),
+ * applied only to the Slack slash-command shape.
  */
 export function parseHookPayload(
   body: unknown,
   timezone: string,
   idempotencyKey?: string | null,
+  slackOptions?: Partial<SlackIntegrationOptions> | null,
 ): HookTaskInput | null {
   const today = todayInTimezone(timezone);
 
@@ -121,7 +131,8 @@ export function parseHookPayload(
     const parsed = parseFreeText(body.split('\n')[0] ?? '', today);
     if (!parsed.title) return null;
     return {
-      ...parsed,
+      title: parsed.title,
+      date: parsed.date,
       tags: [...new Set(['webhook', ...parsed.tags])],
       source: 'webhook',
       ...(idempotencyKey ? { externalId: idempotencyKey.slice(0, 256) } : {}),
@@ -132,17 +143,30 @@ export function parseHookPayload(
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
 
-  // Slack slash command: form-encoded, title in `text`.
+  // Slack slash command: form-encoded, title in `text`. The user's
+  // Slack options apply: tags = [defaultTag] + explicit #tags
+  // (deduped; a custom defaultTag replaces the plain 'slack' tag),
+  // and defaultDate decides the date unless the command ended in
+  // an explicit today/tomorrow word, which always wins.
   const isSlack = typeof b.command === 'string' && typeof b.text === 'string';
   if (isSlack) {
     const parsed = parseFreeText(b.text as string, today);
     if (!parsed.title) return null;
+    const options = normalizeIntegrationOptions(
+      'slack',
+      slackOptions,
+    ) as SlackIntegrationOptions;
     const externalId =
       idempotencyKey ??
       (typeof b.trigger_id === 'string' && b.trigger_id ? b.trigger_id : undefined);
     return {
-      ...parsed,
-      tags: [...new Set(['slack', ...parsed.tags])],
+      title: parsed.title,
+      date: parsed.explicitDate
+        ? parsed.date
+        : options.defaultDate === 'tomorrow'
+          ? addDays(today, 1)
+          : today,
+      tags: [...new Set([options.defaultTag, ...parsed.tags])],
       source: 'slack',
       ...(externalId ? { externalId: String(externalId).slice(0, 256) } : {}),
       slack: true,
@@ -153,6 +177,7 @@ export function parseHookPayload(
     typeof b.title === 'string' ? b.title : typeof b.text === 'string' ? b.text : '';
   const parsed = parseFreeText(rawTitle, today);
   if (!parsed.title) return null;
+  // (explicitDate only matters for the Slack options below.)
 
   const source = sanitizeSource(b.source);
   const rawTags =
