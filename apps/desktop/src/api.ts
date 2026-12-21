@@ -356,7 +356,7 @@ export function parseIntegrations(body: unknown): Integration[] {
       name: typeof o.name === 'string' ? o.name : typeof o.label === 'string' ? o.label : undefined,
       connected: o.connected === true || status === 'connected' || status === 'active',
       configured,
-      account: [o.account, o.accountEmail, o.email, o.username, o.workspace]
+      account: [o.accountLabel, o.account, o.accountEmail, o.email, o.username, o.workspace]
         .find((v): v is string => typeof v === 'string' && v.length > 0),
       status,
       lastSyncAt: typeof o.lastSyncAt === 'string' ? o.lastSyncAt
@@ -540,6 +540,10 @@ export const api = {
 
   revokeWebhook: async (token: string): Promise<WebhookStatus> =>
     parseWebhookStatus(await request<Record<string, unknown>>('/api/webhook', { method: 'DELETE' }, token)),
+
+  // Redeem a Slack link code from /yoloday (unlinked workspace member).
+  linkSlack: (token: string, code: string) =>
+    request('/api/slack/link', { method: 'POST', body: JSON.stringify({ code }) }, token),
 
   disconnectIntegration: (token: string, provider: string) =>
     request(`/api/integrations/${encodeURIComponent(provider)}`, { method: 'DELETE' }, token),

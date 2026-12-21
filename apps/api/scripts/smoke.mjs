@@ -38,7 +38,7 @@ const env = { ...process.env };
 const INTEGRATION_ENV = [
   'INTEGRATION_ENCRYPTION_KEY', 'GOOGLE_CALENDAR_CLIENT_ID', 'GOOGLE_CALENDAR_CLIENT_SECRET',
   'JIRA_CLIENT_ID', 'JIRA_CLIENT_SECRET', 'JIRA_SLA_FIELD_ID',
-  'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'TEAMS_CLIENT_ID', 'TEAMS_CLIENT_SECRET',
+  'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'SLACK_SIGNING_SECRET', 'TEAMS_CLIENT_ID', 'TEAMS_CLIENT_SECRET',
   'CONFLUENCE_CLIENT_ID', 'CONFLUENCE_CLIENT_SECRET', 'NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET',
   'GITHUB_INTEGRATION_CLIENT_ID', 'GITHUB_INTEGRATION_CLIENT_SECRET',
   'OUTLOOK_CLIENT_ID', 'OUTLOOK_CLIENT_SECRET',
@@ -64,12 +64,15 @@ Object.assign(env, {
   GITHUB_CLIENT_SECRET: 'dummy-github-client-secret',
   RAZORPAY_KEY_SECRET: RZP_SECRET,
   RAZORPAY_WEBHOOK_SECRET: WH_SECRET,
-  // Integrations: Google Calendar + Jira configured (dummy ids, no
-  // real provider calls); Slack/Teams/etc. deliberately unset.
+  // Integrations: Google Calendar + Jira + Slack configured (dummy
+  // ids, no real provider calls); Teams/etc. deliberately unset.
   INTEGRATION_ENCRYPTION_KEY: INT_KEY_HEX,
   GOOGLE_CALENDAR_CLIENT_ID: 'dummy-gcal-client-id',
   GOOGLE_CALENDAR_CLIENT_SECRET: 'dummy-gcal-client-secret',
   JIRA_CLIENT_ID: 'dummy-jira-client-id',
+  SLACK_CLIENT_ID: 'dummy-slack-client-id',
+  SLACK_CLIENT_SECRET: 'dummy-slack-client-secret',
+  SLACK_SIGNING_SECRET: 'dummy-slack-signing-secret',
   JIRA_CLIENT_SECRET: 'dummy-jira-client-secret',
 });
 
@@ -721,15 +724,14 @@ try {
     byProvider['google-calendar'].connected === false &&
     byProvider['google-calendar'].needsReconnect === false &&
     byProvider['google-calendar'].lastSyncApiCalls === null);
-  check('jira configured + implemented; slack/teams/notion/github/outlook/confluence not_configured',
+  check('jira configured + implemented; teams/notion/github/outlook/confluence not_configured',
     byProvider.jira.configured === true && byProvider.jira.implemented === true &&
-    ['slack', 'teams', 'confluence', 'notion', 'github', 'outlook'].every(
+    ['teams', 'confluence', 'notion', 'github', 'outlook'].every(
       (id) => byProvider[id].status === 'not_configured' && byProvider[id].implemented === false,
     ));
-  check('slack missingEnv names its client pair (key is set)',
-    byProvider.slack.missingEnv.includes('SLACK_CLIENT_ID') &&
-    byProvider.slack.missingEnv.includes('SLACK_CLIENT_SECRET') &&
-    !byProvider.slack.missingEnv.includes('INTEGRATION_ENCRYPTION_KEY'),
+  check('slack configured (client pair + signing secret), not_connected, no sync',
+    byProvider.slack.configured === true && byProvider.slack.status === 'not_connected' &&
+    byProvider.slack.implemented === false && byProvider.slack.missingEnv.length === 0,
     JSON.stringify(byProvider.slack));
   const gcalConnect = await call('POST', '/api/integrations/google-calendar/connect', { token: tokenA, body: {} });
   const gcalUrl = new URL(gcalConnect.json.authUrl ?? 'http://invalid');
@@ -750,12 +752,17 @@ try {
     jiraConnect.json.redirectUri === `${API_PUBLIC_URL}/api/integrations/jira/callback`,
     JSON.stringify(jiraConnect.json));
   const slackConnect = await call('POST', '/api/integrations/slack/connect', { token: tokenA, body: {} });
-  check('slack connect unconfigured 503 NOT_CONFIGURED + missingEnv',
-    slackConnect.status === 503 && slackConnect.json.code === 'NOT_CONFIGURED' &&
-    slackConnect.json.missingEnv.includes('SLACK_CLIENT_ID'), JSON.stringify(slackConnect.json));
+  const slackUrl = new URL(slackConnect.json.authUrl ?? 'http://invalid');
+  check('slack connect returns install authUrl with commands+chat:write bot scopes',
+    slackConnect.status === 200 && slackUrl.host === 'slack.com' &&
+    (slackUrl.searchParams.get('scope') ?? '').includes('commands') &&
+    (slackUrl.searchParams.get('scope') ?? '').includes('chat:write') &&
+    slackConnect.json.redirectUri === `${API_PUBLIC_URL}/api/integrations/slack/callback`,
+    JSON.stringify(slackConnect.json));
   const slackSync = await call('POST', '/api/integrations/slack/sync', { token: tokenA, body: {} });
-  check('slack sync unconfigured 503 NOT_CONFIGURED',
-    slackSync.status === 503 && slackSync.json.code === 'NOT_CONFIGURED');
+  check('slack sync 501 pointing at /yoloday',
+    slackSync.status === 501 && slackSync.json.code === 'NOT_IMPLEMENTED' &&
+    slackSync.json.error.includes('/yoloday'), JSON.stringify(slackSync.json));
   const gcalSync = await call('POST', '/api/integrations/google-calendar/sync', { token: tokenA, body: {} });
   check('google-calendar sync before connect 409 NOT_CONNECTED',
     gcalSync.status === 409 && gcalSync.json.code === 'NOT_CONNECTED', JSON.stringify(gcalSync.json));
@@ -1132,6 +1139,56 @@ try {
     rmSync(dataDir2, { recursive: true, force: true });
   }
 
+
+
+  // Slack multi-user: signed /yoloday, link code, linked task, disconnect
+  const slackSign = (raw) => {
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = 'v0=' + createHmac('sha256', 'dummy-slack-signing-secret')
+      .update(`v0:${ts}:${raw}`).digest('hex');
+    return { 'Content-Type': 'application/x-www-form-urlencoded',
+      'x-slack-request-timestamp': ts, 'x-slack-signature': sig };
+  };
+  const slackCmd = (fields) => {
+    const raw = new URLSearchParams({ command: '/yoloday', team_id: 'T1',
+      team_domain: 'acme', user_id: 'U1', user_name: 'yash', ...fields }).toString();
+    return call('POST', '/api/slack/command', { raw, headers: slackSign(raw) });
+  };
+  const slackBadRaw = new URLSearchParams({ command: '/yoloday', text: 'x', team_id: 'T1', user_id: 'U1' }).toString();
+  const slackBadSig = await call('POST', '/api/slack/command', { raw: slackBadRaw,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded',
+      'x-slack-request-timestamp': String(Math.floor(Date.now() / 1000)),
+      'x-slack-signature': 'v0=deadbeef' } });
+  check('slack command bad signature 401', slackBadSig.status === 401);
+  const slackUnlinked = await slackCmd({ text: 'Ship it tomorrow #work', trigger_id: 'slack-trg-0' });
+  const linkCode = /code ([A-Z2-9]{4}-[A-Z2-9]{4})/.exec(slackUnlinked.json.text ?? '')?.[1];
+  check('slack unlinked member gets link code (ephemeral)',
+    slackUnlinked.status === 200 && slackUnlinked.json.response_type === 'ephemeral' && Boolean(linkCode),
+    JSON.stringify(slackUnlinked.json));
+  const slackLinkBad = await call('POST', '/api/slack/link', { token: tokenA, body: { code: 'ZZZZ-9999' } });
+  check('slack link wrong code 400', slackLinkBad.status === 400);
+  const slackLink = await call('POST', '/api/slack/link', { token: tokenA, body: { code: linkCode.toLowerCase() } });
+  check('slack link code redeems -> connected workspace',
+    slackLink.status === 200 && slackLink.json.integration.connected === true &&
+    slackLink.json.integration.accountLabel === 'acme', JSON.stringify(slackLink.json));
+  const slackLinkReuse = await call('POST', '/api/slack/link', { token: tokenA, body: { code: linkCode } });
+  check('slack link code single-use', slackLinkReuse.status === 400);
+  const slackAdded = await slackCmd({ text: 'Ship it tomorrow #work', trigger_id: 'slack-trg-1' });
+  check('slack linked /yoloday adds task ephemeral',
+    slackAdded.status === 200 && slackAdded.json.text.includes('Added to YoloDay: Ship it'),
+    JSON.stringify(slackAdded.json));
+  const slackDupe = await slackCmd({ text: 'Ship it tomorrow #work', trigger_id: 'slack-trg-1' });
+  check('slack retry deduped by trigger_id', slackDupe.json.text.includes('Already in YoloDay'));
+  const slackUsage = await slackCmd({ text: '', trigger_id: 'slack-trg-2' });
+  check('slack empty command usage reply', slackUsage.json.text.includes('Usage: /yoloday'));
+  const slackStatus = await call('GET', '/api/integrations', { token: tokenA });
+  const slackEntry = slackStatus.json.integrations.find((i) => i.provider === 'slack');
+  check('slack status connected via link + workspace label',
+    slackEntry.connected === true && slackEntry.status === 'connected' && slackEntry.accountLabel === 'acme');
+  const slackDisconnect = await call('DELETE', '/api/integrations/slack', { token: tokenA });
+  const slackAfter = await slackCmd({ text: 'Again', trigger_id: 'slack-trg-3' });
+  check('slack disconnect removes linking (code issued again)',
+    slackDisconnect.status === 200 && /code [A-Z2-9]{4}-[A-Z2-9]{4}/.test(slackAfter.json.text ?? ''));
 
   // Generic webhook + API token
   const hookStatus0 = await call('GET', '/api/webhook', { token: tokenA });

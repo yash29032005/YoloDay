@@ -11,7 +11,9 @@ import { Task, todayInTimezone, zonedDayRange, isDateKey } from './tasks';
  * Sync integrations framework.
  *
  * Providers: Google Calendar and Jira are fully implemented
- * (OAuth connect + sync importing items as tasks). Slack, Microsoft
+ * (OAuth connect + sync importing items as tasks). Slack is a
+ * multi-user slash-command integration (install + account linking
+ * + signed /yoloday command — see slack.ts; no item sync). Microsoft
  * Teams, Confluence, Notion, GitHub and Outlook are registered with
  * real OAuth connect (authorize URL + code exchange + encrypted
  * token storage) but no sync yet — sync returns 501 NOT_IMPLEMENTED,
@@ -76,6 +78,8 @@ export interface IntegrationProvider {
   tokenStyle: 'form' | 'json' | 'basic-form';
   /** Whether the token request includes scope (Microsoft). */
   tokenIncludesScope?: boolean;
+  /** Extra env that must be set before connect (Slack signing secret). */
+  requiredEnv?: string[];
 }
 
 export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
@@ -119,7 +123,13 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     clientSecretEnv: 'SLACK_CLIENT_SECRET',
     authorizeUrl: 'https://slack.com/oauth/v2/authorize',
     tokenUrl: 'https://slack.com/api/oauth.v2.access',
-    scopes: ['channels:read', 'users:read'],
+    // Bot scopes: `commands` enables /yoloday; `chat:write` lets the
+    // bot post confirmations later. No message-reading scopes — tasks
+    // are only created from what a user explicitly types.
+    scopes: ['commands', 'chat:write'],
+    // Slash commands are verified with the signing secret; without
+    // it Connect stays disabled rather than installing a broken app.
+    requiredEnv: ['SLACK_SIGNING_SECRET'],
     tokenStyle: 'form',
   },
   {
@@ -242,6 +252,9 @@ export function missingEnvFor(
     env[provider.clientSecretEnv]?.trim() ||
     (provider.clientSecretFallbackEnv && env[provider.clientSecretFallbackEnv]?.trim());
   if (!hasSecret) missing.push(provider.clientSecretEnv);
+  for (const name of provider.requiredEnv ?? []) {
+    if (!env[name]?.trim()) missing.push(name);
+  }
   if (!encryptionConfigured(env)) missing.push(ENCRYPTION_KEY_ENV);
   return missing;
 }
@@ -275,6 +288,10 @@ export interface IntegrationTokens {
   /** Jira/Confluence cloud id + site URL from accessible-resources. */
   cloudId?: string | null;
   siteUrl?: string | null;
+  /** Slack workspace + installing user from oauth.v2.access. */
+  slackTeamId?: string | null;
+  slackTeamName?: string | null;
+  slackUserId?: string | null;
 }
 
 /**
@@ -652,6 +669,9 @@ function tokensFromResponse(data: any, previous?: IntegrationTokens): Integratio
     accountLabel: previous?.accountLabel ?? null,
     cloudId: previous?.cloudId ?? null,
     siteUrl: previous?.siteUrl ?? null,
+    slackTeamId: previous?.slackTeamId ?? null,
+    slackTeamName: previous?.slackTeamName ?? null,
+    slackUserId: previous?.slackUserId ?? null,
   };
 }
 
@@ -703,8 +723,20 @@ export async function exchangeIntegrationCode(
       );
     }
   } else if (provider.id === 'slack') {
-    tokens.accountLabel =
-      typeof data.team?.name === 'string' ? data.team.name : null;
+    // Bot token is data.access_token (xoxb-); team + installing user
+    // identify the link (teamId + slackUserId -> YoloDay account).
+    tokens.slackTeamId = typeof data.team?.id === 'string' ? data.team.id : null;
+    tokens.slackTeamName = typeof data.team?.name === 'string' ? data.team.name : null;
+    tokens.slackUserId =
+      typeof data.authed_user?.id === 'string' ? data.authed_user.id : null;
+    tokens.accountLabel = tokens.slackTeamName ?? null;
+    if (!tokens.slackTeamId || !tokens.slackUserId) {
+      throw new IntegrationError(
+        502,
+        'PROVIDER_ERROR',
+        'Slack connected but did not return a workspace/user, so /yoloday could not be linked. Try connecting again.',
+      );
+    }
   } else if (provider.id === 'notion') {
     tokens.accountLabel =
       typeof data.workspace_name === 'string' ? data.workspace_name : null;

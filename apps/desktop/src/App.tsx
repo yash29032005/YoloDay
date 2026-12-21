@@ -49,7 +49,7 @@ type CalMode = 'day' | 'week' | 'month';
 const INTEGRATION_DEFS = [
   { provider: 'google-calendar', name: 'Google Calendar', hint: 'Events into your day' },
   { provider: 'jira', name: 'Jira', hint: 'Tickets assigned to you' },
-  { provider: 'slack', name: 'Slack', hint: 'Saved messages and reminders' },
+  { provider: 'slack', name: 'Slack', hint: '/yoloday in Slack adds tasks' },
   { provider: 'teams', name: 'Teams', hint: 'Meetings and mentions' },
   { provider: 'confluence', name: 'Confluence', hint: 'Pages you follow' },
   { provider: 'notion', name: 'Notion', hint: 'Tasks and notes' },
@@ -202,6 +202,7 @@ export default function App() {
   const [integrationsError, setIntegrationsError] = useState('');
   const [integrationBusy, setIntegrationBusy] = useState('');
   const [pendingIntegration, setPendingIntegration] = useState<string | null>(null);
+  const [slackLinkCode, setSlackLinkCode] = useState('');
   const [unconfigured, setUnconfigured] = useState<string[]>([]);
   // Settings: generic webhook. The full URL exists only right after
   // create/rotate (server stores a hash) — kept in memory, never persisted.
@@ -1478,6 +1479,22 @@ export default function App() {
     }
   };
 
+  const linkSlack = async () => {
+    if (!token || !slackLinkCode.trim()) return;
+    setIntegrationBusy('slack:link');
+    try {
+      await api.linkSlack(token, slackLinkCode.trim());
+      setSlackLinkCode('');
+      showToast('Slack linked — /yoloday now adds to your day.');
+      await loadIntegrations();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) logout();
+      else showToast(err instanceof Error ? err.message : 'Could not link Slack.', 'error');
+    } finally {
+      setIntegrationBusy('');
+    }
+  };
+
   const disconnectIntegration = async (provider: string) => {
     if (!token) return;
     setIntegrationBusy(`${provider}:disconnect`);
@@ -2144,10 +2161,12 @@ export default function App() {
                       <div className="integration-actions">
                         {connected ? (
                           <>
-                            <button className="connect" disabled={busyHere}
-                              onClick={() => void syncIntegration(def.provider)}>
-                              {integrationBusy === `${def.provider}:sync` ? 'Syncing…' : 'Sync now'}
-                            </button>
+                            {def.provider !== 'slack' && (
+                              <button className="connect" disabled={busyHere}
+                                onClick={() => void syncIntegration(def.provider)}>
+                                {integrationBusy === `${def.provider}:sync` ? 'Syncing…' : 'Sync now'}
+                              </button>
+                            )}
                             <button className="connect" disabled={busyHere}
                               onClick={() => void disconnectIntegration(def.provider)}>
                               {integrationBusy === `${def.provider}:disconnect` ? 'Disconnecting…' : 'Disconnect'}
@@ -2161,10 +2180,30 @@ export default function App() {
                           </button>
                         )}
                       </div>
+                      {def.provider === 'slack' && !connected && !notConfigured && (
+                        <div className="integration-actions">
+                          <input
+                            className="gate-input slack-link-input"
+                            value={slackLinkCode}
+                            onChange={(e) => setSlackLinkCode(e.target.value.toUpperCase())}
+                            placeholder="Link code from /yoloday"
+                            aria-label="Slack link code"
+                          />
+                          <button className="connect"
+                            disabled={busyHere || !slackLinkCode.trim()}
+                            onClick={() => void linkSlack()}>
+                            {integrationBusy === 'slack:link' ? 'Linking…' : 'Link'}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
+              <p className="muted small">
+                Slack: Connect installs YoloDay in your workspace. Teammates run
+                /yoloday, get a link code, and enter it here.
+              </p>
             </section>
 
 

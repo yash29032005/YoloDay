@@ -371,6 +371,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .integration-row:first-child { border-top: 0; padding-top: 4px; }
 .integration-meta h3 { font-size: 15px; margin-bottom: 2px; }
 .integration-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.integration-row { flex-wrap: wrap; }
+.slack-link-input { width: 190px; padding: 8px 12px; text-transform: uppercase; }
 
 /* Screensaver: today's tasks, one list */
 .screensaver-list {

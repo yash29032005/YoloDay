@@ -208,7 +208,11 @@ const STRINGS = {
     source: 'Source',
     moreTasks: '+{count} more',
     syncIntegrations: 'Sync integrations',
-    integrationsNote: 'Connect a service to bring its items into your day.',
+    integrationsNote: 'Connect a service to bring its items into your day. Slack: Connect installs YoloDay in your workspace; teammates run /yoloday and enter the link code below.',
+    slackLinkPlaceholder: 'Slack link code',
+    slackLink: 'Link Slack',
+    slackLinked: 'Slack linked — /yoloday now adds to your day.',
+    slackLinkFailed: 'Could not link Slack. Check the code.',
     webhook: 'Webhook & API token',
     webhookNote: 'One personal URL — any app can POST to it to add a task. Slack, GitHub, Zapier, shortcuts, curl.',
     webhookCreate: 'Create webhook',
@@ -386,7 +390,11 @@ const STRINGS = {
     source: 'स्रोत',
     moreTasks: '+{count} और',
     syncIntegrations: 'सिंक एकीकरण',
-    integrationsNote: 'सेवा जोड़कर उसके आइटम अपने दिन में लाएँ।',
+    integrationsNote: 'सेवा जोड़कर उसके आइटम अपने दिन में लाएँ। Slack: Connect से YoloDay आपके workspace में लगेगा; साथी /yoloday चलाकर नीचे link code डालें।',
+    slackLinkPlaceholder: 'Slack link code',
+    slackLink: 'Slack जोड़ें',
+    slackLinked: 'Slack जुड़ गया — /yoloday अब आपके दिन में जोड़ेगा।',
+    slackLinkFailed: 'Slack नहीं जुड़ा। Code जाँचें।',
     webhook: 'वेबहुक और API टोकन',
     webhookNote: 'एक व्यक्तिगत URL — कोई भी ऐप कार्य जोड़ने के लिए POST कर सकता है। Slack, GitHub, Zapier, शॉर्टकट, curl।',
     webhookCreate: 'वेबहुक बनाएँ',
@@ -868,7 +876,7 @@ function mergeIntegrations(
       (value): value is string => typeof value === 'string' && value.length > 0,
     );
     if (lastSync) item.lastSyncAt = lastSync;
-    const account = [obj.accountEmail, obj.email, obj.account, obj.accountName].find(
+    const account = [obj.accountLabel, obj.accountEmail, obj.email, obj.account, obj.accountName].find(
       (value): value is string => typeof value === 'string' && value.length > 0,
     );
     if (account) item.account = account;
@@ -1001,6 +1009,7 @@ export default function App() {
   const [integrationsBusy, setIntegrationsBusy] = useState<string | null>(null);
   const [integrationsError, setIntegrationsError] = useState<string | null>(null);
   const [integrationsUnavailable, setIntegrationsUnavailable] = useState(false);
+  const [slackLinkCode, setSlackLinkCode] = useState('');
   // Generic webhook: full URL only in memory right after create/rotate.
   const [webhook, setWebhook] = useState<{ enabled: boolean; tokenHint: string | null } | null>(null);
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -2283,6 +2292,29 @@ export default function App() {
     }
   };
 
+  const linkSlack = async () => {
+    const token = tokenRef.current;
+    if (!token || integrationsBusy || !slackLinkCode.trim()) return;
+    setIntegrationsBusy('slack');
+    try {
+      const { status, data } = await apiFetch('/api/slack/link', {
+        method: 'POST', token, body: { code: slackLinkCode.trim() },
+      });
+      if (status === 401) { await logout(); return; }
+      if (status < 200 || status >= 300) {
+        showToast(friendlyApiError(data, t.slackLinkFailed), 'error');
+        return;
+      }
+      setSlackLinkCode('');
+      showToast(t.slackLinked);
+      await loadIntegrations();
+    } catch {
+      showToast(networkError, 'error');
+    } finally {
+      setIntegrationsBusy(null);
+    }
+  };
+
   const disconnectIntegration = async (item: IntegrationState) => {
     const token = tokenRef.current;
     if (!token || integrationsBusy) return;
@@ -3248,6 +3280,7 @@ export default function App() {
                   </View>
                   {item.connected ? (
                     <View style={styles.integrationBtns}>
+                      {item.key !== 'slack' ? (
                       <Pressable
                         onPress={() => void syncIntegration(item)}
                         disabled={busy || integrationsBusy !== null}
@@ -3261,6 +3294,7 @@ export default function App() {
                           {busy ? '…' : t.syncNow}
                         </Text>
                       </Pressable>
+                      ) : null}
                       <Pressable
                         onPress={() => void disconnectIntegration(item)}
                         disabled={integrationsBusy !== null}
@@ -3292,6 +3326,28 @@ export default function App() {
               );
             })}
           </Section>
+          <View style={styles.slackLinkRow}>
+            <TextInput
+              value={slackLinkCode}
+              onChangeText={(v) => setSlackLinkCode(v.toUpperCase())}
+              placeholder={t.slackLinkPlaceholder}
+              placeholderTextColor={c.faint}
+              autoCapitalize="characters"
+              style={[styles.input, styles.slackLinkInput]}
+            />
+            <Pressable
+              onPress={() => void linkSlack()}
+              disabled={!slackLinkCode.trim() || integrationsBusy !== null}
+              style={({ pressed }) => [
+                styles.smallBtn, styles.smallBtnPrimary,
+                (pressed || !slackLinkCode.trim() || integrationsBusy !== null) && styles.pressed,
+              ]}
+            >
+              <Text style={styles.smallBtnPrimaryText}>
+                {integrationsBusy === 'slack' ? '…' : t.slackLink}
+              </Text>
+            </Pressable>
+          </View>
           <Text style={styles.sectionNote}>{t.integrationsNote}</Text>
           {integrationsError ? (
             <Text style={styles.integrationsError}>{integrationsError}</Text>
@@ -3745,6 +3801,8 @@ function makeStyles(c: Palette) {
       transform: [{ translateX: -22 }],
     },
     addRow: { flexDirection: 'row', gap: 10 },
+    slackLinkRow: { flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 12 },
+    slackLinkInput: { textTransform: 'uppercase' },
     input: {
       flex: 1,
       backgroundColor: c.input,

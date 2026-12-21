@@ -164,8 +164,9 @@ data: {"tasks":[…],"updatedAt":"2026-12-20T11:00:00.000Z","originDeviceId":"la
 
 ## Sync integrations
 
-Google Calendar and Jira sync are fully implemented. Slack,
-Microsoft Teams, Confluence, Notion, GitHub and Outlook are
+Google Calendar and Jira sync are fully implemented. Slack is a
+multi-user slash-command integration (below). Microsoft
+Teams, Confluence, Notion, GitHub and Outlook are
 registered in the same framework with working OAuth connect
 (authorize → callback → AES-256-GCM-encrypted token storage), but
 their sync is not built yet: `POST .../sync` returns
@@ -284,14 +285,60 @@ Every redirect URI is `${API_PUBLIC_URL}/api/integrations/<provider>/callback`
 | -------- | -------------- | ------------------------ | ---------- |
 | Google Calendar | Google Cloud Console → enable **Google Calendar API** → OAuth consent screen (add scope `.../auth/calendar.readonly`) → Credentials → OAuth client (Web). Or reuse the sign-in client: add this redirect URI + calendar scope to it and leave the calendar env unset — the API falls back to `GOOGLE_CLIENT_ID/SECRET`. | `${API_PUBLIC_URL}/api/integrations/google-calendar/callback` | `GOOGLE_CALENDAR_CLIENT_ID/SECRET` (optional; fallback `GOOGLE_CLIENT_ID/SECRET`) |
 | Jira | developer.atlassian.com → Create → **OAuth 2.0 integration** → Permissions → Jira API: `read:jira-work`, `read:jira-user` → Authorization: callback URL. | `${API_PUBLIC_URL}/api/integrations/jira/callback` | `JIRA_CLIENT_ID/SECRET` (+ optional `JIRA_SLA_FIELD_ID`) |
-| Slack | api.slack.com/apps → Create New App → OAuth & Permissions → Redirect URL; Bot Token Scopes `channels:read`, `users:read`. | `${API_PUBLIC_URL}/api/integrations/slack/callback` | `SLACK_CLIENT_ID/SECRET` |
+| Slack | See **Slack app setup** below. | `${API_PUBLIC_URL}/api/integrations/slack/callback` | `SLACK_CLIENT_ID/SECRET` + `SLACK_SIGNING_SECRET` |
 | Microsoft Teams | portal.azure.com → Microsoft Entra ID → App registrations → New registration (any org + personal accounts) → Authentication → Redirect URI (Web); API permissions (Graph, delegated) `User.Read`, `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `offline_access`; Certificates & secrets → client secret. | `${API_PUBLIC_URL}/api/integrations/teams/callback` | `TEAMS_CLIENT_ID/SECRET` |
 | Confluence | developer.atlassian.com → OAuth 2.0 integration → Permissions → Confluence API: `read:confluence-content.all`, `read:confluence-space.summary` → callback URL. | `${API_PUBLIC_URL}/api/integrations/confluence/callback` | `CONFLUENCE_CLIENT_ID/SECRET` |
 | Notion | notion.so/my-integrations → New integration, type **Public** → Redirect URI; OAuth client id/secret on its page. | `${API_PUBLIC_URL}/api/integrations/notion/callback` | `NOTION_CLIENT_ID/SECRET` |
 | GitHub | github.com/settings/developers → New OAuth App. **Separate app from sign-in** — a GitHub OAuth App has exactly one callback URL. | `${API_PUBLIC_URL}/api/integrations/github/callback` | `GITHUB_INTEGRATION_CLIENT_ID/SECRET` |
 | Outlook | Azure App registration like Teams; Graph delegated `User.Read`, `Calendars.Read`, `Tasks.Read`, `offline_access`. | `${API_PUBLIC_URL}/api/integrations/outlook/callback` | `OUTLOOK_CLIENT_ID/SECRET` |
 
-Plus `INTEGRATION_ENCRYPTION_KEY` for all of them. Until a
+Plus `INTEGRATION_ENCRYPTION_KEY` for all of them.
+
+### Slack app setup (multi-user `/yoloday`)
+
+One Slack app serves every workspace — users never create their own
+app or paste a personal URL (the generic webhook below remains a
+fallback for other tools). Exact config at api.slack.com/apps →
+your app:
+
+1. **Basic Information** → App Credentials: Client ID, Client
+   Secret, **Signing Secret** → Render env `SLACK_CLIENT_ID`,
+   `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET` (plus
+   `INTEGRATION_ENCRYPTION_KEY`, `API_PUBLIC_URL`). Connect stays
+   disabled until all are set.
+2. **OAuth & Permissions** → Redirect URL exactly
+   `${API_PUBLIC_URL}/api/integrations/slack/callback`
+   (e.g. `https://yoloday-api.onrender.com/api/integrations/slack/callback`).
+   Bot Token Scopes: `commands`, `chat:write`. No message-reading
+   scopes — tasks come only from what a user types.
+3. **Slash Commands** → Create `/yoloday`, Request URL exactly
+   `${API_PUBLIC_URL}/api/slack/command` (fixed for all workspaces,
+   **not** a webhook/token URL), short description
+   `Add task to YoloDay`, usage hint `[task] [today|tomorrow] [#tag]`.
+4. **Socket Mode: OFF** (Settings → Socket Mode). With it on, Slack
+   never calls the Request URL and `/yoloday` fails with "app did
+   not respond".
+5. **Manage Distribution** → enable public distribution so other
+   workspaces can install; then **Submit to Slack Marketplace**
+   (Prepare & Submit): listing, privacy policy URL, support email,
+   screenshots. Until Marketplace approval, share the install link
+   from Manage Distribution — workspaces can still install, with an
+   "unverified app" notice.
+
+User flow: Settings → Integrations → Slack **Connect** installs
+YoloDay into their workspace and links the installer automatically.
+Any workspace member runs `/yoloday buy milk tomorrow #home`:
+linked members get an ephemeral "Added to YoloDay" reply and the
+task syncs realtime; unlinked members get a one-time link code
+(15 min, hashed at rest, single-use, attempt-capped) to enter in
+YoloDay Settings → Integrations → Slack. Commands are verified
+with the signing secret (HMAC `v0`, 5-minute replay window) over
+the raw body; bot tokens are stored AES-256-GCM encrypted per
+workspace link. Disconnect in Settings removes that account's
+linking (other members keep theirs; uninstalling from Slack is
+separate). `POST /api/integrations/slack/sync` returns `501` —
+Slack has no item sync, by design.
+ Until a
 provider's pair (+ the key) is set, it honestly reports
 `not_configured` in `GET /api/integrations`.
 
@@ -308,9 +355,9 @@ POST /api/hooks/<token>
 ```
 
 Also accepted: Slack slash-command form posts (`command` + `text`,
-e.g. `/yoloday buy milk tomorrow #home` — replies in Slack's
-ephemeral format; point the slash command's Request URL at the hook
-URL) and `text/plain` bodies (body = title). Trailing
+replies in Slack's ephemeral format) as a single-user fallback —
+the proper multi-user path is the Slack app above with Request URL
+`/api/slack/command` — and `text/plain` bodies (body = title). Trailing
 `today`/`tomorrow` and `#tags` in free text are parsed. Retries are
 safe: `(source, externalId)`, `Idempotency-Key` header, or Slack
 `trigger_id` dedupe instead of duplicating. Rate limit 60/min per

@@ -138,6 +138,8 @@ const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations.json');
 const WEBHOOKS_FILE = path.join(DATA_DIR, 'webhooks.json');
+const SLACK_LINKS_FILE = path.join(DATA_DIR, 'slack-links.json');
+const SLACK_LINK_CODES_FILE = path.join(DATA_DIR, 'slack-link-codes.json');
 
 /** One provider connection. `encryptedTokens` is AES-256-GCM
  * ciphertext (integrations.ts) — never plaintext, never returned. */
@@ -488,6 +490,96 @@ const webhooksStore = new CollectionStore<WebhookRecord[]>(
   },
 );
 
+/** One Slack (workspace, member) linked to one YoloDay account.
+ * `encryptedBotToken` is the workspace bot token (AES-256-GCM,
+ * integrations.ts) copied from the install; null when the member
+ * linked by code before any install record was available (slash
+ * replies do not need it). Never returned to clients. */
+export interface SlackLinkRecord {
+  /** `${teamId}:${slackUserId}` */
+  id: string;
+  teamId: string;
+  teamName: string | null;
+  slackUserId: string;
+  userId: string;
+  encryptedBotToken: string | null;
+  connectedAt: string;
+  updatedAt: string;
+  lastUsedAt: string | null;
+}
+
+export function normalizeSlackLinkRecord(raw: any): SlackLinkRecord {
+  return {
+    id: raw.id ?? `${raw.teamId}:${raw.slackUserId}`,
+    teamId: raw.teamId,
+    teamName: raw.teamName ?? null,
+    slackUserId: raw.slackUserId,
+    userId: raw.userId,
+    encryptedBotToken: raw.encryptedBotToken ?? null,
+    connectedAt: raw.connectedAt,
+    updatedAt: raw.updatedAt ?? raw.connectedAt,
+    lastUsedAt: raw.lastUsedAt ?? null,
+  };
+}
+
+/** Outstanding one-time link code for an unlinked Slack member.
+ * Only the SHA-256 hash is stored (slack.ts); 15-min TTL. */
+export interface SlackLinkCodeRecord {
+  /** `${teamId}:${slackUserId}` — one outstanding code per member. */
+  id: string;
+  teamId: string;
+  teamName: string | null;
+  slackUserId: string;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  createdAt: string;
+}
+
+export function normalizeSlackLinkCodeRecord(raw: any): SlackLinkCodeRecord {
+  return {
+    id: raw.id ?? `${raw.teamId}:${raw.slackUserId}`,
+    teamId: raw.teamId,
+    teamName: raw.teamName ?? null,
+    slackUserId: raw.slackUserId,
+    codeHash: raw.codeHash,
+    expiresAt: raw.expiresAt,
+    attempts: typeof raw.attempts === 'number' ? raw.attempts : 0,
+    createdAt: raw.createdAt,
+  };
+}
+
+function slackCollection<T extends { id: string }>(
+  file: string,
+  collection: string,
+  normalize: (raw: any) => T,
+) {
+  return new CollectionStore<T[]>(file, async () => [], (parsed) =>
+    Array.isArray(parsed) ? parsed.map(normalize) : [], {
+    fromMongo: async () => {
+      const db = await getDb();
+      if (!db) return [];
+      const docs = await db.collection(collection).find({}).toArray();
+      return docs.map((doc) => {
+        const { _id, ...rest } = doc as any;
+        return normalize({ id: rest.id ?? String(_id), ...rest });
+      });
+    },
+    toMongo: (records) => syncIdCollection(collection, records),
+  });
+}
+
+const slackLinksStore = slackCollection(SLACK_LINKS_FILE, 'slackLinks', normalizeSlackLinkRecord);
+const slackLinkCodesStore = slackCollection(
+  SLACK_LINK_CODES_FILE,
+  'slackLinkCodes',
+  normalizeSlackLinkCodeRecord,
+);
+
+export const loadSlackLinks = () => slackLinksStore.load();
+export const saveSlackLinks = () => slackLinksStore.save();
+export const loadSlackLinkCodes = () => slackLinkCodesStore.load();
+export const saveSlackLinkCodes = () => slackLinkCodesStore.save();
 export const loadWebhooks = () => webhooksStore.load();
 export const saveWebhooks = () => webhooksStore.save();
 export const loadIntegrations = () => integrationsStore.load();

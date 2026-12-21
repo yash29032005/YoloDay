@@ -38,16 +38,21 @@ import {
   IntegrationRecord,
   loadIntegrations,
   loadOrders,
+  loadSlackLinkCodes,
+  loadSlackLinks,
   loadTasks,
   loadUsers,
   loadWebhooks,
   publicUser,
   saveIntegrations,
   saveOrders,
+  saveSlackLinkCodes,
+  saveSlackLinks,
   saveTasks,
   saveUsers,
   saveWebhooks,
   Settings,
+  SlackLinkRecord,
   Theme,
   User,
 } from './store';
@@ -85,6 +90,15 @@ import {
   syncSchedulerStatus,
 } from './integrationSync';
 import { redisConfigured } from './redisCache';
+import {
+  generateSlackLinkCode,
+  hashSlackLinkCode,
+  normalizeSlackLinkCode,
+  SLACK_LINK_CODE_MAX_ATTEMPTS,
+  SLACK_LINK_CODE_TTL_MS,
+  SLACK_SIGNING_SECRET_ENV,
+  verifySlackSignature,
+} from './slack';
 
 export {
   verifyRazorpayCheckoutSignature,
@@ -610,6 +624,131 @@ app.post(
         return res.json({ ok: true, ignored: true, reason: 'payment already claimed' });
       }
       return res.json({ ok: true, entitlement: user.entitlement });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+
+// Slack slash command: signature is over the exact raw form body, so
+// this route is registered before the body parsers (like Razorpay).
+// One fixed Request URL for every workspace —
+//   ${API_PUBLIC_URL}/api/slack/command
+// (Socket Mode must be OFF in the Slack app or Slack never calls it.)
+// The generic per-user webhook (/api/hooks/:token) stays as fallback.
+app.post(
+  '/api/slack/command',
+  express.raw({ type: '*/*', limit: '64kb' }),
+  async (req, res, next) => {
+    const ephemeral = (text: string) =>
+      res.json({ response_type: 'ephemeral', text });
+    try {
+      const signingSecret = process.env[SLACK_SIGNING_SECRET_ENV]?.trim();
+      if (!signingSecret) {
+        return res.status(503).json({
+          response_type: 'ephemeral',
+          text: 'Slack is not configured on the YoloDay server yet.',
+        });
+      }
+      const rawBody: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+      if (
+        !verifySlackSignature(
+          rawBody,
+          req.header('x-slack-request-timestamp'),
+          req.header('x-slack-signature'),
+          signingSecret,
+        )
+      ) {
+        return fail(res, 401, 'INVALID_SIGNATURE', 'Invalid Slack signature.');
+      }
+      const form = Object.fromEntries(new URLSearchParams(rawBody.toString('utf8')));
+      const teamId = typeof form.team_id === 'string' ? form.team_id : '';
+      const slackUserId = typeof form.user_id === 'string' ? form.user_id : '';
+      const teamName =
+        typeof form.team_domain === 'string' && form.team_domain ? form.team_domain : null;
+      if (!teamId || !slackUserId) {
+        return ephemeral('YoloDay could not identify your Slack workspace/user.');
+      }
+      if (!consumeHookRateLimit(`slack:${teamId}:${slackUserId}`)) {
+        return ephemeral('Too many /yoloday calls. Try again in a minute.');
+      }
+
+      const links = await loadSlackLinks();
+      const link = links.find((l) => l.teamId === teamId && l.slackUserId === slackUserId);
+      if (!link) {
+        // Unlinked member: issue a one-time code (replaces any prior
+        // code for this member) to enter in YoloDay Settings.
+        const code = generateSlackLinkCode();
+        const now = new Date();
+        const codes = await loadSlackLinkCodes();
+        const kept = codes.filter(
+          (c) => !(c.teamId === teamId && c.slackUserId === slackUserId),
+        );
+        codes.length = 0;
+        codes.push(
+          ...kept,
+          {
+            id: `${teamId}:${slackUserId}`,
+            teamId,
+            teamName,
+            slackUserId,
+            codeHash: hashSlackLinkCode(code),
+            expiresAt: new Date(now.getTime() + SLACK_LINK_CODE_TTL_MS).toISOString(),
+            attempts: 0,
+            createdAt: now.toISOString(),
+          },
+        );
+        await saveSlackLinkCodes();
+        return ephemeral(
+          `Link Slack to YoloDay first: open YoloDay → Settings → Integrations → Slack, ` +
+            `enter code ${code} (valid 15 minutes), then run /yoloday again. ` +
+            `No account yet? Create one in the app, then enter the code.`,
+        );
+      }
+
+      const users = await loadUsers();
+      const user = users.find((u) => u.id === link.userId);
+      if (!user) {
+        return ephemeral('Your linked YoloDay account no longer exists. Disconnect Slack in YoloDay Settings and link again.');
+      }
+      const input = parseHookPayload(form, user.timezone, null);
+      if (!input) {
+        return ephemeral('Usage: /yoloday <task> [today|tomorrow] [#tag] — e.g. /yoloday buy milk tomorrow #home');
+      }
+      const all = await loadTasks();
+      const stored = all[user.id];
+      const { tasks: existing } = normalizeTasks(
+        Array.isArray(stored?.tasks) ? stored.tasks : [],
+        todayInTimezone(user.timezone),
+      );
+      const incoming = hookInputToTask(input, randomUUID());
+      const { tasks, counts } = mergeImportedTasks(existing, [incoming]);
+      const deduped = counts.imported === 0;
+      const task =
+        tasks.find(
+          (t) => input.externalId && t.source === input.source && t.externalId === input.externalId,
+        ) ?? incoming;
+      if (!deduped || counts.updated > 0) {
+        const updatedAt = new Date().toISOString();
+        all[user.id] = { tasks, updatedAt };
+        broadcastTasksUpdated(user.id, {
+          tasks,
+          updatedAt,
+          originDeviceId: null,
+          originConnectionId: null,
+        });
+        await saveTasks();
+      }
+      link.lastUsedAt = new Date().toISOString();
+      link.updatedAt = link.lastUsedAt;
+      if (teamName && !link.teamName) link.teamName = teamName;
+      await saveSlackLinks();
+      return ephemeral(
+        deduped
+          ? `Already in YoloDay: ${task.title} (${task.date})`
+          : `Added to YoloDay: ${task.title} (${task.date})`,
+      );
     } catch (err) {
       return next(err);
     }
@@ -1849,6 +1988,7 @@ function integrationCallbackUrl(req: Request, provider: IntegrationProvider): st
 function integrationStatus(
   provider: IntegrationProvider,
   record: IntegrationRecord | undefined,
+  slackLink?: SlackLinkRecord,
 ) {
   const missingEnv = missingEnvFor(provider);
   const configured = missingEnv.length === 0;
@@ -1863,21 +2003,23 @@ function integrationStatus(
     // `needsReconnect` carry the actionable state (prompt the user
     // to reconnect). Transient sync failures never set this — only
     // a revoked/invalid refresh grant does.
-    connected: Boolean(record),
+    // Slack: connected when this account is linked to a workspace
+    // member (installer via OAuth, or member via link code).
+    connected: Boolean(record) || Boolean(slackLink),
     needsReconnect,
     /** Sync imports tasks (Google Calendar, Jira); others connect-only. */
     implemented: provider.syncImplemented,
     syncImplemented: provider.syncImplemented,
     status: needsReconnect
       ? 'needs_reconnect'
-      : record
+      : record || slackLink
         ? 'connected'
         : configured
           ? 'not_connected'
           : 'not_configured',
     missingEnv,
-    accountLabel: record?.accountLabel ?? null,
-    connectedAt: record?.connectedAt ?? null,
+    accountLabel: slackLink?.teamName ?? record?.accountLabel ?? null,
+    connectedAt: slackLink?.connectedAt ?? record?.connectedAt ?? null,
     lastSyncAt: record?.lastSyncAt ?? null,
     lastSyncError: record?.lastSyncError ?? null,
     /** Provider API calls in the last sync attempt (cost estimate). */
@@ -1917,12 +2059,15 @@ app.get('/api/integrations', requireAuth, async (req: AuthedRequest, res, next) 
   try {
     const user = req.user as User;
     const records = await loadIntegrations();
+    const slackLinks = await loadSlackLinks();
+    const slackLink = slackLinks.find((l) => l.userId === user.id);
     return res.json({
       encryptionConfigured: encryptionConfigured(),
       integrations: INTEGRATION_PROVIDERS.map((provider) =>
         integrationStatus(
           provider,
           records.find((r) => r.userId === user.id && r.provider === provider.id),
+          provider.id === 'slack' ? slackLink : undefined,
         ),
       ),
     });
@@ -2070,6 +2215,31 @@ app.get('/api/integrations/:provider/callback', async (req, res, next) => {
       records.push(savedRecord);
     }
     await saveIntegrations();
+    if (
+      provider.id === 'slack' &&
+      connectedTokens.slackTeamId &&
+      connectedTokens.slackUserId
+    ) {
+      // Link the installing Slack member to this account; other
+      // workspace members link by code from /yoloday (slack.ts).
+      const links = await loadSlackLinks();
+      const linkId = `${connectedTokens.slackTeamId}:${connectedTokens.slackUserId}`;
+      const existingLink = links.find((l) => l.id === linkId);
+      const linkRecord: SlackLinkRecord = {
+        id: linkId,
+        teamId: connectedTokens.slackTeamId,
+        teamName: connectedTokens.slackTeamName ?? null,
+        slackUserId: connectedTokens.slackUserId,
+        userId: state.userId,
+        encryptedBotToken: encryptedTokens,
+        connectedAt: existingLink?.connectedAt ?? now,
+        updatedAt: now,
+        lastUsedAt: existingLink?.lastUsedAt ?? null,
+      };
+      if (existingLink) Object.assign(existingLink, linkRecord);
+      else links.push(linkRecord);
+      await saveSlackLinks();
+    }
     await cacheIntegrationState(savedRecord, connectedTokens);
     return oauthResultPage(
       res,
@@ -2099,6 +2269,15 @@ app.delete(
         records.push(...kept);
         await saveIntegrations();
       }
+      if (provider.id === 'slack') {
+        const links = await loadSlackLinks();
+        const keptLinks = links.filter((l) => l.userId !== user.id);
+        if (keptLinks.length !== links.length) {
+          links.length = 0;
+          links.push(...keptLinks);
+          await saveSlackLinks();
+        }
+      }
       await clearIntegrationCache(user.id, provider.id);
       // Idempotent: disconnecting a not-connected provider is a no-op.
       // Already-imported tasks are kept (they are the user's tasks now).
@@ -2122,7 +2301,10 @@ app.post(
       if (missingEnvFor(provider).length) return integrationNotConfigured(res, provider);
       if (!provider.syncImplemented) {
         return res.status(501).json({
-          error: `${provider.name} sync is not implemented yet. Connecting stores the account, but no items are imported.`,
+          error:
+            provider.id === 'slack'
+              ? 'Slack has no sync — use /yoloday <task> in Slack to add tasks.'
+              : `${provider.name} sync is not implemented yet. Connecting stores the account, but no items are imported.`,
           code: 'NOT_IMPLEMENTED',
           provider: provider.id,
         });
@@ -2165,6 +2347,72 @@ app.post(
   },
 );
 
+
+
+/**
+ * POST /api/slack/link { code } — redeem the one-time code an
+ * unlinked workspace member got from /yoloday, linking that Slack
+ * (team, user) to the signed-in account. Codes are hashed at rest,
+ * expire in 15 minutes, single-use, attempt-capped.
+ */
+app.post('/api/slack/link', requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const slack = resolveProvider('slack') as IntegrationProvider;
+    if (missingEnvFor(slack).length) return integrationNotConfigured(res, slack);
+    const user = req.user as User;
+    const code = normalizeSlackLinkCode(isPlainObject(req.body) ? req.body.code : null);
+    if (!code) {
+      return fail(res, 400, 'INVALID_CODE', 'Enter the 8-character code from Slack (e.g. ABCD-2345).');
+    }
+    const codes = await loadSlackLinkCodes();
+    const codeHash = hashSlackLinkCode(code);
+    const record = codes.find((c) => c.codeHash === codeHash);
+    if (!record || Date.parse(record.expiresAt) < Date.now()) {
+      if (record) {
+        codes.splice(codes.indexOf(record), 1);
+        await saveSlackLinkCodes();
+      }
+      return fail(res, 400, 'INVALID_CODE', 'That code is invalid or expired. Run /yoloday in Slack to get a new one.');
+    }
+    record.attempts += 1;
+    if (record.attempts > SLACK_LINK_CODE_MAX_ATTEMPTS) {
+      codes.splice(codes.indexOf(record), 1);
+      await saveSlackLinkCodes();
+      return fail(res, 429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Run /yoloday in Slack to get a new code.');
+    }
+    // Single use: consume before linking.
+    codes.splice(codes.indexOf(record), 1);
+    await saveSlackLinkCodes();
+
+    const links = await loadSlackLinks();
+    // Reuse the workspace bot token from the installer's link when
+    // available (slash replies don't need it; chat:write may later).
+    const teamLink = links.find((l) => l.teamId === record.teamId && l.encryptedBotToken);
+    const now = new Date().toISOString();
+    const linkId = `${record.teamId}:${record.slackUserId}`;
+    const existing = links.find((l) => l.id === linkId);
+    const linkRecord: SlackLinkRecord = {
+      id: linkId,
+      teamId: record.teamId,
+      teamName: record.teamName ?? teamLink?.teamName ?? null,
+      slackUserId: record.slackUserId,
+      userId: user.id,
+      encryptedBotToken: teamLink?.encryptedBotToken ?? existing?.encryptedBotToken ?? null,
+      connectedAt: existing?.connectedAt ?? now,
+      updatedAt: now,
+      lastUsedAt: existing?.lastUsedAt ?? null,
+    };
+    if (existing) Object.assign(existing, linkRecord);
+    else links.push(linkRecord);
+    await saveSlackLinks();
+    return res.json({
+      ok: true,
+      integration: integrationStatus(slack, undefined, linkRecord),
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // --- Generic webhook / API token ---
 // One personal URL any tool can POST to add a task (Slack slash

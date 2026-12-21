@@ -71,6 +71,11 @@ async function ensureIndexes(database: Db): Promise<void> {
     database
       .collection('integrations')
       .createIndex({ userId: 1, provider: 1 }, { unique: true }),
+    database
+      .collection('slackLinks')
+      .createIndex({ teamId: 1, slackUserId: 1 }, { unique: true }),
+    database.collection('slackLinks').createIndex({ userId: 1 }),
+    database.collection('slackLinkCodes').createIndex({ codeHash: 1 }),
   ]);
 }
 
