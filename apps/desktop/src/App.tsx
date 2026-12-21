@@ -58,11 +58,13 @@ import ScreensaverOverlay from './ScreensaverOverlay';
 import { isTauri, openExternal } from './external';
 import { setWallpaper } from './wallpaper';
 
-type View = 'today' | 'notes' | 'tags' | 'settings';
+type View = 'today' | 'calendar' | 'notes' | 'tags' | 'settings';
 type ToastKind = 'success' | 'error';
 interface Toast { id: number; message: string; kind: ToastKind }
 type Phase = 'loading' | 'login' | 'paywall' | 'ready';
-type CalMode = 'day' | 'week' | 'month';
+type CalMode = 'day' | 'week';
+/** Effective grid: Month is the Calendar page, not a Today toggle. */
+type GridMode = CalMode | 'month';
 
 // Settings > Integrations. Ids are the API provider slugs; the server list
 // (GET /api/integrations) supplies connected/configured state per provider.
@@ -334,6 +336,13 @@ function NavIcon({ view }: { view: View }) {
         <path d="m9.5 15.5 2 2 3.5-4" />
       </>
     ),
+    calendar: (
+      <>
+        <rect x="3" y="4.5" width="18" height="17" rx="2" />
+        <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+        <path d="M7 13h.01M12 13h.01M17 13h.01M7 17h.01M12 17h.01M17 17h.01" strokeWidth="2.6" />
+      </>
+    ),
     notes: (
       <>
         <path d="M6 2.5h8L19.5 8v13.5h-13.5Z" />
@@ -358,6 +367,20 @@ function NavIcon({ view }: { view: View }) {
       stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
       aria-hidden="true">
       {paths[view]}
+    </svg>
+  );
+}
+
+/** Day = one column, Week = seven columns. Symbol-only toggle icons. */
+function CalModeIcon({ mode }: { mode: CalMode }) {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4.5" width="18" height="17" rx="2" />
+      <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+      {mode === 'day'
+        ? <path d="M12 13v5" strokeWidth="2.6" />
+        : <path d="M6.5 13v5M10.2 13v5M13.8 13v5M17.5 13v5" />}
     </svg>
   );
 }
@@ -817,7 +840,7 @@ export default function App() {
   useEffect(() => () => {
     toastTimers.current.forEach((timer) => clearTimeout(timer));
   }, []);
-  // Calendar task UI: Day (default, today) / Week / Month.
+  // Calendar task UI: Day (default, today) / Week icons; Month = Calendar page.
   const [calMode, setCalMode] = useState<CalMode>('day');
   const [anchor, setAnchor] = useState<string>(() => todayKey());
   const [navDir, setNavDir] = useState(0);
@@ -2271,6 +2294,12 @@ export default function App() {
     setCalMode(mode);
     setView('today');
   };
+  const openCalendar = () => {
+    setNavDir(0);
+    setSelectedIntegration(null);
+    setProfileOpen(false);
+    setView('calendar');
+  };
   const openToday = () => {
     setAnchor(todayKey());
     setCalMode('day');
@@ -2285,16 +2314,16 @@ export default function App() {
   };
   const navigate = (dir: 1 | -1) => {
     setNavDir(dir);
-    if (calMode === 'day') {
-      setAnchor(addDaysKey(anchor, dir));
-      setView('today');
-    }
-    else if (calMode === 'week') setAnchor((a) => addDaysKey(a, dir * 7));
-    else {
+    if (view === 'calendar') {
       const d = parseDateKey(anchor);
       d.setDate(1);
       d.setMonth(d.getMonth() + dir);
       setAnchor(dateKey(d));
+    } else if (calMode === 'day') {
+      setAnchor(addDaysKey(anchor, dir));
+      setView('today');
+    } else {
+      setAnchor((a) => addDaysKey(a, dir * 7));
     }
   };
 
@@ -3580,10 +3609,11 @@ export default function App() {
       </button>
     );
 
+  const gridMode: GridMode = view === 'calendar' ? 'month' : calMode;
   const rangeLabel =
-    calMode === 'day'
+    gridMode === 'day'
       ? dayLabel(anchor)
-      : calMode === 'week'
+      : gridMode === 'week'
         ? (() => {
             const start = mondayOf(anchor);
             const end = addDaysKey(start, 6);
@@ -3593,9 +3623,9 @@ export default function App() {
         : monthLabel(anchor);
 
   const visibleKeys =
-    calMode === 'day'
+    gridMode === 'day'
       ? [anchor]
-      : calMode === 'week'
+      : gridMode === 'week'
         ? Array.from({ length: 7 }, (_, i) => addDaysKey(mondayOf(anchor), i))
         : Array.from({ length: 42 }, (_, i) =>
             addDaysKey(mondayOf(`${anchor.slice(0, 7)}-01`), i));
@@ -3614,24 +3644,29 @@ export default function App() {
     <>
       <header className="head cal-head">
         <div>
-          <h1>{calMode === 'day' && anchor === todayKey() ? 'Today' : calMode === 'day' ? 'Day' : calMode === 'week' ? 'Week' : 'Month'}</h1>
+          <h1>{gridMode === 'month' ? 'Calendar' : gridMode === 'day' && anchor === todayKey() ? 'Today' : gridMode === 'day' ? 'Day' : 'Week'}</h1>
           <p className="muted small">{rangeLabel} · {visibleDone}/{visibleTasks.length} done</p>
         </div>
         <div className="cal-toolbar">
           <div className="cal-nav">
             <button type="button" className="icon-btn" aria-label="Previous" onClick={() => navigate(-1)}>‹</button>
-            <button type="button" className="connect" onClick={openToday}>Today</button>
+            <button type="button" className="connect"
+              onClick={view === 'calendar' ? () => setAnchor(todayKey()) : openToday}>Today</button>
             <button type="button" className="icon-btn" aria-label="Next" onClick={() => navigate(1)}>›</button>
           </div>
-          <div className="segmented" role="tablist" aria-label="Calendar view">
-            {(['day', 'week', 'month'] as CalMode[]).map((mode) => (
-              <button key={mode} type="button" role="tab" aria-selected={calMode === mode}
-                className={calMode === mode ? 'segment segment-on' : 'segment'}
-                onClick={() => setMode(mode)}>
-                {mode[0].toUpperCase() + mode.slice(1)}
-              </button>
-            ))}
-          </div>
+          {view !== 'calendar' && (
+            <div className="segmented" role="tablist" aria-label="Calendar view">
+              {(['day', 'week'] as CalMode[]).map((mode) => (
+                <button key={mode} type="button" role="tab" aria-selected={calMode === mode}
+                  aria-label={mode === 'day' ? 'Day view' : 'Week view'}
+                  title={mode === 'day' ? 'Day' : 'Week'}
+                  className={calMode === mode ? 'segment segment-icon segment-on' : 'segment segment-icon'}
+                  onClick={() => setMode(mode)}>
+                  <CalModeIcon mode={mode} />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </header>
 
@@ -3656,9 +3691,9 @@ export default function App() {
         </div>
       )}
 
-      <div key={`${calMode}-${anchor}`}
+      <div key={`${gridMode}-${anchor}`}
         className={`cal-anim${navDir > 0 ? ' cal-from-right' : navDir < 0 ? ' cal-from-left' : ''}`}>
-        {calMode === 'day' && (
+        {gridMode === 'day' && (
           <>
             <div className="add-row">
               <input
@@ -3680,7 +3715,7 @@ export default function App() {
           </>
         )}
 
-        {calMode === 'week' && (
+        {gridMode === 'week' && (
           <div className="week-grid">
             {visibleKeys.map((key) => {
               const d = parseDateKey(key);
@@ -3703,7 +3738,7 @@ export default function App() {
           </div>
         )}
 
-        {calMode === 'month' && (
+        {gridMode === 'month' && (
           <div className="month-wrap">
             <div className="month-weekdays">
               {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d}>{d}</span>)}
@@ -3759,6 +3794,10 @@ export default function App() {
             className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>
             <NavIcon view="today" /><span className="nav-label">Today</span>
           </button>
+          <button type="button" aria-current={view === 'calendar' ? 'page' : undefined}
+            className={view === 'calendar' ? 'nav active' : 'nav'} onClick={openCalendar}>
+            <NavIcon view="calendar" /><span className="nav-label">Calendar</span>
+          </button>
           <button type="button" aria-current={view === 'notes' ? 'page' : undefined}
             className={view === 'notes' ? 'nav active' : 'nav'}
             onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('notes'); }}>
@@ -3805,7 +3844,7 @@ export default function App() {
             </div>
           </div>
         )}
-        {view === 'today' && renderCalendar()}
+        {(view === 'today' || view === 'calendar') && renderCalendar()}
 
         {view === 'notes' && (
           <>

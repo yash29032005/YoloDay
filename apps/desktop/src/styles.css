@@ -295,7 +295,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--yellow); outline-offset: 2px;
 }
 
-/* Calendar (Day / Week / Month) */
+/* Calendar (Day / Week icons; Month = Calendar page) */
 .cal-head { align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
 .cal-toolbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .cal-nav { display: flex; gap: 8px; align-items: center; }
@@ -1038,6 +1038,7 @@ select:disabled { opacity: 0.55; cursor: default; }
 .icon-btn:hover { background: var(--hover); border-color: transparent; color: var(--white); }
 .segmented { border-radius: 6px; padding: 2px; background: var(--surface); }
 .segment { padding: 4px 12px; border-radius: 4px; font-size: 13.5px; font-weight: 500; }
+.segment-icon { display: inline-flex; align-items: center; justify-content: center; padding: 5px 10px; line-height: 0; }
 .segment-on { background: var(--active); color: var(--white); font-weight: 600; }
 .segment-on:hover { color: var(--white); }
 .week-grid, .month-grid, .month-weekdays { gap: 6px; }

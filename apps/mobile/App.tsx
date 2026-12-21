@@ -49,8 +49,8 @@ const DEBUG_SYNC = process.env.EXPO_PUBLIC_DEBUG_SYNC === '1';
 const debugSync = (...args: unknown[]) => { if (DEBUG_SYNC) console.log('[sync]', new Date().toISOString(), ...args); };
 
 type Lang = 'en' | 'hi';
-type ViewMode = 'day' | 'week' | 'month';
-type Page = 'today' | 'notes' | 'tags' | 'settings' | 'profile' | 'lock' | 'privacy' | 'help' | 'language';
+type ViewMode = 'day' | 'week';
+type Page = 'today' | 'calendar' | 'notes' | 'tags' | 'settings' | 'profile' | 'lock' | 'privacy' | 'help' | 'language';
 
 interface Palette {
   bg: string;
@@ -211,6 +211,8 @@ const STRINGS = {
     next: 'Next',
     week: 'Week',
     month: 'Month',
+    calendar: 'Calendar',
+    calendarHint: 'Tap a day to open it. Dots show open tasks.',
     addTaskFor: 'Add a task for {date}…',
     moveTask: 'Move task',
     moveToTomorrow: 'Tomorrow',
@@ -375,7 +377,7 @@ const STRINGS = {
     helpSections: [
       { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. Sign in, unlock Lifetime once (₹99), and your day syncs across 1 mobile + 1 laptop.' },
       { h: 'Adding tasks', b: 'Type in the Add a task field and tap Add — the task lands on the day you are viewing. Tap the circle to tick a task off; tap the task itself to edit its title, date, or tags. Your tasks are saved automatically on this device and synced to your account.' },
-      { h: 'Day, Week, Month', b: 'Switch views at the top, like a calendar. Day shows one day, Week shows seven, and Month shows the whole month with dots on busy days. Tap any day in Week or Month to open it. Long-press a task to move it to tomorrow or another day.' },
+      { h: 'Day, Week, Calendar', b: 'Use the day and week icons at the top to switch views. Calendar, next to Notes, shows the whole month with dots on busy days. Tap any day in Week or Calendar to open it. Long-press a task to move it to tomorrow or another day.' },
       { h: 'Tags', b: 'Tags are colored labels like work or home. Tap a tag on a task to filter by it, and create, rename or recolor tags from Tags, next to Notes. Tasks from Jira, Slack, Notion and Calendar are tagged automatically.' },
       { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app — tapping the widget or screensaver opens YoloDay. The wallpaper refreshes automatically when your tasks change.' },
       { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance. Tap it to open YoloDay and tick tasks. Long-press your home screen, choose Widgets, and select YoloDay.' },
@@ -501,6 +503,8 @@ const STRINGS = {
     next: 'अगला',
     week: 'सप्ताह',
     month: 'महीना',
+    calendar: 'कैलेंडर',
+    calendarHint: 'दिन खोलने के लिए उस पर टैप करें। बिंदु खुले कार्य दिखाते हैं।',
     addTaskFor: '{date} के लिए कार्य जोड़ें…',
     moveTask: 'कार्य हटाएँ',
     moveToTomorrow: 'कल',
@@ -665,7 +669,7 @@ const STRINGS = {
     helpSections: [
       { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। साइन इन करें, एक बार Lifetime (₹99) अनलॉक करें, और आपका दिन 1 मोबाइल + 1 लैपटॉप पर सिंक रहेगा।' },
       { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें और जोड़ें पर टैप करें — कार्य उसी दिन में जुड़ेगा जो आप देख रहे हैं। टिक करने के लिए गोले पर टैप करें; शीर्षक, तारीख़ या टैग बदलने के लिए कार्य पर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
-      { h: 'दिन, सप्ताह, महीना', b: 'ऊपर से कैलेंडर की तरह दृश्य बदलें। दिन एक दिन, सप्ताह सात दिन और महीना पूरा महीना दिखाता है। सप्ताह या महीने में किसी दिन पर टैप करके उसे खोलें। कार्य को कल या दूसरे दिन ले जाने के लिए उसे देर तक दबाएँ।' },
+      { h: 'दिन, सप्ताह, कैलेंडर', b: 'ऊपर दिए दिन और सप्ताह आइकन से दृश्य बदलें। नोट्स के पास कैलेंडर पूरा महीना दिखाता है। सप्ताह या कैलेंडर में किसी दिन पर टैप करके उसे खोलें। कार्य को कल या दूसरे दिन ले जाने के लिए उसे देर तक दबाएँ।' },
       { h: 'टैग', b: 'टैग work या home जैसे रंगीन लेबल हैं। फ़िल्टर करने के लिए कार्य पर टैग टैप करें, और नोट्स के पास टैग में टैग बनाएँ, नाम या रंग बदलें। Jira, Slack, Notion और Calendar के कार्य अपने आप टैग होते हैं।' },
       { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप में टिक करें — विजेट या स्क्रीनसेवर पर टैप करने से YoloDay खुलेगा। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
       { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
@@ -1760,6 +1764,21 @@ function Row({
   return <View style={[styles.row, !last && styles.rowDivider]}>{content}</View>;
 }
 
+/** Day = one column, Week = seven columns. Symbol-only toggle icons. */
+function ViewModeIcon({ mode, color }: { mode: ViewMode; color: string }) {
+  return (
+    <Svg width={19} height={19} viewBox="0 0 24 24" fill="none">
+      <Rect x={3} y={4.5} width={18} height={17} rx={2} stroke={color} strokeWidth={1.8} />
+      <Path d="M3 9.5h18M8 2.5v4M16 2.5v4" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      {mode === 'day' ? (
+        <Path d="M12 13v5" stroke={color} strokeWidth={2.6} strokeLinecap="round" />
+      ) : (
+        <Path d="M6.5 13v5M10.2 13v5M13.8 13v5M17.5 13v5" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      )}
+    </Svg>
+  );
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>('today');
   const [lang, setLang] = useState<Lang>('en');
@@ -1775,7 +1794,7 @@ export default function App() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [countdowns, setCountdowns] = useState<Countdown[]>([]);
   const [tagDefs, setTagDefs] = useState<TagDef[]>([]);
-  /** Active tag filter for the Day/Week/Month list; null = All. */
+  /** Active tag filter for the Day/Week/Calendar list; null = All. */
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   // Tag editor (Tags screen): null id = creating, string id = editing that one.
   const [tagEditor, setTagEditor] = useState<{ id: string | null } | null>(null);
@@ -1799,7 +1818,7 @@ export default function App() {
   const [countdownEditor, setCountdownEditor] = useState<{ id: string | null } | null>(null);
   const [countdownTitle, setCountdownTitle] = useState('');
   const [countdownDate, setCountdownDate] = useState('');
-  // Calendar views: Day is the default; Week/Month are one tap away.
+  // Today views: Day is the default; Week is one tap away. Month = Calendar page.
   const [viewMode, setViewMode] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState<string>(dateKey());
   const [todayKey, setTodayKey] = useState<string>(dateKey());
@@ -3045,9 +3064,10 @@ export default function App() {
   // Android hardware back returns from an integration detail to the grid,
   // and from the Profile / lock-preview pages to Settings.
   useEffect(() => {
-    if (!integrationDetailKey && page !== 'profile' && page !== 'lock') return;
+    if (!integrationDetailKey && page !== 'profile' && page !== 'lock' && page !== 'calendar') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (integrationDetailKey) setIntegrationDetailKey(null);
+      else if (page === 'calendar') setPage('today');
       else setPage('settings');
       return true;
     });
@@ -3923,23 +3943,25 @@ export default function App() {
 
   const shiftPeriod = (dir: 1 | -1) => {
     if (viewMode === 'day') setSelectedDate((v) => addDaysKey(v, dir));
-    else if (viewMode === 'week') setSelectedDate((v) => addDaysKey(v, dir * 7));
-    else {
-      setSelectedDate((v) => {
-        const d = parseDateKey(v);
-        const day = d.getDate();
-        d.setDate(1);
-        d.setMonth(d.getMonth() + dir);
-        const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-        d.setDate(Math.min(day, lastDay));
-        return dateKey(d);
-      });
-    }
+    else setSelectedDate((v) => addDaysKey(v, dir * 7));
+  };
+
+  const shiftMonth = (dir: 1 | -1) => {
+    setSelectedDate((v) => {
+      const d = parseDateKey(v);
+      const day = d.getDate();
+      d.setDate(1);
+      d.setMonth(d.getMonth() + dir);
+      const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      d.setDate(Math.min(day, lastDay));
+      return dateKey(d);
+    });
   };
 
   const openDay = (date: string) => {
     setSelectedDate(date);
     setViewMode('day');
+    setPage('today');
   };
 
   /** Profile page: edit display name, saved via PUT /api/me. */
@@ -5476,6 +5498,162 @@ export default function App() {
     );
   };
 
+  const renderTagFilter = () => (
+    filterTagNames.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.filterScroll}
+                  contentContainerStyle={styles.filterRow}
+                >
+                  <Pressable
+                    onPress={() => setTagFilter(null)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: !tagFilter }}
+                    style={({ pressed }) => [
+                      styles.filterChip,
+                      !tagFilter
+                        ? { backgroundColor: c.yellow, borderColor: c.yellow }
+                        : { backgroundColor: c.card, borderColor: c.border },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        !tagFilter && styles.filterChipTextOn,
+                      ]}
+                    >
+                      {t.allTags}
+                    </Text>
+                  </Pressable>
+                  {filterTagNames.map((tag) => {
+                    const hex = tagColorHex(tag, tagDefs);
+                    const selected = tagFilter === tag;
+                    return (
+                      <Pressable
+                        key={tag}
+                        onPress={() => setTagFilter(tag)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={t.filterByTag.replace('{name}', tag)}
+                        style={({ pressed }) => [
+                          styles.filterChip,
+                          selected
+                            ? { backgroundColor: hex, borderColor: hex }
+                            : { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.tagDot,
+                            { backgroundColor: selected ? c.onYellow : hex },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            selected && styles.filterChipTextOn,
+                          ]}
+                        >
+                          {tag}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.filterCount,
+                            selected && styles.filterChipTextOn,
+                          ]}
+                        >
+                          {tagCounts.get(tag) ?? 0}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              ) : null
+  );
+
+  /** Month grid for the Calendar page; tap a day to open it. */
+  const renderMonthGrid = () => {
+    const first = parseDateKey(selectedDate);
+    first.setDate(1);
+    const gridStart = startOfWeekKey(dateKey(first));
+    const cells = Array.from({ length: 42 }, (_, i) => addDaysKey(gridStart, i));
+    const month = first.getMonth();
+    return (
+      <View style={styles.dayCard}>
+    <View style={styles.monthWeekHeader}>
+      {Array.from({ length: 7 }, (_, i) =>
+        addDaysKey(startOfWeekKey(todayKey), i),
+      ).map((date) => (
+        <Text key={date} style={styles.monthWeekday}>
+          {parseDateKey(date).toLocaleDateString(localeFor(lang), {
+            weekday: 'narrow',
+          })}
+        </Text>
+      ))}
+    </View>
+    <View style={styles.monthGrid}>
+      {cells.map((date) => {
+        const items = tasks.filter(
+          (task) => task.date === date && matchesTagFilter(task),
+        );
+        const open = items.filter((task) => !task.done).length;
+        const inMonth = parseDateKey(date).getMonth() === month;
+        const isToday = date === todayKey;
+        const isSelected = date === selectedDate;
+        return (
+          <Pressable
+            key={date}
+            onPress={() => openDay(date)}
+            accessibilityLabel={formatDayLabel(lang, date)}
+            style={({ pressed }) => [
+              styles.monthCell,
+              isSelected && styles.monthCellSelected,
+              isToday && !isSelected && styles.monthCellToday,
+              pressed && !isSelected && styles.ghostPressed,
+            ]}
+          >
+            <Text
+              style={[
+                styles.monthDayNum,
+                !inMonth && styles.monthDayNumMuted,
+                isSelected && styles.monthDayNumSelected,
+                isToday && !isSelected && styles.monthDayNumToday,
+              ]}
+            >
+              {parseDateKey(date).getDate()}
+            </Text>
+            <View style={styles.monthDots}>
+              {Array.from({ length: Math.min(open, 3) }, (_, i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.monthDot,
+                    isSelected && styles.monthDotSelected,
+                  ]}
+                />
+              ))}
+              {open > 3 ? (
+                <Text
+                  style={[
+                    styles.monthCount,
+                    isSelected && styles.monthDayNumSelected,
+                  ]}
+                >
+                  {open}
+                </Text>
+              ) : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+      </View>
+    );
+  };
+
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
@@ -5486,6 +5664,14 @@ export default function App() {
             <View style={styles.headerTop}>
               <Text style={styles.wordmark}>YoloDay</Text>
               <View style={styles.headerActions}>
+                <Pressable
+                  onPress={() => setPage('calendar')}
+                  style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
+                  hitSlop={6}
+                  accessibilityLabel={t.calendar}
+                >
+                  <Text style={styles.notesBtnText}>{t.calendar}</Text>
+                </Pressable>
                 <Pressable
                   onPress={() => setPage('notes')}
                   style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
@@ -5524,12 +5710,7 @@ export default function App() {
                   : parseDateKey(selectedDate).toLocaleDateString(localeFor(lang), {
                       weekday: 'long',
                     })
-                : viewMode === 'week'
-                  ? t.week
-                  : parseDateKey(selectedDate).toLocaleDateString(localeFor(lang), {
-                      month: 'long',
-                      year: 'numeric',
-                    })}
+                : t.week}
             </Text>
             {viewMode === 'day' ? (
               <View style={styles.progressRow}>
@@ -5544,11 +5725,12 @@ export default function App() {
           </View>
 
           <View style={styles.segmented}>
-            {(['day', 'week', 'month'] as ViewMode[]).map((mode) => (
+            {(['day', 'week'] as ViewMode[]).map((mode) => (
               <Pressable
                 key={mode}
                 onPress={() => setViewMode(mode)}
                 accessibilityRole="tab"
+                accessibilityLabel={mode === 'day' ? t.day : t.week}
                 accessibilityState={{ selected: viewMode === mode }}
                 style={({ pressed }) => [
                   styles.segment,
@@ -5556,9 +5738,7 @@ export default function App() {
                   pressed && viewMode !== mode && styles.ghostPressed,
                 ]}
               >
-                <Text style={[styles.segmentText, viewMode === mode && styles.segmentTextOn]}>
-                  {mode === 'day' ? t.day : mode === 'week' ? t.week : t.month}
-                </Text>
+                <ViewModeIcon mode={mode} color={viewMode === mode ? c.text : c.muted} />
               </Pressable>
             ))}
           </View>
@@ -5631,80 +5811,7 @@ export default function App() {
             </View>
           </View>
 
-          {filterTagNames.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.filterScroll}
-              contentContainerStyle={styles.filterRow}
-            >
-              <Pressable
-                onPress={() => setTagFilter(null)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: !tagFilter }}
-                style={({ pressed }) => [
-                  styles.filterChip,
-                  !tagFilter
-                    ? { backgroundColor: c.yellow, borderColor: c.yellow }
-                    : { backgroundColor: c.card, borderColor: c.border },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    !tagFilter && styles.filterChipTextOn,
-                  ]}
-                >
-                  {t.allTags}
-                </Text>
-              </Pressable>
-              {filterTagNames.map((tag) => {
-                const hex = tagColorHex(tag, tagDefs);
-                const selected = tagFilter === tag;
-                return (
-                  <Pressable
-                    key={tag}
-                    onPress={() => setTagFilter(tag)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={t.filterByTag.replace('{name}', tag)}
-                    style={({ pressed }) => [
-                      styles.filterChip,
-                      selected
-                        ? { backgroundColor: hex, borderColor: hex }
-                        : { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.tagDot,
-                        { backgroundColor: selected ? c.onYellow : hex },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        selected && styles.filterChipTextOn,
-                      ]}
-                    >
-                      {tag}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.filterCount,
-                        selected && styles.filterChipTextOn,
-                      ]}
-                    >
-                      {tagCounts.get(tag) ?? 0}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : null}
-
+          {renderTagFilter()}
           <Animated.View
             style={{
               opacity: viewAnim,
@@ -5794,86 +5901,56 @@ export default function App() {
                 );
               })}
 
-            {viewMode === 'month' &&
-              (() => {
-                const first = parseDateKey(selectedDate);
-                first.setDate(1);
-                const gridStart = startOfWeekKey(dateKey(first));
-                const cells = Array.from({ length: 42 }, (_, i) => addDaysKey(gridStart, i));
-                const month = first.getMonth();
-                return (
-                  <View style={styles.dayCard}>
-                    <View style={styles.monthWeekHeader}>
-                      {Array.from({ length: 7 }, (_, i) =>
-                        addDaysKey(startOfWeekKey(todayKey), i),
-                      ).map((date) => (
-                        <Text key={date} style={styles.monthWeekday}>
-                          {parseDateKey(date).toLocaleDateString(localeFor(lang), {
-                            weekday: 'narrow',
-                          })}
-                        </Text>
-                      ))}
-                    </View>
-                    <View style={styles.monthGrid}>
-                      {cells.map((date) => {
-                        const items = tasks.filter(
-                          (task) => task.date === date && matchesTagFilter(task),
-                        );
-                        const open = items.filter((task) => !task.done).length;
-                        const inMonth = parseDateKey(date).getMonth() === month;
-                        const isToday = date === todayKey;
-                        const isSelected = date === selectedDate;
-                        return (
-                          <Pressable
-                            key={date}
-                            onPress={() => openDay(date)}
-                            accessibilityLabel={formatDayLabel(lang, date)}
-                            style={({ pressed }) => [
-                              styles.monthCell,
-                              isSelected && styles.monthCellSelected,
-                              isToday && !isSelected && styles.monthCellToday,
-                              pressed && !isSelected && styles.ghostPressed,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.monthDayNum,
-                                !inMonth && styles.monthDayNumMuted,
-                                isSelected && styles.monthDayNumSelected,
-                                isToday && !isSelected && styles.monthDayNumToday,
-                              ]}
-                            >
-                              {parseDateKey(date).getDate()}
-                            </Text>
-                            <View style={styles.monthDots}>
-                              {Array.from({ length: Math.min(open, 3) }, (_, i) => (
-                                <View
-                                  key={i}
-                                  style={[
-                                    styles.monthDot,
-                                    isSelected && styles.monthDotSelected,
-                                  ]}
-                                />
-                              ))}
-                              {open > 3 ? (
-                                <Text
-                                  style={[
-                                    styles.monthCount,
-                                    isSelected && styles.monthDayNumSelected,
-                                  ]}
-                                >
-                                  {open}
-                                </Text>
-                              ) : null}
-                            </View>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-                );
-              })()}
           </Animated.View>
+        </ScrollView>
+      )}
+
+      {page === 'calendar' && (
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.settingsHeader}>
+            <Pressable onPress={() => setPage('today')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
+              <Text style={styles.backArrow}>←</Text>
+              <Text style={styles.settingsTitle}>{t.calendar}</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.navRow}>
+            <Pressable
+              onPress={() => shiftMonth(-1)}
+              hitSlop={8}
+              accessibilityLabel={t.previous}
+              style={({ pressed }) => [styles.navBtn, pressed && styles.ghostPressed]}
+            >
+              <Text style={styles.navBtnText}>‹</Text>
+            </Pressable>
+            <Text style={styles.navLabel}>
+              {parseDateKey(selectedDate).toLocaleDateString(localeFor(lang), {
+                month: 'long',
+                year: 'numeric',
+              })}
+            </Text>
+            <Pressable
+              onPress={() => shiftMonth(1)}
+              hitSlop={8}
+              accessibilityLabel={t.next}
+              style={({ pressed }) => [styles.navBtn, pressed && styles.ghostPressed]}
+            >
+              <Text style={styles.navBtnText}>›</Text>
+            </Pressable>
+            {selectedDate !== todayKey ? (
+              <Pressable
+                onPress={() => setSelectedDate(todayKey)}
+                hitSlop={8}
+                style={({ pressed }) => [styles.todayBtn, pressed && styles.ghostPressed]}
+              >
+                <Text style={styles.todayBtnText}>{t.today}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {renderTagFilter()}
+          {renderMonthGrid()}
+          <Text style={styles.moveHint}>{t.calendarHint}</Text>
         </ScrollView>
       )}
 
