@@ -1,0 +1,85 @@
+# YoloDay Mobile
+
+Expo SDK 58 / React Native app (Android-first). Single-screen app in
+`App.tsx`; the Android native bridge lives in `src/native.ts`.
+
+## Wallpaper, widget & screensaver need a real build
+
+The lock-screen wallpaper, home-screen widget, and screensaver are native
+Android features (`NativeModules.YoloDayNative`). They are **not available
+in Expo Go** — in Expo Go the Settings buttons are disabled and the app
+shows "Needs YoloDay dev/production build — not available in Expo Go".
+Everything else (tasks, login, sync) works in Expo Go as usual.
+
+Build a development client once, then iterate against it:
+
+```bash
+cd apps/mobile
+npm install
+npx expo install expo-dev-client   # required by the development profile
+eas build --profile development --platform android
+```
+
+Install the resulting APK on the phone, then start the dev server and open
+the YoloDay dev build (not Expo Go):
+
+```bash
+npx expo start --dev-client
+```
+
+The `preview` (internal APK) and `production` (app bundle) EAS profiles
+also include the native module; only Expo Go lacks it. Rebuild the dev
+client whenever native code or `app.json` plugins change — JS-only changes
+reload over the dev server.
+
+## Enabling each surface
+
+Sign in and unlock Lifetime first; wallpaper/widget updates only run for a
+signed-in Lifetime account.
+
+- **Lock-screen wallpaper** — In the app: Settings > Lock screen >
+  "Set lock screen wallpaper now" (or "Set home + lock wallpaper" for
+  both). With "Auto-update wallpaper" on, the lock wallpaper regenerates
+  automatically (debounced) whenever tasks change. The wallpaper is an
+  image, so tasks can't be ticked on it — use the app, widget, or
+  screensaver.
+- **Widget** — Long-press the home screen > Widgets > YoloDay, then place
+  it. With the Widget toggle on in Settings, it refreshes whenever tasks
+  change. Turning the toggle off stops updates but does not remove a
+  widget already placed; remove it from the home screen manually.
+- **Screensaver** — Android Settings > Display > Screen saver > YoloDay,
+  and set it to start while charging (menu names vary by phone brand; on
+  some it is under Lock screen settings). The in-app screensaver toggle is
+  a preference only — Android requires this system selection before the
+  screensaver can appear.
+
+## OEM battery / autostart notes
+
+Aggressive battery management on some brands can delay widget refreshes or
+stop the screensaver from starting. If updates look stale:
+
+- Allow YoloDay to run unrestricted: phone Settings > Apps > YoloDay >
+  Battery > Unrestricted (wording varies).
+- Xiaomi / Redmi / Poco (MIUI/HyperOS): also enable Autostart for YoloDay
+  and set Battery saver to "No restrictions".
+- Samsung: Settings > Battery > Background usage limits — make sure
+  YoloDay is not in "Sleeping apps" / "Deep sleeping apps".
+- Oppo / Realme / Vivo: allow Auto-launch / background running for
+  YoloDay in the battery or app-management settings.
+- If a widget still looks stale, remove and re-add it once after changing
+  these settings.
+
+## Native contract (JS side)
+
+`src/native.ts` wraps the native module and never throws:
+
+- `isNativeAvailable()` — true only in a dev/production Android build.
+- `setLockScreenWallpaper(tasks, options?)` / `setWallpaper(tasks, target, options?)`
+  with `target: 'lock' | 'home' | 'both'`.
+- `updateWidget(tasks, options?)`.
+- All return `Promise<{ ok: boolean; code?: 'unavailable' | 'native-error'; error?: string }>`.
+
+Payload sent to native is
+`JSON.stringify({ dateLabel, boxes: [{ name, tasks: [string] }] })` —
+the four boxes (Now / Important / Later / Someday, localized) with open
+tasks only.

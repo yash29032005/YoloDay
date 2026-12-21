@@ -15,6 +15,12 @@ import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
+import {
+  isNativeAvailable,
+  setWallpaper,
+  updateWidget,
+  type WallpaperTarget,
+} from './src/native';
 
 // Required so the OAuth browser tab can hand the redirect back to the app.
 WebBrowser.maybeCompleteAuthSession();
@@ -78,7 +84,7 @@ const STRINGS = {
     previewLock: 'Preview lock screen',
     backToTasks: 'Back to tasks',
     allDone: 'All done. Enjoy your day.',
-    lockNote: 'Preview of your lock-screen wallpaper. Tick tasks in the app or widget.',
+    lockNote: 'Preview of your lock-screen wallpaper. Tap the widget or open the app to tick tasks.',
     settings: 'Settings',
     profile: 'Profile',
     localProfile: 'Local profile',
@@ -145,7 +151,14 @@ const STRINGS = {
     wallpaper: 'Auto-update wallpaper',
     widget: 'Widget',
     screensaver: 'Screensaver while charging',
-    lockNoteSettings: 'Wallpaper shows your day. Tick tasks via widget or screensaver.',
+    lockNoteSettings: 'Wallpaper shows your day. Tap the widget or screensaver to open YoloDay and tick tasks.',
+    setLockNow: 'Set lock screen wallpaper now',
+    setHomeLock: 'Set home + lock wallpaper',
+    wallpaperUpdated: 'Updated.',
+    wallpaperFailed: 'Could not set wallpaper.',
+    nativeUnavailable: 'Needs YoloDay dev/production build — not available in Expo Go',
+    widgetGuide: 'Widget: long-press home screen > Widgets > YoloDay',
+    screensaverGuide: 'Screensaver: Android Settings > Display > Screen saver > YoloDay',
     notifications: 'Notifications',
     morning: 'Daily morning summary',
     reminders: 'Task reminders',
@@ -172,9 +185,9 @@ const STRINGS = {
       { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. Sign in, unlock Lifetime once (₹99), and your day syncs across 1 mobile + 1 laptop.' },
       { h: 'Adding tasks', b: 'Type in the Add a task field, choose a box, and tap Add. Tap any task to tick it off; tap again to undo. Your tasks are saved automatically on this device and synced to your account.' },
       { h: 'The four boxes', b: 'Now — focus first. Important — must happen today. Later — when you are free. Someday — no rush. Keeping Now small is the secret: three tasks maximum is a good rule.' },
-      { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app, on the widget, or on the screensaver. The wallpaper refreshes automatically when your tasks change.' },
-      { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance and tick tasks without opening the app. Long-press your home screen, choose Widgets, and select YoloDay.' },
-      { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. It is fully interactive — tick tasks right there. Turn it on in Settings under Lock screen.' },
+      { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app — tapping the widget or screensaver opens YoloDay. The wallpaper refreshes automatically when your tasks change.' },
+      { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance. Tap it to open YoloDay and tick tasks. Long-press your home screen, choose Widgets, and select YoloDay.' },
+      { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. Tap it to open YoloDay and tick tasks. Turn it on in Android Settings > Display > Screen saver > YoloDay.' },
       { h: 'Language', b: 'Open Settings, then Appearance. Choose English or Hindi language. Changes apply immediately and are remembered.' },
       { h: 'Troubleshooting', b: 'Wallpaper not updating? Check that Auto-update wallpaper is on in Settings and that YoloDay is allowed to set wallpaper in your phone settings. Widget not refreshing? Remove and re-add the widget, and make sure battery optimisation is not restricting YoloDay.' },
       { h: 'Contact', b: 'Still stuck? Reach us from the YoloDay website with your phone model and Android version, and we will help.' },
@@ -258,6 +271,13 @@ const STRINGS = {
     widget: 'विजेट',
     screensaver: 'चार्जिंग पर स्क्रीनसेवर',
     lockNoteSettings: 'वॉलपेपर आपका दिन दिखाता है। कार्य विजेट या स्क्रीनसेवर से टिक करें।',
+    setLockNow: 'लॉक स्क्रीन वॉलपेपर अभी सेट करें',
+    setHomeLock: 'होम + लॉक वॉलपेपर सेट करें',
+    wallpaperUpdated: 'अपडेट हो गया।',
+    wallpaperFailed: 'वॉलपेपर सेट नहीं हो सका।',
+    nativeUnavailable: 'YoloDay dev/production build चाहिए — Expo Go में उपलब्ध नहीं है',
+    widgetGuide: 'विजेट: होम स्क्रीन को देर तक दबाएँ > Widgets > YoloDay',
+    screensaverGuide: 'स्क्रीनसेवर: Android Settings > Display > Screen saver > YoloDay',
     notifications: 'सूचनाएँ',
     morning: 'रोज़ सुबह का सारांश',
     reminders: 'कार्य अनुस्मारक',
@@ -284,9 +304,9 @@ const STRINGS = {
       { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। साइन इन करें, एक बार Lifetime (₹99) अनलॉक करें, और आपका दिन 1 मोबाइल + 1 लैपटॉप पर सिंक रहेगा।' },
       { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें, बॉक्स चुनें और जोड़ें पर टैप करें। किसी कार्य को टिक करने के लिए उस पर टैप करें; वापस करने के लिए फिर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
       { h: 'चार बॉक्स', b: 'अभी — पहले ध्यान दें। महत्वपूर्ण — आज होना ही चाहिए। बाद में — समय मिलने पर। कभी — कोई जल्दी नहीं। अभी बॉक्स छोटा रखना ही रहस्य है: अधिकतम तीन कार्य अच्छा नियम है।' },
-      { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप, विजेट या स्क्रीनसेवर में टिक करें। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
-      { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने और ऐप खोले बिना कार्य टिक करने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
-      { h: 'स्क्रीनसेवर', b: 'फ़ोन चार्ज होते समय स्क्रीनसेवर आपका दिन पूरी स्क्रीन पर दिखाता है। यह पूरी तरह इंटरैक्टिव है — कार्य वहीं टिक करें। इसे सेटिंग्स में लॉक स्क्रीन के अंतर्गत चालू करें।' },
+      { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप में टिक करें — विजेट या स्क्रीनसेवर पर टैप करने से YoloDay खुलेगा। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
+      { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
+      { h: 'स्क्रीनसेवर', b: 'फ़ोन चार्ज होते समय स्क्रीनसेवर आपका दिन पूरी स्क्रीन पर दिखाता है। कार्य टिक करने के लिए टैप करके YoloDay खोलें। इसे Android Settings > Display > Screen saver > YoloDay में चालू करें।' },
       { h: 'भाषा', b: 'सेटिंग्स खोलें, फिर रूप चुनें। English या हिन्दी भाषा चुनें। बदलाव तुरंत लागू होते हैं और याद रखे जाते हैं।' },
       { h: 'समस्या निवारण', b: 'वॉलपेपर अपडेट नहीं हो रहा? जाँचें कि सेटिंग्स में वॉलपेपर अपने आप बदलें चालू है और फ़ोन सेटिंग्स में YoloDay को वॉलपेपर सेट करने की अनुमति है। विजेट ताज़ा नहीं हो रहा? विजेट हटाकर फिर जोड़ें, और सुनिश्चित करें कि बैटरी ऑप्टिमाइज़ेशन YoloDay को सीमित नहीं कर रहा।' },
       { h: 'संपर्क', b: 'फिर भी अटके हैं? अपने फ़ोन मॉडल और Android संस्करण के साथ YoloDay वेबसाइट से संपर्क करें, हम मदद करेंगे।' },
@@ -306,6 +326,14 @@ interface Task {
 }
 
 const BOX_IDS: Box[] = ['now', 'important', 'later', 'someday'];
+
+function formatDateLabel(lang: Lang): string {
+  return new Date().toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+}
 
 const seed: Task[] = [
   { id: '1', title: 'Review pull requests', box: 'now', done: false, updatedAt: 0 },
@@ -574,6 +602,10 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authInfo, setAuthInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [nativeBusy, setNativeBusy] = useState<WallpaperTarget | null>(null);
+  const [nativeStatus, setNativeStatus] = useState<
+    { kind: 'updated' | 'failed'; detail?: string } | null
+  >(null);
 
   const tokenRef = useRef<string | null>(null);
   const userRef = useRef<User | null>(null);
@@ -592,6 +624,8 @@ export default function App() {
   // (wrong env / unreachable host) obvious from the error alone.
   const networkError = t.networkError.replace('{url}', API_URL);
   const styles = useMemo(() => makeStyles(c), [c]);
+  // Static per launch: the native module ships with the build, not at runtime.
+  const nativeAvailable = isNativeAvailable();
 
   const setAuth = (next: AuthState) => {
     authStateRef.current = next;
@@ -871,6 +905,47 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, authState, user]);
 
+  // Keep lock wallpaper + widget in step with tasks (debounced). Only once
+  // signed in with Lifetime, so seed/logged-out tasks never reach the lock
+  // screen. In Expo Go the module is absent and this is a silent no-op;
+  // Settings shows the fallback note instead.
+  useEffect(() => {
+    if (!loaded.current || authState !== 'ready' || !nativeAvailable) return;
+    if (!settings.wallpaper && !settings.widget) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const options = { dateLabel: formatDateLabel(lang), boxNames: t.boxes };
+        let failed = false;
+        let failure: string | undefined;
+        if (settings.wallpaper) {
+          const result = await setWallpaper(tasks, 'lock', options);
+          if (!result.ok) {
+            failed = true;
+            failure = result.error;
+          }
+        }
+        if (settings.widget) {
+          const result = await updateWidget(tasks, options);
+          if (!result.ok && !failed) {
+            failed = true;
+            failure = result.error;
+          }
+        }
+        if (cancelled) return;
+        setNativeStatus(
+          failed ? { kind: 'failed', detail: failure } : { kind: 'updated' },
+        );
+      })();
+    }, 800);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // t.boxes is derived from lang; re-arm on the inputs that change output.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, settings.wallpaper, settings.widget, lang, authState, nativeAvailable]);
+
   const handleAuthResponse = async (
     status: number,
     data: unknown,
@@ -1101,6 +1176,27 @@ export default function App() {
   const flip = (key: keyof SettingsState) =>
     setSettings((v) => ({ ...v, [key]: !v[key] }));
 
+  const applyWallpaper = async (target: WallpaperTarget) => {
+    if (nativeBusy !== null) return;
+    if (!nativeAvailable) {
+      setNativeStatus({ kind: 'failed', detail: t.nativeUnavailable });
+      return;
+    }
+    setNativeBusy(target);
+    setNativeStatus(null);
+    try {
+      const result = await setWallpaper(tasks, target, {
+        dateLabel: formatDateLabel(lang),
+        boxNames: t.boxes,
+      });
+      setNativeStatus(
+        result.ok ? { kind: 'updated' } : { kind: 'failed', detail: result.error },
+      );
+    } finally {
+      setNativeBusy(null);
+    }
+  };
+
   const add = () => {
     const title = draft.trim();
     if (!title) return;
@@ -1120,11 +1216,7 @@ export default function App() {
 
   const done = tasks.filter((task) => task.done).length;
   const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
-  const today = new Date().toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
+  const today = formatDateLabel(lang);
 
   if (authState !== 'ready') {
     const authMessages = (
@@ -1668,9 +1760,53 @@ export default function App() {
           <Section label={t.lockScreen} styles={styles}>
             <Row styles={styles} title={t.wallpaper} right={<Toggle styles={styles} on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
             <Row styles={styles} title={t.widget} right={<Toggle styles={styles} on={settings.widget} onPress={() => flip('widget')} />} />
-            <Row styles={styles} title={t.screensaver} last right={<Toggle styles={styles} on={settings.screensaver} onPress={() => flip('screensaver')} />} />
+            <Row styles={styles} title={t.screensaver} right={<Toggle styles={styles} on={settings.screensaver} onPress={() => flip('screensaver')} />} />
+            <View style={styles.nativeActions}>
+              <Pressable
+                onPress={() => void applyWallpaper('lock')}
+                disabled={!nativeAvailable || nativeBusy !== null}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  (pressed || !nativeAvailable || nativeBusy !== null) && styles.pressed,
+                ]}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {nativeBusy === 'lock' ? t.pleaseWait : t.setLockNow}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void applyWallpaper('both')}
+                disabled={!nativeAvailable || nativeBusy !== null}
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  (pressed || !nativeAvailable || nativeBusy !== null) && styles.pressed,
+                ]}
+              >
+                <Text style={styles.secondaryBtnText}>
+                  {nativeBusy === 'both' ? t.pleaseWait : t.setHomeLock}
+                </Text>
+              </Pressable>
+              {nativeStatus ? (
+                <Text
+                  style={
+                    nativeStatus.kind === 'failed'
+                      ? styles.nativeStatusError
+                      : styles.nativeStatus
+                  }
+                >
+                  {nativeStatus.kind === 'updated'
+                    ? t.wallpaperUpdated
+                    : `${t.wallpaperFailed}${nativeStatus.detail ? ` ${nativeStatus.detail}` : ''}`}
+                </Text>
+              ) : null}
+              {!nativeAvailable ? (
+                <Text style={styles.nativeStatusError}>{t.nativeUnavailable}</Text>
+              ) : null}
+            </View>
           </Section>
           <Text style={styles.sectionNote}>{t.lockNoteSettings}</Text>
+          <Text style={styles.sectionNote}>{t.widgetGuide}</Text>
+          <Text style={styles.sectionNote}>{t.screensaverGuide}</Text>
 
           <Section label={t.notifications} styles={styles}>
             <Row styles={styles} title={t.morning} right={<Toggle styles={styles} on={settings.morningSummary} onPress={() => flip('morningSummary')} />} />
@@ -1932,6 +2068,9 @@ function makeStyles(c: Palette) {
       shadowOffset: { width: 0, height: 3 }, elevation: 1,
     },
     sectionNote: { fontSize: 13, lineHeight: 18, color: c.faint, marginHorizontal: 4, marginTop: -6 },
+    nativeActions: { paddingVertical: 14, gap: 10 },
+    nativeStatus: { fontSize: 13, lineHeight: 18, color: c.muted },
+    nativeStatusError: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 15 },
     rowDivider: { borderBottomWidth: 1, borderBottomColor: c.border },
     rowTitle: { flex: 1, fontSize: 16, color: c.text },

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yoloday_widget_description">Today\'s tasks, grouped by Now, Important, Later and Someday.</string>
+    <string name="yoloday_dream_label">YoloDay</string>
+    <string name="yoloday_widget_label">YoloDay</string>
+</resources>

@@ -1,0 +1,145 @@
+package com.yoloday.app
+
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.service.dreams.DreamService
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * Screensaver (Android Daydream): shows today's open tasks full-screen while
+ * charging / docked, read from the SharedPreferences copy stored by
+ * YoloDayNative.updateWidget / setWallpaper. Tapping opens the app.
+ *
+ * Note: tasks cannot be ticked here — a tick in the screensaver could not be
+ * written back into the app's own state, so this is display + tap to open.
+ * The user enables it in Android Settings > Display > Screen saver > YoloDay.
+ */
+class YoloDayDreamService : DreamService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var refreshRunnable: Runnable? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isInteractive = true // so a tap can open the app instead of just waking
+        isFullscreen = true
+        render()
+    }
+
+    override fun onDreamingStarted() {
+        super.onDreamingStarted()
+        render()
+        // Re-read stored tasks once a minute so a sync while dreaming shows up
+        // and the date rolls over at midnight.
+        val runnable = object : Runnable {
+            override fun run() {
+                render()
+                handler.postDelayed(this, REFRESH_MS)
+            }
+        }
+        refreshRunnable = runnable
+        handler.postDelayed(runnable, REFRESH_MS)
+    }
+
+    override fun onDreamingStopped() {
+        refreshRunnable?.let { handler.removeCallbacks(it) }
+        refreshRunnable = null
+        super.onDreamingStopped()
+    }
+
+    override fun onDetachedFromWindow() {
+        refreshRunnable?.let { handler.removeCallbacks(it) }
+        refreshRunnable = null
+        super.onDetachedFromWindow()
+    }
+
+    private fun render() {
+        val day = YoloDayTasks.loadDay(this)
+        val tasks = day.tasks
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(36), dp(120), dp(36), dp(36))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+
+        fun addText(
+            text: String,
+            sizeSp: Float,
+            color: Int,
+            bold: Boolean = false,
+            topMarginDp: Int = 0,
+        ) {
+            column.addView(TextView(this).apply {
+                this.text = text
+                textSize = sizeSp
+                setTextColor(color)
+                if (bold) typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(topMarginDp) }
+            })
+        }
+
+        val yellow = Color.parseColor("#F7D774")
+        val muted = Color.parseColor("#9A9A9A")
+
+        addText("TODAY", 13f, yellow, bold = true)
+        addText(YoloDayTasks.todayLabel(), 30f, Color.WHITE, bold = true, topMarginDp = 4)
+
+        val groups = YoloDayTasks.openByBox(tasks, day.boxHeadings)
+        if (groups.isEmpty()) {
+            addText(
+                if (tasks.isEmpty()) "Nothing here yet." else "All done. Enjoy your day.",
+                19f, Color.WHITE, topMarginDp = 28,
+            )
+        } else {
+            for ((heading, boxTasks) in groups) {
+                addText(heading.uppercase(), 14f, yellow, bold = true, topMarginDp = 26)
+                for (task in boxTasks) {
+                    addText("□  ${task.title}", 19f, Color.WHITE, topMarginDp = 10)
+                }
+            }
+        }
+
+        addText("Tap to open YoloDay", 14f, muted, topMarginDp = 40).also {
+            (column.getChildAt(column.childCount - 1) as TextView).gravity = Gravity.CENTER
+        }
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0A0A0A"))
+            isFillViewport = true
+            addView(column)
+            setOnClickListener { openApp() }
+        }
+        column.setOnClickListener { openApp() }
+        setContentView(scroll)
+    }
+
+    private fun openApp() {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        if (launchIntent != null) {
+            startActivity(launchIntent)
+        }
+        finish()
+    }
+
+    private companion object {
+        const val REFRESH_MS = 60_000L
+    }
+}

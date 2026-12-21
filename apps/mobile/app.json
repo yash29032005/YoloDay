@@ -21,7 +21,8 @@
           "resizeMode": "contain"
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "./plugins/withYoloDayNative.js"
     ],
     "scheme": "yoloday",
     "slug": "yoloday",
