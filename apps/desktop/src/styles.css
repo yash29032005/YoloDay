@@ -103,15 +103,28 @@ body {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-/* Content: Notion-like page */
-.main { flex: 1; padding: 44px 56px 64px; max-width: 1280px; min-width: 0; }
+/* Content: Notion-like page. Every page (Today/Notes/Tags/Settings
+   and the integration/profile detail pages) sits in the same column:
+   60% of the area right of the sidebar, centred. The floor keeps
+   Week/Month and the settings grid usable in the default/minimum
+   Tauri window (1100px/860px, where 60% alone would be ~520px/390px);
+   the cap stops the column stretching on ultrawide displays. The
+   floor is itself capped by the available width, so small windows
+   keep a 20px gutter instead of overflowing. */
+.main { flex: 1; padding: 44px 0 64px; min-width: 0; }
+.main-inner {
+  width: 60%;
+  min-width: min(640px, calc(100% - 40px));
+  max-width: 1120px;
+  margin: 0 auto;
+}
 .head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 26px; }
 .head h1 { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .foot { margin-top: 20px; }
 
-.add-row { display: flex; gap: 8px; margin-bottom: 14px; margin-top: 22px; max-width: 720px; }
+.add-row { display: flex; gap: 8px; margin-bottom: 14px; margin-top: 22px; }
 .add-btn-wrap { position: relative; flex-shrink: 0; }
 .duck-peek {
   position: absolute; left: 50%; transform: translateX(-50%);
@@ -313,7 +326,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .cal-from-left { animation-name: cal-in-left; }
 @media (prefers-reduced-motion: reduce) { .cal-anim { animation: none; } }
 
-.day-card { max-width: 720px; }
 .task-title {
   background: none; border: 0; color: var(--white); font-size: 15px; cursor: pointer;
   text-align: left; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -491,7 +503,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .dot-needs_reconnect, .dot-pending { background: #F2B880; }
 
 /* Integration detail sub-view */
-.integration-detail { max-width: 780px; }
 .back-btn {
   display: inline-flex; align-items: center; gap: 4px;
   background: none; border: 0; padding: 4px 2px; margin-bottom: 18px;
@@ -729,7 +740,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 /* Notes + countdowns */
-.notes-card { max-width: 720px; margin-bottom: 16px; }
+.notes-card { margin-bottom: 16px; }
 .notes-head {
   display: flex; align-items: center; justify-content: space-between;
   gap: 16px; margin-bottom: 8px;
@@ -943,7 +954,6 @@ select option:checked {
 select:disabled { opacity: 0.55; cursor: default; }
 
 /* Tags page (left menu): management card + filtered tasks */
-.tags-card { max-width: 720px; }
 .tag-row { border-radius: 12px; }
 .tag-row-selected { background: var(--black); box-shadow: inset 0 0 0 1px var(--border); padding-left: 10px; padding-right: 10px; }
 .tag-row-name-btn {
@@ -1127,6 +1137,7 @@ select:disabled { opacity: 0.55; cursor: default; }
 
 @media (max-width: 900px) {
   .sidebar { width: 208px; }
-  .main { padding: 32px 28px 48px; }
+  /* Side gutters come from .main-inner's min-width cap, not padding. */
+  .main { padding: 32px 0 48px; }
   .head h1 { font-size: 28px; }
 }

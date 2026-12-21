@@ -3790,6 +3790,7 @@ export default function App() {
       </aside>
 
       <main className="main">
+       <div className="main-inner">
         {deviceConflict && (
           <div className="notice device-conflict">
             <p>
@@ -4300,6 +4301,7 @@ export default function App() {
             </section>
           </>
         )}
+       </div>
       </main>
 
       {toasts.length > 0 && (
