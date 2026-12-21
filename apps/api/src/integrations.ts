@@ -53,6 +53,9 @@ export interface IntegrationProvider {
   syncImplemented: boolean;
   clientIdEnv: string;
   clientSecretEnv: string;
+  /** Fallback env names (e.g. reuse the sign-in OAuth client). */
+  clientIdFallbackEnv?: string;
+  clientSecretFallbackEnv?: string;
   authorizeUrl: string;
   tokenUrl: string;
   scopes: string[];
@@ -71,6 +74,10 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     syncImplemented: true,
     clientIdEnv: 'GOOGLE_CALENDAR_CLIENT_ID',
     clientSecretEnv: 'GOOGLE_CALENDAR_CLIENT_SECRET',
+    // Reuse the Google sign-in OAuth client when no calendar-specific
+    // client is set (same client, calendar redirect URI added to it).
+    clientIdFallbackEnv: 'GOOGLE_CLIENT_ID',
+    clientSecretFallbackEnv: 'GOOGLE_CLIENT_SECRET',
     authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
     scopes: [
@@ -216,8 +223,14 @@ export function missingEnvFor(
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const missing: string[] = [];
-  if (!env[provider.clientIdEnv]?.trim()) missing.push(provider.clientIdEnv);
-  if (!env[provider.clientSecretEnv]?.trim()) missing.push(provider.clientSecretEnv);
+  const hasId =
+    env[provider.clientIdEnv]?.trim() ||
+    (provider.clientIdFallbackEnv && env[provider.clientIdFallbackEnv]?.trim());
+  if (!hasId) missing.push(provider.clientIdEnv);
+  const hasSecret =
+    env[provider.clientSecretEnv]?.trim() ||
+    (provider.clientSecretFallbackEnv && env[provider.clientSecretFallbackEnv]?.trim());
+  if (!hasSecret) missing.push(provider.clientSecretEnv);
   if (!encryptionConfigured(env)) missing.push(ENCRYPTION_KEY_ENV);
   return missing;
 }
@@ -225,8 +238,16 @@ export function missingEnvFor(
 function providerCredentials(
   provider: IntegrationProvider,
 ): { clientId: string; clientSecret: string } | null {
-  const clientId = process.env[provider.clientIdEnv]?.trim();
-  const clientSecret = process.env[provider.clientSecretEnv]?.trim();
+  const clientId =
+    process.env[provider.clientIdEnv]?.trim() ||
+    (provider.clientIdFallbackEnv
+      ? process.env[provider.clientIdFallbackEnv]?.trim()
+      : undefined);
+  const clientSecret =
+    process.env[provider.clientSecretEnv]?.trim() ||
+    (provider.clientSecretFallbackEnv
+      ? process.env[provider.clientSecretFallbackEnv]?.trim()
+      : undefined);
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
