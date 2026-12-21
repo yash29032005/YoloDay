@@ -39,9 +39,11 @@ object YoloDayTasks {
         "someday" to "Someday",
     )
 
-    private const val PREFS_NAME = "yoloday_native"
-    private const val KEY_TASKS_JSON = "tasks_json"
+    const val PREFS_NAME = "yoloday_native"
+    const val KEY_TASKS_JSON = "tasks_json"
     private const val KEY_UPDATED_AT = "tasks_updated_at"
+    private const val KEY_REMOTE_UPDATED_AT = "remote_updated_at_ms"
+    private const val KEY_SYNC_CONFIG = "sync_config_json"
 
     /** Parsed payload: tasks plus the optional localized date / box headings. */
     data class Day(
@@ -181,4 +183,124 @@ object YoloDayTasks {
     /** e.g. "Monday, 21 December" in the device locale. */
     fun todayLabel(date: Date = Date()): String =
         SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(date)
+    // ---------------------------------------------------------------------
+    // Background sync config (written by JS on login / toggle change, read
+    // by YoloDaySyncWorker when the JS process is suspended or killed).
+    // The token lives in app-private SharedPreferences, same trust level
+    // as the AsyncStorage copy JS already keeps; cleared on logout.
+    // ---------------------------------------------------------------------
+
+    data class SyncConfig(
+        val token: String,
+        val apiUrl: String,
+        val deviceId: String?,
+        val wallpaper: Boolean,
+        val widget: Boolean,
+        val screensaver: Boolean,
+        val lang: String,
+        /** Box id -> localized heading. */
+        val boxNames: Map<String, String>,
+    )
+
+    /** Parses + persists [json]; returns null when token/apiUrl are absent. */
+    fun storeSyncConfig(context: Context, json: String): SyncConfig? {
+        val config = parseSyncConfig(json)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (config == null) {
+            prefs.edit().remove(KEY_SYNC_CONFIG).apply()
+            return null
+        }
+        prefs.edit().putString(KEY_SYNC_CONFIG, json).apply()
+        return config
+    }
+
+    fun loadSyncConfig(context: Context): SyncConfig? {
+        val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SYNC_CONFIG, null) ?: return null
+        return parseSyncConfig(json)
+    }
+
+    fun clearSyncConfig(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_SYNC_CONFIG)
+            .remove(KEY_REMOTE_UPDATED_AT)
+            .apply()
+    }
+
+    private fun parseSyncConfig(json: String): SyncConfig? {
+        val obj = try {
+            JSONObject(json)
+        } catch (e: Exception) {
+            return null
+        }
+        val token = obj.optString("token").trim()
+        val apiUrl = obj.optString("apiUrl").trim().trimEnd('/')
+        if (token.isEmpty() || apiUrl.isEmpty()) return null
+        val names = HashMap<String, String>()
+        val rawNames = obj.optJSONObject("boxNames")
+        for ((boxId, defaultHeading) in BOXES) {
+            names[boxId] = rawNames?.optString(boxId)?.trim()?.ifBlank { null } ?: defaultHeading
+        }
+        return SyncConfig(
+            token = token,
+            apiUrl = apiUrl,
+            deviceId = obj.optString("deviceId").trim().ifBlank { null },
+            wallpaper = obj.optBoolean("wallpaper", true),
+            widget = obj.optBoolean("widget", true),
+            screensaver = obj.optBoolean("screensaver", false),
+            lang = obj.optString("lang").trim().ifBlank { "en" },
+            boxNames = names,
+        )
+    }
+
+    /** Newest server collection stamp (epoch ms) the worker has applied. */
+    fun remoteUpdatedAt(context: Context): Long =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_REMOTE_UPDATED_AT, 0L)
+
+    fun storeRemoteUpdatedAt(context: Context, stampMs: Long) {
+        if (stampMs <= 0) return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_REMOTE_UPDATED_AT, stampMs)
+            .apply()
+    }
+
+    /** Raw stored payload, for change detection in the worker. */
+    fun storedJson(context: Context): String? =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_TASKS_JSON, null)
+
+    /**
+     * Builds the same boxes payload JS sends (open tasks only, localized
+     * headings) from a server task list, so worker-written prefs are
+     * indistinguishable from JS-written ones.
+     */
+    fun buildPayloadJson(tasks: List<Task>, config: SyncConfig, dateLabel: String): String {
+        val boxes = JSONArray()
+        for ((boxId, defaultHeading) in BOXES) {
+            val titles = JSONArray()
+            for (task in tasks) {
+                if (task.box == boxId && !task.done && task.title.isNotBlank()) {
+                    titles.put(task.title.trim())
+                }
+            }
+            boxes.put(
+                JSONObject()
+                    .put("name", config.boxNames[boxId] ?: defaultHeading)
+                    .put("tasks", titles)
+            )
+        }
+        return JSONObject()
+            .put("dateLabel", dateLabel)
+            .put("boxes", boxes)
+            .toString()
+    }
+
+    /** Date label matching JS formatDateLabel: en-IN / hi-IN. */
+    fun dateLabel(lang: String, date: Date = Date()): String {
+        val locale = if (lang == "hi") Locale("hi", "IN") else Locale("en", "IN")
+        return SimpleDateFormat("EEEE, d MMMM", locale).format(date)
+    }
 }

@@ -5,6 +5,8 @@
  *   - YoloDayNative RN module (lock/home wallpaper rendering, widget sync)
  *   - YoloDayWidgetProvider home-screen widget
  *   - YoloDayDreamService screensaver (Daydream)
+ *   - YoloDaySyncWorker WorkManager background pull (wallpaper/widget/
+ *     screensaver stay current while the JS process is suspended/killed)
  *
  * Kotlin/XML sources live in ./native next to this file and are copied into
  * the generated Android project by a dangerous mod. The manifest entries and
@@ -22,7 +24,12 @@ try {
   // Fall back to the copy re-exported by the expo package itself.
   configPlugins = require('expo/config-plugins');
 }
-const { withAndroidManifest, withDangerousMod, withMainApplication } = configPlugins;
+const {
+  withAndroidManifest,
+  withAppBuildGradle,
+  withDangerousMod,
+  withMainApplication,
+} = configPlugins;
 
 const PACKAGE_NAME = 'com.yoloday.app';
 const PACKAGE_PATH = PACKAGE_NAME.split('.').join('/');
@@ -34,6 +41,8 @@ const FILES_TO_COPY = [
   ['YoloDayPackage.kt', `java/${PACKAGE_PATH}/YoloDayPackage.kt`],
   ['YoloDayWidgetProvider.kt', `java/${PACKAGE_PATH}/YoloDayWidgetProvider.kt`],
   ['YoloDayDreamService.kt', `java/${PACKAGE_PATH}/YoloDayDreamService.kt`],
+  ['YoloDayWallpaper.kt', `java/${PACKAGE_PATH}/YoloDayWallpaper.kt`],
+  ['YoloDaySyncWorker.kt', `java/${PACKAGE_PATH}/YoloDaySyncWorker.kt`],
   ['res/layout/yoloday_widget.xml', 'res/layout/yoloday_widget.xml'],
   ['res/drawable/yoloday_widget_bg.xml', 'res/drawable/yoloday_widget_bg.xml'],
   ['res/xml/yoloday_widget_info.xml', 'res/xml/yoloday_widget_info.xml'],
@@ -45,15 +54,19 @@ function withYoloDayManifest(config) {
   return withAndroidManifest(config, (config) => {
     const manifest = config.modResults.manifest;
 
-    // SET_WALLPAPER is a normal (install-time) permission; no runtime prompt.
+    // SET_WALLPAPER / INTERNET are normal (install-time) permissions; no
+    // runtime prompt. INTERNET is for the WorkManager background pull
+    // (Expo usually adds it already; guard against duplicates).
+    // Deliberately no FOREGROUND_SERVICE: background sync is WorkManager
+    // periodic/one-time work only, which is Play-policy safe.
     manifest['uses-permission'] = manifest['uses-permission'] || [];
-    const hasWallpaperPermission = manifest['uses-permission'].some(
-      (permission) => permission.$ && permission.$['android:name'] === 'android.permission.SET_WALLPAPER',
-    );
-    if (!hasWallpaperPermission) {
-      manifest['uses-permission'].push({
-        $: { 'android:name': 'android.permission.SET_WALLPAPER' },
-      });
+    for (const name of ['android.permission.SET_WALLPAPER', 'android.permission.INTERNET']) {
+      const present = manifest['uses-permission'].some(
+        (permission) => permission.$ && permission.$['android:name'] === name,
+      );
+      if (!present) {
+        manifest['uses-permission'].push({ $: { 'android:name': name } });
+      }
     }
 
     const application = manifest.application && manifest.application[0];
@@ -174,8 +187,39 @@ function withYoloDayNativeFiles(config) {
   ]);
 }
 
+const WORK_RUNTIME_DEP = 'androidx.work:work-runtime-ktx:2.10.0';
+
+function withYoloDayWorkManager(config) {
+  return withAppBuildGradle(config, (config) => {
+    if (config.modResults.language !== 'groovy') {
+      throw new Error(
+        '[withYoloDayNative] app/build.gradle is not Groovy; add ' +
+          `"implementation \"${WORK_RUNTIME_DEP}\"" manually.`,
+      );
+    }
+    let contents = config.modResults.contents;
+    if (contents.includes('work-runtime')) {
+      return config; // already added (re-running prebuild)
+    }
+    const anchor = 'dependencies {';
+    if (!contents.includes(anchor)) {
+      throw new Error(
+        '[withYoloDayNative] Could not find "dependencies {" in app/build.gradle; ' +
+          `add "implementation \"${WORK_RUNTIME_DEP}\"" manually.`,
+      );
+    }
+    contents = contents.replace(
+      anchor,
+      `${anchor}\n    implementation "${WORK_RUNTIME_DEP}" // YoloDay background sync (WorkManager)`,
+    );
+    config.modResults.contents = contents;
+    return config;
+  });
+}
+
 function withYoloDayNative(config) {
   config = withYoloDayManifest(config);
+  config = withYoloDayWorkManager(config);
   config = withYoloDayMainApplication(config);
   config = withYoloDayNativeFiles(config);
   return config;

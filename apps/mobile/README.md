@@ -53,6 +53,27 @@ signed-in Lifetime account.
   a preference only — Android requires this system selection before the
   screensaver can appear.
 
+## Background sync (app suspended / killed)
+
+Foreground updates are realtime (SSE). When Android suspends or kills the
+app, JS stops running, so a native WorkManager worker takes over: JS
+stores the session token + lock-screen toggles in app-private native
+prefs on login (cleared on logout), and the worker pulls
+`GET /api/tasks`, then refreshes the widget/screensaver data and
+regenerates the lock wallpaper if those toggles are on.
+
+Honest latency:
+
+- **App foreground/background-alive:** ~0.5–2s (SSE).
+- **App suspended/killed:** WorkManager periodic work has a **15-minute
+  floor** and is batched further by Doze/app standby and OEM battery
+  rules, so expect minutes, not seconds. A one-time pull is also queued
+  when the app backgrounds and when toggles change.
+- **Instant while killed** needs FCM push (server data message on task
+  change → app enqueues the same one-time worker). That is the planned
+  next step; it is not implemented yet, and no foreground service is
+  used (Play-policy safe).
+
 ## OEM battery / autostart notes
 
 Aggressive battery management on some brands can delay widget refreshes or
@@ -77,6 +98,8 @@ stop the screensaver from starting. If updates look stale:
 - `setLockScreenWallpaper(tasks, options?)` / `setWallpaper(tasks, target, options?)`
   with `target: 'lock' | 'home' | 'both'`.
 - `updateWidget(tasks, options?)`.
+- `setBackgroundSyncConfig(config)` / `clearBackgroundSyncConfig()` /
+  `requestBackgroundSync()` — WorkManager background pull (see above).
 - All return `Promise<{ ok: boolean; code?: 'unavailable' | 'native-error'; error?: string }>`.
 
 Payload sent to native is

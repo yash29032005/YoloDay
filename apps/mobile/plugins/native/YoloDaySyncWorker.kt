@@ -1,0 +1,237 @@
+package com.yoloday.app
+
+import android.content.Context
+import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.util.concurrent.TimeUnit
+
+/**
+ * Background task pull for wallpaper / widget / screensaver.
+ *
+ * JS SSE + polling only run while the React Native process is alive; once
+ * Android suspends or kills it, a tick on the laptop never reached the
+ * lock screen. This worker closes that gap with WorkManager: it pulls
+ * GET /api/tasks with the credentials JS stored in native prefs, and on
+ * change rewrites the SharedPreferences payload (widget + DreamService
+ * read it), refreshes the widget, and regenerates the lock wallpaper.
+ *
+ * Honest limits (Play-policy safe, no foreground service):
+ *  - Periodic work has a 15-minute floor and is further batched by Doze /
+ *    app standby, so background latency is minutes, not seconds.
+ *  - True instant updates while killed need FCM push; that is the next
+ *    step (server sends a data message on PUT /api/tasks, app enqueues
+ *    this same one-time worker). Not implemented yet.
+ */
+class YoloDaySyncWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : Worker(appContext, params) {
+
+    override fun doWork(): Result {
+        val context = applicationContext
+        val config = YoloDayTasks.loadSyncConfig(context)
+        if (config == null || config.token.isBlank()) {
+            // Logged out / never configured: nothing to do, do not retry.
+            return Result.success()
+        }
+        if (!config.wallpaper && !config.widget && !config.screensaver) {
+            return Result.success()
+        }
+
+        val response = try {
+            fetchTasks(config)
+        } catch (e: Exception) {
+            Log.w(TAG, "Background sync fetch failed, will retry: ${e.message}")
+            return Result.retry()
+        }
+
+        when {
+            response.status == 401 || response.status == 403 -> {
+                // Token rejected: stop hammering with dead credentials.
+                // JS rewrites the config on next login/foreground.
+                Log.w(TAG, "Background sync unauthorized (${response.status}); clearing config")
+                YoloDayTasks.clearSyncConfig(context)
+                YoloDaySyncScheduler.cancel(context)
+                return Result.success()
+            }
+            response.status !in 200..299 -> {
+                Log.w(TAG, "Background sync HTTP ${response.status}, will retry")
+                return Result.retry()
+            }
+        }
+
+        val body = response.body ?: return Result.retry()
+        val day = try {
+            // Server shape {"tasks":[...],"updatedAt":"ISO"} is one of the
+            // payloads YoloDayTasks.parseDay already accepts.
+            YoloDayTasks.parseDay(body)
+        } catch (e: Exception) {
+            Log.w(TAG, "Background sync bad payload: ${e.message}")
+            return Result.success()
+        }
+        val stampMs = parseStampMs(body)
+        val previousStampMs = YoloDayTasks.remoteUpdatedAt(context)
+
+        // Rebuild the exact payload JS would write (incl. today's date
+        // label, so midnight rollover re-renders even with no task change).
+        val payload = YoloDayTasks.buildPayloadJson(
+            day.tasks,
+            config,
+            YoloDayTasks.dateLabel(config.lang),
+        )
+        val unchanged = payload == YoloDayTasks.storedJson(context) &&
+            stampMs <= previousStampMs
+        if (unchanged) {
+            return Result.success()
+        }
+
+        YoloDayTasks.store(context, payload)
+        YoloDayTasks.storeRemoteUpdatedAt(context, stampMs)
+
+        if (config.widget || config.screensaver) {
+            // DreamService reads prefs directly (listener + 15s re-read);
+            // the widget needs an explicit RemoteViews refresh.
+            try {
+                YoloDayWidgetProvider.updateAll(context)
+            } catch (e: Exception) {
+                Log.w(TAG, "Widget refresh failed: ${e.message}")
+            }
+        }
+        if (config.wallpaper) {
+            try {
+                YoloDayWallpaper.apply(
+                    context,
+                    YoloDayTasks.parseDay(payload),
+                    "lock",
+                )
+            } catch (e: Exception) {
+                // OEM/policy refusal: tasks are stored, so widget and
+                // screensaver are current; retrying would not fix policy.
+                Log.w(TAG, "Background wallpaper update failed: ${e.message}")
+            }
+        }
+        Log.i(TAG, "Background sync applied (stamp=$stampMs)")
+        return Result.success()
+    }
+
+    private data class FetchResult(val status: Int, val body: String?)
+
+    private fun fetchTasks(config: YoloDayTasks.SyncConfig): FetchResult {
+        val url = URL("${config.apiUrl}/api/tasks")
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            setRequestProperty("Authorization", "Bearer ${config.token}")
+            setRequestProperty("Accept", "application/json")
+            config.deviceId?.let { setRequestProperty("X-Device-Id", it) }
+        }
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.use { input ->
+                BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
+            }
+            return FetchResult(status, body)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun parseStampMs(body: String): Long {
+        val raw = try {
+            JSONObject(body).optString("updatedAt").trim()
+        } catch (e: Exception) {
+            ""
+        }
+        if (raw.isEmpty()) return 0L
+        raw.toLongOrNull()?.let { return it }
+        return try {
+            Instant.parse(raw).toEpochMilli()
+        } catch (e: Exception) {
+            try {
+                OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+            } catch (e2: Exception) {
+                0L
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "YoloDaySyncWorker"
+    }
+}
+
+/**
+ * WorkManager scheduling for [YoloDaySyncWorker]. Unique work names keep
+ * exactly one periodic pull and at most one queued one-time pull.
+ */
+object YoloDaySyncScheduler {
+
+    private const val PERIODIC_WORK = "yoloday-background-sync"
+    private const val ONE_TIME_WORK = "yoloday-background-sync-once"
+
+    private fun constraints(): Constraints =
+        Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+    /**
+     * 15 minutes is WorkManager's minimum period. KEEP policy: JS rewrites
+     * the config on toggle/language changes, and re-arming must not reset
+     * the period (the worker reads fresh config on every run anyway).
+     */
+    fun schedulePeriodic(context: Context) {
+        val request = PeriodicWorkRequestBuilder<YoloDaySyncWorker>(
+            15, TimeUnit.MINUTES,
+            5, TimeUnit.MINUTES,
+        )
+            .setConstraints(constraints())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            PERIODIC_WORK,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    /**
+     * Regular (non-expedited) one-time pull: runs as soon as constraints
+     * allow without a foreground service. Expedited work pre-Android-12
+     * needs a foreground service + notification, which we avoid.
+     */
+    fun enqueueOneTime(context: Context) {
+        val request = OneTimeWorkRequestBuilder<YoloDaySyncWorker>()
+            .setConstraints(constraints())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            ONE_TIME_WORK,
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    fun cancel(context: Context) {
+        val workManager = WorkManager.getInstance(context)
+        workManager.cancelUniqueWork(PERIODIC_WORK)
+        workManager.cancelUniqueWork(ONE_TIME_WORK)
+    }
+}

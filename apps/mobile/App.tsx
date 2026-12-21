@@ -18,8 +18,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import {
+  clearBackgroundSyncConfig,
   isNativeAvailable,
   openScreensaverSettings,
+  requestBackgroundSync,
+  setBackgroundSyncConfig,
   setWallpaper,
   updateWidget,
   type WallpaperTarget,
@@ -701,6 +704,9 @@ export default function App() {
     lastSyncedSignatureRef.current = null;
     lastRemoteUpdatedAtRef.current = 0;
     setUser(null);
+    // Drop native background-sync credentials + cancel WorkManager, so a
+    // logged-out phone never keeps pulling the previous account's tasks.
+    void clearBackgroundSyncConfig();
     await AsyncStorage.multiRemove([AUTH_KEY, SYNC_KEY]).catch(() => {});
   };
 
@@ -1111,6 +1117,43 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable]);
 
+  // Background sync config for the native WorkManager worker: SSE/poll
+  // die when Android suspends or kills the JS process, which is exactly
+  // when the lock wallpaper/screensaver matter. Writing token + toggles
+  // to native prefs lets the worker pull /api/tasks itself (15-min
+  // periodic floor) and refresh wallpaper/widget/screensaver. Rewritten
+  // on login, entitlement change, toggle flip and language change;
+  // cleared on logout (clearAuth) and whenever the gate is not ready.
+  useEffect(() => {
+    if (!loaded.current || !nativeAvailable) return;
+    if (authState === 'loading') return; // session restore decides first
+    const token = tokenRef.current;
+    if (authState !== 'ready' || !isLifetime(user) || !token) {
+      void clearBackgroundSyncConfig();
+      return;
+    }
+    void setBackgroundSyncConfig({
+      token,
+      apiUrl: API_URL,
+      deviceId: deviceIdRef.current,
+      wallpaper: settings.wallpaper,
+      widget: settings.widget,
+      screensaver: settings.screensaver,
+      lang,
+      boxNames: t.boxes,
+    }).then((result) => debugSync('background sync config', result.ok));
+    // t.boxes is derived from lang.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    authState,
+    user,
+    settings.wallpaper,
+    settings.widget,
+    settings.screensaver,
+    lang,
+    nativeAvailable,
+  ]);
+
   // Realtime sync while signed in with Lifetime: SSE stream for instant
   // laptop -> phone updates, a 60s poll as fallback (covers stream
   // failure, background suspension, and a backend without the stream
@@ -1168,7 +1211,13 @@ export default function App() {
       void pullTasks(token);
     }, 60_000);
     const appStateSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void pullTasks(token);
+      if (state === 'active') {
+        void pullTasks(token);
+      } else if (state === 'background') {
+        // Hand off to WorkManager before JS suspension: one pull now,
+        // then the 15-min periodic worker keeps surfaces current.
+        void requestBackgroundSync();
+      }
     });
     return () => {
       stream.close();

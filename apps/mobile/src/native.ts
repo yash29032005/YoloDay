@@ -7,6 +7,9 @@ import { NativeModules, Platform } from 'react-native';
  *   NativeModules.YoloDayNative.setWallpaper(tasksJson, target): Promise<any>
  *   NativeModules.YoloDayNative.updateWidget(tasksJson): Promise<any>
  *   NativeModules.YoloDayNative.openScreensaverSettings(): Promise<any>
+ *   NativeModules.YoloDayNative.setSyncConfig(configJson): Promise<any>
+ *   NativeModules.YoloDayNative.clearSyncConfig(): Promise<any>
+ *   NativeModules.YoloDayNative.requestBackgroundSync(): Promise<any>
  * where target is 'lock' | 'home' | 'both' and tasksJson is
  *   JSON.stringify({ dateLabel, boxes: [{ name, tasks: [string] }] })
  * with open (not done) tasks only.
@@ -58,6 +61,27 @@ interface YoloDayNativeModule {
   updateWidget(tasksJson: string): Promise<unknown>;
   /** Absent in builds predating the screensaver flow; checked at call time. */
   openScreensaverSettings?: () => Promise<unknown>;
+  /** Absent in builds predating background sync; checked at call time. */
+  setSyncConfig?: (configJson: string) => Promise<unknown>;
+  clearSyncConfig?: () => Promise<unknown>;
+  requestBackgroundSync?: () => Promise<unknown>;
+}
+
+/**
+ * Credentials + toggles the native WorkManager worker needs to pull tasks
+ * and refresh wallpaper/widget/screensaver while the JS process is
+ * suspended or killed. Written on login/entitlement/toggle change,
+ * cleared on logout. Token stays in app-private native prefs.
+ */
+export interface BackgroundSyncConfig {
+  token: string;
+  apiUrl: string;
+  deviceId?: string | null;
+  wallpaper: boolean;
+  widget: boolean;
+  screensaver: boolean;
+  lang: string;
+  boxNames: Record<BoxId, string>;
 }
 
 function nativeModule(): YoloDayNativeModule | null {
@@ -170,4 +194,37 @@ export function openScreensaverSettings(): Promise<NativeResult> {
     return Promise.resolve(unavailable());
   }
   return callNative((m) => m.openScreensaverSettings!());
+}
+
+/**
+ * Store background-sync config natively and arm WorkManager (15-min
+ * periodic + one immediate pull). Resolves unavailable in Expo Go / old
+ * builds; foreground SSE sync keeps working either way.
+ */
+export function setBackgroundSyncConfig(
+  config: BackgroundSyncConfig,
+): Promise<NativeResult> {
+  const mod = nativeModule();
+  if (!mod || typeof mod.setSyncConfig !== 'function') {
+    return Promise.resolve(unavailable());
+  }
+  return callNative((m) => m.setSyncConfig!(JSON.stringify(config)));
+}
+
+/** Logout: drop native credentials and cancel background work. */
+export function clearBackgroundSyncConfig(): Promise<NativeResult> {
+  const mod = nativeModule();
+  if (!mod || typeof mod.clearSyncConfig !== 'function') {
+    return Promise.resolve(unavailable());
+  }
+  return callNative((m) => m.clearSyncConfig!());
+}
+
+/** Enqueue a one-time background pull (called when the app backgrounds). */
+export function requestBackgroundSync(): Promise<NativeResult> {
+  const mod = nativeModule();
+  if (!mod || typeof mod.requestBackgroundSync !== 'function') {
+    return Promise.resolve(unavailable());
+  }
+  return callNative((m) => m.requestBackgroundSync!());
 }

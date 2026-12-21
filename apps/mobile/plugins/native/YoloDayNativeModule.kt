@@ -4,17 +4,9 @@ import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
 import android.content.ActivityNotFoundException
 import android.os.Build
 import android.provider.Settings
-import android.text.TextPaint
-import android.text.TextUtils
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -36,6 +28,9 @@ import com.facebook.react.bridge.ReactMethod
  *   openScreensaverSettings() -> Promise<boolean>
  *     // Android has no API to enable a screensaver for the user; this opens
  *     // Settings > Screen saver so they can pick YoloDay themselves.
+ *   setSyncConfig(configJson: string) -> Promise<{ scheduled }>
+ *   clearSyncConfig() -> Promise<boolean>
+ *   requestBackgroundSync() -> Promise<boolean>
  *   requestPinWidget() -> Promise<boolean>
  *     // Asks the launcher to pin the widget (API 26+); false if unsupported.
  *
@@ -97,46 +92,17 @@ class YoloDayNativeModule(
         try {
             // Keep widget + screensaver in step with what the wallpaper shows.
             YoloDayTasks.store(reactContext, tasksJson)
-
-            val wallpaperManager = WallpaperManager.getInstance(reactContext)
-            if (!wallpaperManager.isWallpaperSupported) {
-                promise.reject(
-                    "E_WALLPAPER_NOT_SUPPORTED",
-                    "This device does not support setting wallpaper",
-                )
-                return
-            }
-
-            val metrics = reactContext.resources.displayMetrics
-            val width = if (metrics.widthPixels > 0) metrics.widthPixels else 1080
-            val height = if (metrics.heightPixels > 0) metrics.heightPixels else 2400
-            val bitmap = renderWallpaper(day, width, height)
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    val flags = when (normalizedTarget) {
-                        "lock" -> WallpaperManager.FLAG_LOCK
-                        "home" -> WallpaperManager.FLAG_SYSTEM
-                        else -> WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM
-                    }
-                    wallpaperManager.setBitmap(bitmap, null, true, flags)
-                } else {
-                    // Pre-API 24 there is no separate lock wallpaper; set the
-                    // system wallpaper regardless of the requested target.
-                    @Suppress("DEPRECATION")
-                    wallpaperManager.setBitmap(bitmap)
-                }
-            } finally {
-                bitmap.recycle()
-            }
-
+            val applied = YoloDayWallpaper.apply(reactContext, day, normalizedTarget)
             promise.resolve(
                 Arguments.createMap().apply {
-                    putString("target", normalizedTarget)
-                    putInt("width", width)
-                    putInt("height", height)
+                    putString("target", applied.target)
+                    putInt("width", applied.width)
+                    putInt("height", applied.height)
                     putInt("openCount", YoloDayTasks.openCount(tasks))
                 }
             )
+        } catch (e: IllegalStateException) {
+            promise.reject("E_WALLPAPER_NOT_SUPPORTED", e.message, e)
         } catch (e: SecurityException) {
             promise.reject(
                 "E_WALLPAPER_NOT_ALLOWED",
@@ -215,6 +181,63 @@ class YoloDayNativeModule(
         }
     }
 
+
+    /**
+     * Stores background-sync credentials/toggles in native prefs and
+     * (re)arms WorkManager. JS calls this on login, entitlement grant and
+     * every relevant toggle/language change, so the worker can pull tasks
+     * and refresh wallpaper/widget/screensaver while the JS process is
+     * suspended or killed. configJson:
+     *   { token, apiUrl, deviceId, wallpaper, widget, screensaver,
+     *     lang, boxNames: { now, important, later, someday } }
+     */
+    @ReactMethod
+    fun setSyncConfig(configJson: String, promise: Promise) {
+        try {
+            val config = YoloDayTasks.storeSyncConfig(reactContext, configJson)
+            if (config == null || config.token.isBlank()) {
+                YoloDaySyncScheduler.cancel(reactContext)
+                promise.resolve(Arguments.createMap().apply { putBoolean("scheduled", false) })
+                return
+            }
+            YoloDaySyncScheduler.schedulePeriodic(reactContext)
+            // One immediate pull so enabling a toggle / logging in does not
+            // wait for the first periodic window.
+            YoloDaySyncScheduler.enqueueOneTime(reactContext)
+            promise.resolve(Arguments.createMap().apply { putBoolean("scheduled", true) })
+        } catch (e: Exception) {
+            promise.reject("E_SYNC_CONFIG_FAILED", "Could not store sync config: ${e.message}", e)
+        }
+    }
+
+    /** Logout: drop credentials and cancel background work. */
+    @ReactMethod
+    fun clearSyncConfig(promise: Promise) {
+        try {
+            YoloDayTasks.clearSyncConfig(reactContext)
+            YoloDaySyncScheduler.cancel(reactContext)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("E_SYNC_CONFIG_FAILED", "Could not clear sync config: ${e.message}", e)
+        }
+    }
+
+    /** Enqueue a one-time background pull (JS calls this on backgrounding). */
+    @ReactMethod
+    fun requestBackgroundSync(promise: Promise) {
+        try {
+            val config = YoloDayTasks.loadSyncConfig(reactContext)
+            if (config == null || config.token.isBlank()) {
+                promise.resolve(false)
+                return
+            }
+            YoloDaySyncScheduler.enqueueOneTime(reactContext)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("E_SYNC_REQUEST_FAILED", "Could not request sync: ${e.message}", e)
+        }
+    }
+
     private fun syncTasksInternal(tasksJson: String, promise: Promise) {
         val tasks = try {
             YoloDayTasks.parse(tasksJson)
@@ -250,118 +273,4 @@ class YoloDayNativeModule(
             promise.reject("E_UPDATE_WIDGET_FAILED", "Could not update widget: ${e.message}", e)
         }
     }
-
-    // ---------------------------------------------------------------------
-    // Wallpaper rendering: black background, top ~35% left empty for the
-    // lock-screen clock, then date + open tasks grouped by box.
-    // ---------------------------------------------------------------------
-
-    private fun renderWallpaper(day: YoloDayTasks.Day, width: Int, height: Int): Bitmap {
-        val tasks = day.tasks
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val w = width.toFloat()
-        val h = height.toFloat()
-
-        canvas.drawColor(Color.parseColor("#0A0A0A"))
-
-        val margin = w * 0.09f
-        val contentWidth = w - margin * 2
-        val density = reactContext.resources.displayMetrics.density.coerceAtLeast(1f)
-
-        val eyebrowPaint = textPaint(13f * density, Color.parseColor("#F7D774"), bold = true)
-        val datePaint = textPaint(30f * density, Color.WHITE, bold = true)
-        val headingPaint = textPaint(14f * density, Color.parseColor("#F7D774"), bold = true)
-        val taskPaint = textPaint(19f * density, Color.WHITE, bold = false)
-        val mutedPaint = textPaint(15f * density, Color.parseColor("#9A9A9A"), bold = false)
-        val footerPaint = textPaint(14f * density, Color.parseColor("#9A9A9A"), bold = true)
-        val checkboxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f * density
-            color = Color.parseColor("#F7D774")
-        }
-
-        // Empty top ~35% keeps the clock / notifications clear.
-        var y = h * 0.35f
-
-        y += lineHeight(eyebrowPaint)
-        canvas.drawText("TODAY", margin, y, eyebrowPaint)
-        y += lineHeight(datePaint) + 6f * density
-        canvas.drawText(
-            ellipsize(day.dateLabel ?: YoloDayTasks.todayLabel(), datePaint, contentWidth),
-            margin, y, datePaint,
-        )
-        y += 22f * density
-
-        val footerBaseline = h - h * 0.045f
-        val contentBottom = footerBaseline - 34f * density
-
-        val groups = YoloDayTasks.openByBox(tasks, day.boxHeadings)
-        if (groups.isEmpty()) {
-            y += lineHeight(taskPaint)
-            val message = if (tasks.isEmpty()) "Nothing here yet." else "All done. Enjoy your day."
-            canvas.drawText(message, margin, y, taskPaint)
-        } else {
-            val headingStep = lineHeight(headingPaint) + 8f * density
-            val taskStep = lineHeight(taskPaint) + 10f * density
-            val overflowStep = lineHeight(mutedPaint) + 10f * density
-            val checkboxSize = 17f * density
-            val taskTextX = margin + checkboxSize + 14f * density
-            val taskTextWidth = contentWidth - (taskTextX - margin)
-
-            var omitted = 0
-            for ((heading, boxTasks) in groups) {
-                // Only draw a heading if at least one of its tasks fits below it
-                // (reserving room for the "+N more" line).
-                if (y + headingStep + taskStep + overflowStep > contentBottom) {
-                    omitted += boxTasks.size
-                    continue
-                }
-                y += headingStep
-                canvas.drawText(heading.uppercase(), margin, y, headingPaint)
-                for (task in boxTasks) {
-                    if (y + taskStep + overflowStep > contentBottom) {
-                        omitted++
-                        continue
-                    }
-                    y += taskStep
-                    val boxTop = y - checkboxSize + 3f * density
-                    canvas.drawRoundRect(
-                        RectF(margin, boxTop, margin + checkboxSize, boxTop + checkboxSize),
-                        4f * density, 4f * density, checkboxPaint,
-                    )
-                    canvas.drawText(
-                        ellipsize(task.title, taskPaint, taskTextWidth),
-                        taskTextX, y, taskPaint,
-                    )
-                }
-                y += 14f * density
-            }
-            if (omitted > 0) {
-                y += overflowStep
-                canvas.drawText("+$omitted more in YoloDay", margin, y, mutedPaint)
-            }
-        }
-
-        val footer = "YoloDay"
-        val footerWidth = footerPaint.measureText(footer)
-        canvas.drawText(footer, (w - footerWidth) / 2f, footerBaseline, footerPaint)
-
-        return bitmap
-    }
-
-    private fun textPaint(sizePx: Float, color: Int, bold: Boolean): TextPaint =
-        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = sizePx
-            this.color = color
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        }
-
-    private fun lineHeight(paint: Paint): Float {
-        val metrics = paint.fontMetrics
-        return metrics.descent - metrics.ascent
-    }
-
-    private fun ellipsize(text: String, paint: TextPaint, maxWidth: Float): String =
-        TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
 }

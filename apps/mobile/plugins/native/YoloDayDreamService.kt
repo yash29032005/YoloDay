@@ -1,6 +1,8 @@
 package com.yoloday.app
 
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
@@ -15,7 +17,10 @@ import android.widget.TextView
 /**
  * Screensaver (Android Daydream): shows today's open tasks full-screen while
  * charging / docked, read from the SharedPreferences copy stored by
- * YoloDayNative.updateWidget / setWallpaper. Tapping opens the app.
+ * YoloDayNative.updateWidget / setWallpaper and by the background
+ * YoloDaySyncWorker. A prefs-change listener re-renders immediately when
+ * a sync lands mid-dream; a 15s re-read covers any missed callback and
+ * the midnight date rollover. Tapping opens the app.
  *
  * Note: tasks cannot be ticked here — a tick in the screensaver could not be
  * written back into the app's own state, so this is display + tap to open.
@@ -25,19 +30,33 @@ class YoloDayDreamService : DreamService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var refreshRunnable: Runnable? = null
+    private var prefs: SharedPreferences? = null
+    private var attached = false
+
+    // Strong reference required: SharedPreferences holds listeners weakly.
+    private val prefsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == YoloDayTasks.KEY_TASKS_JSON) {
+                handler.post { if (attached) render() }
+            }
+        }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         isInteractive = true // so a tap can open the app instead of just waking
         isFullscreen = true
+        attached = true
+        prefs = getSharedPreferences(YoloDayTasks.PREFS_NAME, Context.MODE_PRIVATE).also {
+            it.registerOnSharedPreferenceChangeListener(prefsListener)
+        }
         render()
     }
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
         render()
-        // Re-read stored tasks once a minute so a sync while dreaming shows up
-        // and the date rolls over at midnight.
+        // Re-read stored tasks every 15s as a backstop to the prefs
+        // listener, and so the date rolls over at midnight.
         val runnable = object : Runnable {
             override fun run() {
                 render()
@@ -57,6 +76,9 @@ class YoloDayDreamService : DreamService() {
     override fun onDetachedFromWindow() {
         refreshRunnable?.let { handler.removeCallbacks(it) }
         refreshRunnable = null
+        attached = false
+        prefs?.unregisterOnSharedPreferenceChangeListener(prefsListener)
+        prefs = null
         super.onDetachedFromWindow()
     }
 
@@ -140,6 +162,6 @@ class YoloDayDreamService : DreamService() {
     }
 
     private companion object {
-        const val REFRESH_MS = 60_000L
+        const val REFRESH_MS = 15_000L
     }
 }
