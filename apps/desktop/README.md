@@ -1,7 +1,7 @@
 # YoloDay Desktop
 
 Proper desktop app (Tauri 2 + React + TypeScript). This is where sync lives:
-Calendar, Slack, Confluence, Jira, GitHub, Notion, Teams. The phone app stays
+Calendar, Slack, Confluence, Jira, GitHub, Notion. The phone app stays
 minimal; the website only shows features and downloads.
 
 ## Prerequisites
@@ -158,7 +158,7 @@ the offline fallback. Left menu: Today / Calendar / Settings. Tasks are
 to a lowercase tag, missing date to today) with a Day/Week/Month calendar,
 drag-between-days in Week/Month, per-date add, and tags edited only in the
 task detail modal. Settings holds the profile (pencil edit via PUT /api/me),
-integrations (Google Calendar, Jira, Slack, Teams, Confluence, Notion,
+integrations (Google Calendar, Jira, Slack, Confluence, Notion,
 GitHub, Outlook via /api/integrations), desktop wallpaper, and the YoloDay
 screensaver overlay. The duck-peek logo
 (`src/assets/duck-peek3.png`) is used on login, paywall, sidebar, and the

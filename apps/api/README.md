@@ -1,8 +1,8 @@
 # YoloDay API
 
 Production auth / entitlement / payments / sync service, plus
-Google Calendar + Jira sync integrations (Slack/Teams/Confluence/
-Notion/GitHub/Outlook registered, connect-only).
+Google Calendar + Jira + Notion sync integrations (Slack slash
+command; Confluence/GitHub/Outlook registered, connect-only).
 Node + TypeScript + Express, no auth/payment SDK dependencies
 (JWT HS256, Brevo and Razorpay are plain HTTPS + HMAC via Node crypto).
 
@@ -119,11 +119,16 @@ Mobile flow: open
 | DELETE | `/api/devices/:id` | Bearer | → `{ devices }` |
 | GET | `/api/tasks` | Bearer | `{ tasks, updatedAt }` (`updatedAt: null` before first sync) |
 | PUT | `/api/tasks` | Bearer | `{ tasks, updatedAt, originDeviceId?, originConnectionId? }` last-write-wins: a write older than the stored `updatedAt` returns the stored copy with `conflict: true` (200, no realtime broadcast); otherwise stores, broadcasts `tasks-updated` to the account's other stream subscribers, and returns `conflict: false`. Tasks use the canonical model `{ id, title, done, date: "YYYY-MM-DD", tags: string[], createdAt: epoch-ms, source?, externalId? }` (max 5000): the API normalizes on read and write — legacy `box` migrates to `tags: [box]` (when tags is empty), missing/invalid `date` becomes today in the user's timezone, ISO `createdAt` becomes epoch ms, unknown fields are dropped, duplicates by `id` or `(source, externalId)` collapse (last wins), and a task without a title is `400 VALIDATION`. Origin ids may also be sent as `x-device-id` / `x-connection-id` headers (body wins); invalid/absent values are ignored, so older clients are unaffected. |
+| GET | `/api/notes` | Bearer | `{ notes, updatedAt }` (`updatedAt: null` before first sync) |
+| PUT | `/api/notes` | Bearer | `{ notes, updatedAt?, originDeviceId?, originConnectionId? }` — same last-write-wins contract as `PUT /api/tasks` (stale write → stored copy + `conflict: true`, 200, no broadcast; otherwise stores, broadcasts `notes-updated`, returns `conflict: false`). Note model `{ id, title, body, date: "YYYY-MM-DD" \| null, pinned, createdAt: epoch-ms, updatedAt: epoch-ms }` (max 1000): at least one of `title`/`body` must be non-empty (else `400 VALIDATION` naming the index), `title` is trimmed/truncated to 200 chars, `body` truncated to 10000 (otherwise preserved as-is), a missing/invalid `date` normalizes to `null` (never a 400), `pinned` is true only for boolean `true`, ISO timestamps become epoch ms, unknown fields are dropped, duplicates by `id` collapse (last wins). Origin ids/headers as for tasks. |
+| GET | `/api/countdowns` | Bearer | `{ countdowns, updatedAt }` (`updatedAt: null` before first sync) |
+| PUT | `/api/countdowns` | Bearer | `{ countdowns, updatedAt?, originDeviceId?, originConnectionId? }` — same last-write-wins contract as `PUT /api/tasks`, broadcasting `countdowns-updated`. Countdown model `{ id, title, targetDate: "YYYY-MM-DD", createdAt: epoch-ms, updatedAt: epoch-ms }` (max 200): `title` required (trimmed, max 200) and `targetDate` must be a valid day key, else `400 VALIDATION` naming the index (e.g. `countdowns[1].targetDate …`); ISO timestamps become epoch ms, unknown fields are dropped, duplicates by `id` collapse (last wins). Origin ids/headers as for tasks. |
 | GET | `/api/tasks/stream` | Bearer **or** `?token=<jwt>` | Realtime SSE channel (see below). Query-token auth exists only here because browser `EventSource` / some React Native SSE clients cannot set headers — prefer the Bearer header where possible, since URLs can be logged. Unauthenticated → `401`; more than 20 open streams per account → `429 TOO_MANY_STREAMS`. |
 
-### Realtime task sync (SSE)
+### Realtime sync (SSE: tasks, notes, countdowns)
 
-`GET /api/tasks/stream` keeps the connection open
+`GET /api/tasks/stream` is the shared realtime channel for tasks,
+notes and countdowns. It keeps the connection open
 (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`,
 `: heartbeat …` comment every 25s). Identify the connection with
 `?deviceId=<stable device id>` and optionally
@@ -133,20 +138,29 @@ generates one. Events:
 
 ```
 event: ready
-data: {"serverTime":"2026-12-21T07:00:00.000Z","updatedAt":"2026-12-20T10:00:00.000Z","connectionId":"conn-mobile","deviceId":"phone-2"}
+data: {"serverTime":"2026-12-21T07:00:00.000Z","updatedAt":"2026-12-20T10:00:00.000Z","notesUpdatedAt":null,"countdownsUpdatedAt":null,"connectionId":"conn-mobile","deviceId":"phone-2"}
 
 event: tasks-updated
 data: {"tasks":[…],"updatedAt":"2026-12-20T11:00:00.000Z","originDeviceId":"lap-1","originConnectionId":"conn-desktop"}
+
+event: notes-updated
+data: {"notes":[…],"updatedAt":"2026-12-20T17:00:00.000Z","originDeviceId":"lap-1","originConnectionId":"conn-desktop"}
+
+event: countdowns-updated
+data: {"countdowns":[…],"updatedAt":"2026-12-20T17:20:00.000Z","originDeviceId":"lap-1","originConnectionId":"conn-desktop"}
 ```
 
 - `ready` is sent on connect; `updatedAt` is the currently stored
-  tasks version (`null` before first sync). On (re)connect, if it is
-  newer than local state, pull `GET /api/tasks` — that covers writes
-  missed while offline. (In a connect-time race a `tasks-updated`
-  may arrive just before `ready`; compare `updatedAt` either way.)
-- `tasks-updated` is broadcast after every successful non-conflict
-  `PUT /api/tasks`, to the same account's other subscribers. It
-  carries the full `tasks` payload, so clients can apply it directly
+  tasks version (`null` before first sync), and `notesUpdatedAt` /
+  `countdownsUpdatedAt` are the same signal for notes/countdowns.
+  On (re)connect, if one is newer than local state, pull the
+  matching `GET` — that covers writes missed while offline. (In a
+  connect-time race an update event may arrive just before
+  `ready`; compare `updatedAt` either way.)
+- `tasks-updated` / `notes-updated` / `countdowns-updated` are
+  broadcast after every successful non-conflict `PUT` of the
+  matching list, to the same account's other subscribers. Each
+  carries the full list payload, so clients can apply it directly
   when `updatedAt` is newer than local state (no follow-up GET
   needed; pulling instead is equally valid). `originDeviceId` /
   `originConnectionId` are `null` when the writer didn't send them.
@@ -164,9 +178,9 @@ data: {"tasks":[…],"updatedAt":"2026-12-20T11:00:00.000Z","originDeviceId":"la
 
 ## Sync integrations
 
-Google Calendar and Jira sync are fully implemented. Slack is a
-multi-user slash-command integration (below). Microsoft
-Teams, Confluence, Notion, GitHub and Outlook are
+Google Calendar, Jira and Notion sync are fully implemented.
+Slack is a multi-user slash-command integration (below).
+Confluence, GitHub and Outlook are
 registered in the same framework with working OAuth connect
 (authorize → callback → AES-256-GCM-encrypted token storage), but
 their sync is not built yet: `POST .../sync` returns
@@ -177,10 +191,12 @@ set.
 
 | Method | Path | Auth | Body / notes |
 | ------ | ---- | ---- | ------------ |
-| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, needsReconnect, implemented, status: "connected"\|"needs_reconnect"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError, lastSyncApiCalls }] }` for all 8 providers. Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`; if `status` is `"needs_reconnect"` (`needsReconnect: true`), prompt the user to reconnect — the provider revoked the refresh grant. Transient sync failures never set that state. |
-| POST | `/api/integrations/:provider/connect` | Bearer | → `{ provider, authUrl, redirectUri, expiresInSeconds: 600 }`. Open `authUrl` in a browser. Missing provider env or `INTEGRATION_ENCRYPTION_KEY` → `503 NOT_CONFIGURED` + `missingEnv` (fail closed: tokens are never stored unencrypted). Unknown provider → `404 UNKNOWN_PROVIDER` + supported list. Aliases: `google`/`calendar`, `microsoft-teams`, `microsoft-outlook`. |
+| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, needsReconnect, implemented, status: "connected"\|"needs_reconnect"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError, lastSyncApiCalls }] }` for all 7 providers. Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`; if `status` is `"needs_reconnect"` (`needsReconnect: true`), prompt the user to reconnect — the provider revoked the refresh grant. Transient sync failures never set that state. |
+| POST | `/api/integrations/:provider/connect` | Bearer | → `{ provider, authUrl, redirectUri, expiresInSeconds: 600 }`. Open `authUrl` in a browser. Missing provider env or `INTEGRATION_ENCRYPTION_KEY` → `503 NOT_CONFIGURED` + `missingEnv` (fail closed: tokens are never stored unencrypted). Unknown provider → `404 UNKNOWN_PROVIDER` + supported list. Aliases: `google`/`calendar`, `microsoft-outlook`. Notion entries also carry `notionDatabaseId`/`notionDatabaseName` (the database picked in Settings, null until picked). |
 | GET | `/api/integrations/:provider/callback` | signed `state` | Provider redirect target (register this URI — see below). Exchanges the code, stores tokens encrypted, returns a "Connected — you can close this tab" page (or an error page). State is HMAC-signed, binds account+provider, expires in 10 minutes. |
 | DELETE | `/api/integrations/:provider` | Bearer | Disconnect (deletes stored tokens; already-imported tasks stay). Idempotent. |
+| GET | `/api/integrations/notion/databases` | Bearer | Databases shared with the Notion connection → `{ databases: [{ id, name }], selectedDatabaseId, selectedDatabaseName }`. Not connected → `409 NOT_CONNECTED`. |
+| PUT | `/api/integrations/notion/database` | Bearer | `{ databaseId }` → stores the pick (verified against the live database list; name taken from Notion). Not shared → `409 NOTION_NOT_SHARED`. |
 | POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/tags follow the source. → `{ ok, provider, imported, updated, skipped, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
 
 Token storage: AES-256-GCM (`v1.<iv>.<tag>.<ciphertext>`) in the
@@ -192,11 +208,13 @@ Token storage: AES-256-GCM (`v1.<iv>.<tag>.<ciphertext>`) in the
 reconnect.
 
 **Sessions persist.** Google is connected with
-`access_type=offline` + `prompt=consent` and Jira with the
-`offline_access` scope, so both return a refresh token, stored
-encrypted with the access token. A connect that returns no refresh
-token for a sync provider fails loudly instead of storing a session
-that would die in ~1 hour. Sync (manual or scheduled) refreshes an
+`access_type=offline` + `prompt=consent`, Jira with the
+`offline_access` scope, and Notion returns a refresh token in its
+token response (rotating on refresh) — all stored encrypted with
+the access token. A Google/Jira connect that returns no refresh
+token fails loudly instead of storing a session that would die in
+~1 hour; Notion is exempt because older public integrations may
+return only a long-lived access token. Sync (manual or scheduled) refreshes an
 expired/expiring access token automatically and persists a rotated
 refresh token (Atlassian rotates every refresh; Google usually
 omits it and the stored one is kept) before using the new access
@@ -217,8 +235,8 @@ token. Failure rules:
 - A per-account in-process lock serializes manual vs scheduled
   syncs so concurrent refreshes cannot rotate a grant away.
 
-**Hourly background sync.** Every connected Google Calendar + Jira
-account syncs automatically every `SYNC_INTERVAL_MINUTES`
+**Hourly background sync.** Every connected Google Calendar, Jira
+and Notion account (Notion: once a database is picked) syncs automatically every `SYNC_INTERVAL_MINUTES`
 (default `60`; `0` disables; under 1 clamps to 1). The first run is
 ~5 minutes after boot (plus up to 60s jitter), then each interval
 with jitter; runs never overlap (a tick during a run is skipped),
@@ -253,6 +271,7 @@ the log/health summary):
 | -------- | ------- | ----------------------- | ----- |
 | Google Calendar | 1 (access token still valid, 1 events page) or 2 (refresh + 1 page) | 5 (refresh + 4 pages of 250 events) | Access tokens last ~1h, so at hourly cadence expect the refresh most runs: ~2 calls/user/hour ≈ 48/user/day. |
 | Jira | 1 or 2 (same pattern, 1 search page) | 6 (refresh + 5 pages of 100 issues) | ~2 calls/user/hour ≈ 48/user/day at hourly cadence. |
+| Notion | 1 or 2 (1 query page; refresh only after a 401) | 11 (refresh + 10 pages of 100 pages) | ~1 call/user/hour ≈ 24/user/day. Database picker list is 1 search call, user-triggered only. |
 
 Retries on transient failures add at most 2 extra calls per
 request. Connect-time calls (Google userinfo / Atlassian
@@ -276,6 +295,20 @@ exactly; otherwise sync requests `*all` fields and scans
 as a best effort. A found SLA adds a tag: `sla-breached`,
 `sla-at-risk` (≤4h remaining), or `sla`.
 
+**Notion sync** imports the one database the user picks after
+connecting (`GET /api/integrations/notion/databases` lists databases
+shared with the connection; `PUT /api/integrations/notion/database`
+`{ databaseId }` stores the pick, verified against that live list).
+Manual sync before picking returns `409
+NOTION_DATABASE_NOT_SELECTED`; the hourly job skips unpicked
+accounts; disconnect deletes the record and stops the job. Pages
+need a title property and a due/deadline/date property → tasks
+`{ date: due date, tags: ["notion", <Tags multi-select>?], source:
+"notion", externalId: <page id> }` (max 1000 pages). Undated,
+archived, and done/completed (checkbox or status) pages are
+skipped. API version pinned to `2025-09-03` (databases are queried
+as data sources).
+
 ### Provider app creation (one-time, per provider)
 
 Every redirect URI is `${API_PUBLIC_URL}/api/integrations/<provider>/callback`
@@ -286,11 +319,10 @@ Every redirect URI is `${API_PUBLIC_URL}/api/integrations/<provider>/callback`
 | Google Calendar | Google Cloud Console → enable **Google Calendar API** → OAuth consent screen (add scope `.../auth/calendar.readonly`) → Credentials → OAuth client (Web). Or reuse the sign-in client: add this redirect URI + calendar scope to it and leave the calendar env unset — the API falls back to `GOOGLE_CLIENT_ID/SECRET`. | `${API_PUBLIC_URL}/api/integrations/google-calendar/callback` | `GOOGLE_CALENDAR_CLIENT_ID/SECRET` (optional; fallback `GOOGLE_CLIENT_ID/SECRET`) |
 | Jira | developer.atlassian.com → Create → **OAuth 2.0 integration** → Permissions → Jira API: `read:jira-work`, `read:jira-user` → Authorization: callback URL. | `${API_PUBLIC_URL}/api/integrations/jira/callback` | `JIRA_CLIENT_ID/SECRET` (+ optional `JIRA_SLA_FIELD_ID`) |
 | Slack | See **Slack app setup** below. | `${API_PUBLIC_URL}/api/integrations/slack/callback` | `SLACK_CLIENT_ID/SECRET` + `SLACK_SIGNING_SECRET` |
-| Microsoft Teams | portal.azure.com → Microsoft Entra ID → App registrations → New registration (any org + personal accounts) → Authentication → Redirect URI (Web); API permissions (Graph, delegated) `User.Read`, `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `offline_access`; Certificates & secrets → client secret. | `${API_PUBLIC_URL}/api/integrations/teams/callback` | `TEAMS_CLIENT_ID/SECRET` |
 | Confluence | developer.atlassian.com → OAuth 2.0 integration → Permissions → Confluence API: `read:confluence-content.all`, `read:confluence-space.summary` → callback URL. | `${API_PUBLIC_URL}/api/integrations/confluence/callback` | `CONFLUENCE_CLIENT_ID/SECRET` |
-| Notion | notion.so/my-integrations → New integration, type **Public** → Redirect URI; OAuth client id/secret on its page. | `${API_PUBLIC_URL}/api/integrations/notion/callback` | `NOTION_CLIENT_ID/SECRET` |
+| Notion | notion.so/my-integrations → New integration, type **Public** → Capabilities: **Read content** → Redirect URI; OAuth client id/secret on its page. Users select which pages/databases to share during Connect, then pick one database in YoloDay Settings. | `${API_PUBLIC_URL}/api/integrations/notion/callback` | `NOTION_CLIENT_ID/SECRET` |
 | GitHub | github.com/settings/developers → New OAuth App. **Separate app from sign-in** — a GitHub OAuth App has exactly one callback URL. | `${API_PUBLIC_URL}/api/integrations/github/callback` | `GITHUB_INTEGRATION_CLIENT_ID/SECRET` |
-| Outlook | Azure App registration like Teams; Graph delegated `User.Read`, `Calendars.Read`, `Tasks.Read`, `offline_access`. | `${API_PUBLIC_URL}/api/integrations/outlook/callback` | `OUTLOOK_CLIENT_ID/SECRET` |
+| Outlook | Azure App registration (portal.azure.com → Microsoft Entra ID → App registrations); Graph delegated `User.Read`, `Calendars.Read`, `Tasks.Read`, `offline_access`. | `${API_PUBLIC_URL}/api/integrations/outlook/callback` | `OUTLOOK_CLIENT_ID/SECRET` |
 
 Plus `INTEGRATION_ENCRYPTION_KEY` for all of them.
 
@@ -453,7 +485,8 @@ existing clients. Changes from the MVP:
 
 **MongoDB** when `MONGO_URL` is set (also accepts `MONGODB_URI` or a
 `mongodb…` `DATABASE_URL`) — official `mongodb` driver, collections
-`users` (unique email index), `tasks` (unique `userId`), `orders`,
+`users` (unique email index), `tasks` / `notes` / `countdowns`
+(each unique `userId`, one sync record per account), `orders`,
 `integrations` (unique `userId+provider`, encrypted tokens),
 created with indexes on startup. `GET /health` reports
 `database: "connected" | "disconnected" | "json-fallback"`.
@@ -468,7 +501,9 @@ path (`mongodb+srv://<user>:<password>@<cluster>/yoloday?retryWrites=true&w=majo
 and redeploy. Verify `/health` shows `"database":"connected"`.
 
 Without `MONGO_URL` the API falls back to JSON files in `data/`
-(gitignored; override with `DATA_DIR`), atomic writes, for local dev
+(`users.json`, `tasks.json`, `notes.json`, `countdowns.json`,
+`orders.json`, …; gitignored, override with `DATA_DIR`), atomic
+writes, for local dev
 and smoke tests only — on Render's ephemeral filesystem that data
 resets on redeploy, so production must set `MONGO_URL`.
 

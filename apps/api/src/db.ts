@@ -64,6 +64,8 @@ async function ensureIndexes(database: Db): Promise<void> {
     database.collection('users').createIndex({ googleId: 1 }, { sparse: true }),
     database.collection('users').createIndex({ githubId: 1 }, { sparse: true }),
     database.collection('tasks').createIndex({ userId: 1 }, { unique: true }),
+    database.collection('notes').createIndex({ userId: 1 }, { unique: true }),
+    database.collection('countdowns').createIndex({ userId: 1 }, { unique: true }),
     database.collection('orders').createIndex({ userId: 1 }),
     database
       .collection('orders')

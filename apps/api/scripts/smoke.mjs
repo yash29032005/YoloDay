@@ -4,7 +4,8 @@
  * password signup/signin, code + link password reset, OAuth bounce
  * start/callback/session
  * polling) → entitlement → devices → tasks (canonical model +
- * legacy box migration) + realtime SSE stream → integrations
+ * legacy box migration) + notes/countdowns sync + realtime SSE
+ * stream (tasks/notes/countdowns events) → integrations
  * (status/connect/not-configured/callback page, encryption +
  * mapper + dedupe unit checks)
  * (ready/tasks-updated/echo exclusion) → Razorpay verify/webhook
@@ -38,7 +39,7 @@ const env = { ...process.env };
 const INTEGRATION_ENV = [
   'INTEGRATION_ENCRYPTION_KEY', 'GOOGLE_CALENDAR_CLIENT_ID', 'GOOGLE_CALENDAR_CLIENT_SECRET',
   'JIRA_CLIENT_ID', 'JIRA_CLIENT_SECRET', 'JIRA_SLA_FIELD_ID',
-  'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'SLACK_SIGNING_SECRET', 'TEAMS_CLIENT_ID', 'TEAMS_CLIENT_SECRET',
+  'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'SLACK_SIGNING_SECRET',
   'CONFLUENCE_CLIENT_ID', 'CONFLUENCE_CLIENT_SECRET', 'NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET',
   'GITHUB_INTEGRATION_CLIENT_ID', 'GITHUB_INTEGRATION_CLIENT_SECRET',
   'OUTLOOK_CLIENT_ID', 'OUTLOOK_CLIENT_SECRET',
@@ -64,8 +65,8 @@ Object.assign(env, {
   GITHUB_CLIENT_SECRET: 'dummy-github-client-secret',
   RAZORPAY_KEY_SECRET: RZP_SECRET,
   RAZORPAY_WEBHOOK_SECRET: WH_SECRET,
-  // Integrations: Google Calendar + Jira + Slack configured (dummy
-  // ids, no real provider calls); Teams/etc. deliberately unset.
+  // Integrations: Google Calendar + Jira + Slack + Notion configured
+  // (dummy ids, no real provider calls); others deliberately unset.
   INTEGRATION_ENCRYPTION_KEY: INT_KEY_HEX,
   GOOGLE_CALENDAR_CLIENT_ID: 'dummy-gcal-client-id',
   GOOGLE_CALENDAR_CLIENT_SECRET: 'dummy-gcal-client-secret',
@@ -73,6 +74,8 @@ Object.assign(env, {
   SLACK_CLIENT_ID: 'dummy-slack-client-id',
   SLACK_CLIENT_SECRET: 'dummy-slack-client-secret',
   SLACK_SIGNING_SECRET: 'dummy-slack-signing-secret',
+  NOTION_CLIENT_ID: 'dummy-notion-client-id',
+  NOTION_CLIENT_SECRET: 'dummy-notion-client-secret',
   JIRA_CLIENT_SECRET: 'dummy-jira-client-secret',
 });
 
@@ -179,6 +182,7 @@ try {
   // dedupe merge, result page — via the built modules.
   const integrationsMod = await import('../dist/integrations.js');
   const tasksMod = await import('../dist/tasks.js');
+  const notesMod = await import('../dist/notes.js');
   const pageMod = await import('../dist/resultPage.js');
   const sampleTokens = {
     accessToken: 'access-123', refreshToken: 'refresh-456',
@@ -221,6 +225,40 @@ try {
     merged.counts.imported === 1 && merged.counts.updated === 1 && merged.counts.total === 2 &&
     merged.tasks.length === 2 && merged.tasks[0].done === true &&
     merged.tasks[0].createdAt === 111 && merged.tasks[0].title === 'ABC-1: New');
+  const normNotes = notesMod.normalizeNotes([
+    { id: 'n1', title: '  Trip  ', body: 'Pack', date: '2026-12-25', pinned: true, createdAt: 1766000000000, updatedAt: 1766000001000, extra: 'drop' },
+    { id: 'n2', title: '', body: 'Body only', date: '2026-02-30', pinned: 'yes' },
+    { id: 'n1', title: 'Trip updated', body: 'Pack light', date: null, pinned: false, createdAt: 1766000000000, updatedAt: 1766000002000 },
+  ], 1766000003000);
+  check('notes normalize: dedupe last-write, invalid date -> null, pin strict, unknown dropped',
+    normNotes.invalidIndex === -1 && normNotes.notes.length === 2 &&
+    normNotes.notes[0].title === 'Trip updated' && normNotes.notes[0].pinned === false &&
+    normNotes.notes[0].date === null && !('extra' in normNotes.notes[0]) &&
+    normNotes.notes[1].body === 'Body only' && normNotes.notes[1].date === null &&
+    normNotes.notes[1].pinned === false &&
+    normNotes.notes[1].createdAt === 1766000003000 &&
+    normNotes.notes[1].updatedAt === 1766000003000,
+    JSON.stringify(normNotes));
+  check('note with empty title+body invalid; title/body truncated to 200/10000',
+    notesMod.normalizeNotes([{ id: 'x', title: ' ', body: '  ' }]).invalidIndex === 0 &&
+    notesMod.normalizeNote({ id: 'big', title: 't'.repeat(250), body: 'b'.repeat(10050) }).title.length === 200 &&
+    notesMod.normalizeNote({ id: 'big', title: 't', body: 'b'.repeat(10050) }).body.length === 10000);
+  const normCountdowns = notesMod.normalizeCountdowns([
+    { id: 'c1', title: ' Launch ', targetDate: '2027-01-01', createdAt: '2026-12-20T09:00:00.000Z' },
+    { id: 'c1', title: 'Launch day', targetDate: '2027-01-02', createdAt: 1766000000000, updatedAt: 1766000001000 },
+  ]);
+  check('countdowns normalize: dedupe last-write, ISO createdAt -> epoch ms, updatedAt defaults to createdAt',
+    normCountdowns.invalidIndex === -1 && normCountdowns.countdowns.length === 1 &&
+    normCountdowns.countdowns[0].title === 'Launch day' &&
+    normCountdowns.countdowns[0].targetDate === '2027-01-02' &&
+    normCountdowns.countdowns[0].createdAt === 1766000000000);
+  const badCountdownUnit = notesMod.normalizeCountdowns([
+    { id: 'ok', title: 'Ok', targetDate: '2027-01-01' },
+    { id: 'bad', title: 'Bad', targetDate: '2027-13-01' },
+  ]);
+  check('countdown invalid targetDate -> invalidIndex + field',
+    badCountdownUnit.invalidIndex === 1 && badCountdownUnit.invalidField === 'targetDate' &&
+    notesMod.normalizeCountdowns([{ id: 'x', title: ' ', targetDate: '2027-01-01' }]).invalidField === 'title');
   const calTask = integrationsMod.googleEventToTask(
     { id: 'ev1', summary: 'Standup', status: 'confirmed' }, '2026-12-21',
   );
@@ -418,6 +456,98 @@ try {
     });
     check('jira fetch paginates, counts 2 api calls',
       tasks.length === 2 && counter.count === 2);
+  }
+  {
+    // Notion: page mapping (title + due date, tags; undated/done skipped),
+    // database list + query pagination, refresh rotation via Basic+JSON.
+    const notionTask = integrationsMod.notionPageToTask({
+      id: 'page-1',
+      properties: {
+        Name: { type: 'title', title: [{ plain_text: 'Ship it' }] },
+        'Due date': { type: 'date', date: { start: '2026-12-25' } },
+        Tags: { type: 'multi_select', multi_select: [{ name: 'Work' }] },
+        Status: { type: 'status', status: { name: 'In progress' } },
+      },
+    });
+    check('notion page -> task with due date + notion/work tags',
+      notionTask.title === 'Ship it' && notionTask.date === '2026-12-25' &&
+      notionTask.source === 'notion' && notionTask.externalId === 'page-1' &&
+      notionTask.tags.includes('notion') && notionTask.tags.includes('work'));
+    check('notion undated/done/archived pages skipped',
+      integrationsMod.notionPageToTask({ id: 'p2', properties: {
+        Name: { type: 'title', title: [{ plain_text: 'Backlog' }] },
+        Due: { type: 'date', date: null },
+      } }) === null &&
+      integrationsMod.notionPageToTask({ id: 'p3', properties: {
+        Name: { type: 'title', title: [{ plain_text: 'Done thing' }] },
+        Due: { type: 'date', date: { start: '2026-12-25' } },
+        Status: { type: 'status', status: { name: 'Done' } },
+      } }) === null &&
+      integrationsMod.notionPageToTask({ id: 'p4', archived: true, properties: {
+        Name: { type: 'title', title: [{ plain_text: 'Old' }] },
+        Due: { type: 'date', date: { start: '2026-12-25' } },
+      } }) === null);
+    const counter = { count: 0 };
+    const seen = [];
+    const databases = await integrationsMod.listNotionDatabases('tok', {
+      counter, sleep: noSleep,
+      fetchImpl: async (url, init) => {
+        seen.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+        return jsonRes(200, { results: [
+          { id: 'db-1', object: 'data_source', title: [{ plain_text: 'Tasks' }] },
+          { id: 'db-2', object: 'data_source', title: [] },
+        ], has_more: false });
+      },
+    });
+    check('notion database list: search data_sources, version header, names',
+      databases.length === 2 && databases[0].name === 'Tasks' &&
+      databases[1].name === 'Untitled database' && counter.count === 1 &&
+      seen[0].url.endsWith('/v1/search') &&
+      seen[0].headers['Notion-Version'] === '2025-09-03' &&
+      seen[0].body.filter.value === 'data_source');
+    const qCounter = { count: 0 };
+    let qCalls = 0;
+    const qTasks = await integrationsMod.fetchNotionTasks('tok', 'db-1', {
+      counter: qCounter, sleep: noSleep,
+      fetchImpl: async (url) => {
+        qCalls += 1;
+        if (!url.includes('/v1/data_sources/db-1/query')) throw new Error(url);
+        return qCalls === 1
+          ? jsonRes(200, { results: [{ id: 'pg1', properties: {
+              Name: { type: 'title', title: [{ plain_text: 'One' }] },
+              Due: { type: 'date', date: { start: '2026-12-26' } },
+            } }], has_more: true, next_cursor: 'c2' })
+          : jsonRes(200, { results: [], has_more: false });
+      },
+    });
+    check('notion query paginates data source, counts 2 api calls',
+      qTasks.length === 1 && qTasks[0].externalId === 'pg1' && qCounter.count === 2);
+    let noDbErr = null;
+    try { await integrationsMod.fetchNotionTasks('tok', null, { sleep: noSleep }); }
+    catch (e) { noDbErr = e; }
+    check('notion sync without picked database -> 409 choose-database',
+      noDbErr?.status === 409 && noDbErr?.code === 'NOTION_DATABASE_NOT_SELECTED');
+    process.env.NOTION_CLIENT_ID = 'dummy-notion-client-id';
+    process.env.NOTION_CLIENT_SECRET = 'dummy-notion-client-secret';
+    const notion = integrationsMod.resolveProvider('notion');
+    let refreshInit = null;
+    const refreshed = await integrationsMod.ensureFreshTokens(
+      notion, { ...expiredTokens, expiresAt: null }, true, {
+        sleep: noSleep,
+        fetchImpl: async (url, init) => {
+          refreshInit = init;
+          return jsonRes(200, { access_token: 'notion-new', refresh_token: 'notion-refresh-2' });
+        },
+      });
+    check('notion refresh rotates pair, Basic auth + JSON body',
+      refreshed.tokens.accessToken === 'notion-new' &&
+      refreshed.tokens.refreshToken === 'notion-refresh-2' &&
+      refreshInit.headers.Authorization.startsWith('Basic ') &&
+      JSON.parse(refreshInit.body).grant_type === 'refresh_token');
+    check('teams provider removed',
+      integrationsMod.resolveProvider('teams') === null &&
+      integrationsMod.resolveProvider('microsoft-teams') === null &&
+      !integrationsMod.INTEGRATION_PROVIDERS.some((p) => p.id === 'teams'));
   }
   // Scheduler: interval parsing, per-user isolation, no overlap,
   // needs-reconnect accounts skipped, counts-only summary.
@@ -709,13 +839,180 @@ try {
   });
   check('task without title 400 VALIDATION', badTask.status === 400 && badTask.json.code === 'VALIDATION');
 
+
+  // Notes + countdowns sync: same LWW contract as tasks, shared SSE.
+  const notesNoAuth = await call('GET', '/api/notes');
+  const countdownsNoAuth = await call('PUT', '/api/countdowns', { body: { countdowns: [] } });
+  check('notes/countdowns without token 401',
+    notesNoAuth.status === 401 && countdownsNoAuth.status === 401);
+  const notesEmpty = await call('GET', '/api/notes', { token: tokenA });
+  const countdownsEmpty = await call('GET', '/api/countdowns', { token: tokenA });
+  check('notes/countdowns GET before first sync: [] + updatedAt null',
+    notesEmpty.json.notes.length === 0 && notesEmpty.json.updatedAt === null &&
+    countdownsEmpty.json.countdowns.length === 0 && countdownsEmpty.json.updatedAt === null,
+    JSON.stringify([notesEmpty.json, countdownsEmpty.json]));
+
+  const notesStream = await openSse(
+    `/api/tasks/stream?token=${encodeURIComponent(tokenA)}&deviceId=phone-2&connectionId=conn-notes`,
+  );
+  try {
+    const ready2 = await notesStream.waitFor((e) => e.event === 'ready', 'ready (notes)');
+    check('stream ready carries notesUpdatedAt/countdownsUpdatedAt (null before sync)',
+      ready2.data.notesUpdatedAt === null && ready2.data.countdownsUpdatedAt === null &&
+      typeof ready2.data.updatedAt === 'string',
+      JSON.stringify(ready2.data));
+
+    const putNotes = await call('PUT', '/api/notes', {
+      token: tokenA,
+      body: {
+        updatedAt: '2026-12-20T17:00:00.000Z',
+        originDeviceId: 'lap-1',
+        originConnectionId: 'conn-desktop',
+        notes: [
+          { id: 'n1', title: '  Trip  ', body: 'Pack\nbag', date: '2026-12-25', pinned: true, createdAt: 1766000000000, updatedAt: 1766000001000, extra: 'drop' },
+          { id: 'n2', title: '', body: 'Body only', date: '2026-02-30', pinned: false, createdAt: 1766000000000, updatedAt: 1766000001000 },
+          { id: 'n1', title: 'Trip updated', body: 'Pack light', date: null, pinned: false, createdAt: 1766000000000, updatedAt: 1766000002000 },
+        ],
+      },
+    });
+    check('notes PUT accepted, deduped last-write, normalized (pin/date/body, unknown dropped)',
+      putNotes.status === 200 && putNotes.json.conflict === false &&
+      putNotes.json.notes.length === 2 &&
+      putNotes.json.notes[0].title === 'Trip updated' &&
+      putNotes.json.notes[0].body === 'Pack light' &&
+      putNotes.json.notes[0].pinned === false && putNotes.json.notes[0].date === null &&
+      !('extra' in putNotes.json.notes[0]) &&
+      putNotes.json.notes[1].body === 'Body only' && putNotes.json.notes[1].date === null,
+      JSON.stringify(putNotes.json));
+    const getNotes = await call('GET', '/api/notes', { token: tokenA });
+    check('notes GET roundtrip',
+      getNotes.json.updatedAt === '2026-12-20T17:00:00.000Z' &&
+      JSON.stringify(getNotes.json.notes) === JSON.stringify(putNotes.json.notes));
+    const pushedNotes = await notesStream.waitFor(
+      (e) => e.event === 'notes-updated' && e.data.updatedAt === '2026-12-20T17:00:00.000Z',
+      'notes-updated 17:00',
+    );
+    check('stream got notes-updated with notes + origin ids',
+      pushedNotes.data.originDeviceId === 'lap-1' &&
+      pushedNotes.data.originConnectionId === 'conn-desktop' &&
+      pushedNotes.data.notes.length === 2,
+      JSON.stringify(pushedNotes.data));
+
+    const staleNotes = await call('PUT', '/api/notes', {
+      token: tokenA,
+      body: { notes: [], updatedAt: '2026-12-20T16:30:00.000Z', originDeviceId: 'lap-1' },
+    });
+    check('stale notes PUT conflict:true keeps stored',
+      staleNotes.json.conflict === true && staleNotes.json.notes.length === 2 &&
+      staleNotes.json.updatedAt === '2026-12-20T17:00:00.000Z',
+      JSON.stringify(staleNotes.json));
+    const badNote = await call('PUT', '/api/notes', {
+      token: tokenA,
+      body: { updatedAt: '2026-12-20T17:05:00.000Z', notes: [{ id: 'x', title: ' ', body: '' }] },
+    });
+    check('note with empty title+body 400 VALIDATION with index',
+      badNote.status === 400 && badNote.json.code === 'VALIDATION' &&
+      badNote.json.error.includes('notes[0]'), JSON.stringify(badNote.json));
+
+    // Countdown PUT from this stream's own connection must not echo;
+    // the next (other-origin) PUT is the first countdowns event seen,
+    // which also proves the stale notes write above never broadcast.
+    const putCountdownsOwn = await call('PUT', '/api/countdowns', {
+      token: tokenA,
+      body: {
+        updatedAt: '2026-12-20T17:10:00.000Z',
+        originDeviceId: 'phone-2',
+        originConnectionId: 'conn-notes',
+        countdowns: [
+          { id: 'c1', title: ' Launch ', targetDate: '2027-01-01', createdAt: 1766000000000, updatedAt: 1766000001000, extra: 'drop' },
+          { id: 'c1', title: 'Launch day', targetDate: '2027-01-02', createdAt: 1766000000000, updatedAt: 1766000002000 },
+        ],
+      },
+    });
+    check('countdowns PUT accepted, deduped last-write, title trimmed',
+      putCountdownsOwn.status === 200 && putCountdownsOwn.json.conflict === false &&
+      putCountdownsOwn.json.countdowns.length === 1 &&
+      putCountdownsOwn.json.countdowns[0].title === 'Launch day' &&
+      putCountdownsOwn.json.countdowns[0].targetDate === '2027-01-02' &&
+      !('extra' in putCountdownsOwn.json.countdowns[0]),
+      JSON.stringify(putCountdownsOwn.json));
+    const getCountdowns = await call('GET', '/api/countdowns', { token: tokenA });
+    check('countdowns GET roundtrip',
+      getCountdowns.json.updatedAt === '2026-12-20T17:10:00.000Z' &&
+      JSON.stringify(getCountdowns.json.countdowns) === JSON.stringify(putCountdownsOwn.json.countdowns));
+
+    const putCountdownsNext = await call('PUT', '/api/countdowns', {
+      token: tokenA,
+      body: {
+        updatedAt: '2026-12-20T17:20:00.000Z',
+        originDeviceId: 'lap-1',
+        originConnectionId: 'conn-desktop',
+        countdowns: putCountdownsOwn.json.countdowns,
+      },
+    });
+    check('countdowns second PUT accepted', putCountdownsNext.status === 200 && putCountdownsNext.json.conflict === false);
+    const pushedCountdowns = await notesStream.waitFor(
+      (e) => e.event === 'countdowns-updated' && e.data.updatedAt === '2026-12-20T17:20:00.000Z',
+      'countdowns-updated 17:20',
+    );
+    check('stream got countdowns-updated; origin echo + stale notes broadcast skipped',
+      pushedCountdowns.data.originDeviceId === 'lap-1' &&
+      pushedCountdowns.data.countdowns.length === 1 &&
+      !notesStream.events.some(
+        (e) => e.event === 'countdowns-updated' && e.data.updatedAt === '2026-12-20T17:10:00.000Z',
+      ) &&
+      !notesStream.events.some(
+        (e) => e.event === 'notes-updated' && e.data.updatedAt === '2026-12-20T16:30:00.000Z',
+      ),
+      JSON.stringify(notesStream.events));
+
+    const staleCountdowns = await call('PUT', '/api/countdowns', {
+      token: tokenA,
+      body: { countdowns: [], updatedAt: '2026-12-20T17:15:00.000Z' },
+    });
+    check('stale countdowns PUT conflict:true keeps stored',
+      staleCountdowns.json.conflict === true && staleCountdowns.json.countdowns.length === 1);
+    const badCountdown = await call('PUT', '/api/countdowns', {
+      token: tokenA,
+      body: {
+        updatedAt: '2026-12-20T17:30:00.000Z',
+        countdowns: [
+          { id: 'ok', title: 'Ok', targetDate: '2027-01-01' },
+          { id: 'bad', title: 'Bad', targetDate: '2027-13-01' },
+        ],
+      },
+    });
+    check('countdown invalid targetDate 400 VALIDATION with index',
+      badCountdown.status === 400 && badCountdown.json.code === 'VALIDATION' &&
+      badCountdown.json.error.includes('countdowns[1].targetDate'),
+      JSON.stringify(badCountdown.json));
+    const getCountdownsAfterBad = await call('GET', '/api/countdowns', { token: tokenA });
+    check('invalid countdown PUT did not clobber stored',
+      getCountdownsAfterBad.json.countdowns.length === 1 &&
+      getCountdownsAfterBad.json.updatedAt === '2026-12-20T17:20:00.000Z');
+    const tooManyNotes = await call('PUT', '/api/notes', {
+      token: tokenA,
+      body: { notes: Array.from({ length: 1001 }, (_, i) => ({ id: `n${i}`, title: 'x' })) },
+    });
+    const tooManyCountdowns = await call('PUT', '/api/countdowns', {
+      token: tokenA,
+      body: { countdowns: Array.from({ length: 201 }, (_, i) => ({ id: `c${i}`, title: 'x', targetDate: '2027-01-01' })) },
+    });
+    check('notes max 1000 / countdowns max 200 enforced (400)',
+      tooManyNotes.status === 400 && tooManyCountdowns.status === 400,
+      JSON.stringify([tooManyNotes.json, tooManyCountdowns.json]));
+  } finally {
+    await notesStream.close();
+  }
+
   // Integrations: status list, connect URLs, not-configured honesty
   const intNoAuth = await call('GET', '/api/integrations');
   check('integrations without token 401', intNoAuth.status === 401);
   const intList = await call('GET', '/api/integrations', { token: tokenA });
   const byProvider = Object.fromEntries(intList.json.integrations.map((i) => [i.provider, i]));
-  check('integrations list has all 8 providers + encryptionConfigured',
-    intList.status === 200 && intList.json.integrations.length === 8 &&
+  check('integrations list has all 7 providers (no Teams) + encryptionConfigured',
+    intList.status === 200 && intList.json.integrations.length === 7 &&
+    !byProvider.teams &&
     intList.json.encryptionConfigured === true, JSON.stringify(intList.json));
   check('google-calendar configured, implemented, not_connected',
     byProvider['google-calendar'].configured === true &&
@@ -724,9 +1021,12 @@ try {
     byProvider['google-calendar'].connected === false &&
     byProvider['google-calendar'].needsReconnect === false &&
     byProvider['google-calendar'].lastSyncApiCalls === null);
-  check('jira configured + implemented; teams/notion/github/outlook/confluence not_configured',
+  check('jira + notion configured + implemented; confluence/github/outlook not_configured',
     byProvider.jira.configured === true && byProvider.jira.implemented === true &&
-    ['teams', 'confluence', 'notion', 'github', 'outlook'].every(
+    byProvider.notion.configured === true && byProvider.notion.implemented === true &&
+    byProvider.notion.status === 'not_connected' &&
+    byProvider.notion.notionDatabaseId === null &&
+    ['confluence', 'github', 'outlook'].every(
       (id) => byProvider[id].status === 'not_configured' && byProvider[id].implemented === false,
     ));
   check('slack configured (client pair + signing secret), not_connected, no sync',
@@ -759,6 +1059,23 @@ try {
     (slackUrl.searchParams.get('scope') ?? '').includes('chat:write') &&
     slackConnect.json.redirectUri === `${API_PUBLIC_URL}/api/integrations/slack/callback`,
     JSON.stringify(slackConnect.json));
+  const notionConnect = await call('POST', '/api/integrations/notion/connect', { token: tokenA, body: {} });
+  const notionUrl = new URL(notionConnect.json.authUrl ?? 'http://invalid');
+  check('notion connect returns authUrl owner=user + redirectUri',
+    notionConnect.status === 200 && notionUrl.host === 'api.notion.com' &&
+    notionUrl.searchParams.get('owner') === 'user' &&
+    notionConnect.json.redirectUri === `${API_PUBLIC_URL}/api/integrations/notion/callback`,
+    JSON.stringify(notionConnect.json));
+  const notionSync = await call('POST', '/api/integrations/notion/sync', { token: tokenA, body: {} });
+  check('notion sync before connect 409 NOT_CONNECTED',
+    notionSync.status === 409 && notionSync.json.code === 'NOT_CONNECTED');
+  const notionDbs = await call('GET', '/api/integrations/notion/databases', { token: tokenA });
+  check('notion databases before connect 409 NOT_CONNECTED',
+    notionDbs.status === 409 && notionDbs.json.code === 'NOT_CONNECTED');
+  const teamsConnect = await call('POST', '/api/integrations/teams/connect', { token: tokenA, body: {} });
+  check('teams connect 404 UNKNOWN_PROVIDER (removed)',
+    teamsConnect.status === 404 && teamsConnect.json.code === 'UNKNOWN_PROVIDER' &&
+    !teamsConnect.json.providers.includes('teams'));
   const slackSync = await call('POST', '/api/integrations/slack/sync', { token: tokenA, body: {} });
   check('slack sync 501 pointing at /yoloday',
     slackSync.status === 501 && slackSync.json.code === 'NOT_IMPLEMENTED' &&

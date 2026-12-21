@@ -41,6 +41,76 @@ export function addDaysKey(key: string, days: number): string {
   return dateKey(d);
 }
 
+/** Note (all surfaces). `date` is an optional local YYYY-MM-DD day. */
+export interface Note {
+  id: string;
+  title: string;
+  body: string;
+  date: string | null;
+  pinned: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Countdown to a local YYYY-MM-DD day. */
+export interface Countdown {
+  id: string;
+  title: string;
+  targetDate: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Whole days from today until `key` (negative when past). */
+export function daysUntil(key: string): number {
+  const ms = parseDateKey(key).getTime() - parseDateKey(todayKey()).getTime();
+  return Math.round(ms / 86_400_000);
+}
+
+/** "Today" / "Tomorrow" / "N days left" / "N days ago" for a countdown. */
+export function countdownLabel(key: string): string {
+  const days = daysUntil(key);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  if (days > 1) return `${days} days left`;
+  if (days === -1) return '1 day ago';
+  return `${-days} days ago`;
+}
+
+/** Pinned first, then most recently updated. */
+export function sortNotes(notes: Note[]): Note[] {
+  return [...notes].sort(
+    (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt,
+  );
+}
+
+/** Nearest first: upcoming (today onward) ascending, then past, newest first. */
+export function sortCountdowns(countdowns: Countdown[]): Countdown[] {
+  const today = todayKey();
+  return [...countdowns].sort((a, b) => {
+    const aPast = a.targetDate < today;
+    const bPast = b.targetDate < today;
+    if (aPast !== bPast) return aPast ? 1 : -1;
+    return aPast
+      ? b.targetDate.localeCompare(a.targetDate)
+      : a.targetDate.localeCompare(b.targetDate);
+  });
+}
+
+/** Nearest countdown today or later, for lock surfaces. Null when none. */
+export function nearestCountdown(countdowns: Countdown[]): Countdown | null {
+  const today = todayKey();
+  const upcoming = countdowns
+    .filter((c) => c.targetDate >= today)
+    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  return upcoming[0] ?? null;
+}
+
+/** Most recently updated pinned note, for lock surfaces. Null when none. */
+export function pinnedNote(notes: Note[]): Note | null {
+  return sortNotes(notes.filter((n) => n.pinned))[0] ?? null;
+}
+
 export interface User {
   id?: string;
   email?: string;
@@ -65,7 +135,35 @@ const TOKEN_KEY = 'yoloday.token';
 const USER_KEY = 'yoloday.user';
 const TASKS_KEY = 'yoloday.tasks';
 const TASKS_UPDATED_AT_KEY = 'yoloday.tasksUpdatedAt';
+export const NOTES_KEY = 'yoloday.notes';
+const NOTES_UPDATED_AT_KEY = 'yoloday.notesUpdatedAt';
+export const COUNTDOWNS_KEY = 'yoloday.countdowns';
+const COUNTDOWNS_UPDATED_AT_KEY = 'yoloday.countdownsUpdatedAt';
 const DEVICE_KEY = 'yoloday.deviceId';
+
+// Per-session id sent with notes/countdowns pushes; the realtime echo
+// carries it back as originConnectionId so this window can ignore itself
+// even when another window shares the same device id.
+let connectionId: string | null = null;
+export function getConnectionId(): string {
+  if (!connectionId) {
+    connectionId =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `desktop-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+  return connectionId;
+}
+
+function readUpdatedAt(key: string): number | null {
+  const raw = localStorage.getItem(key);
+  const value = raw == null ? NaN : Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+function writeUpdatedAt(key: string, updatedAt: number | null) {
+  if (updatedAt == null) localStorage.removeItem(key);
+  else localStorage.setItem(key, String(updatedAt));
+}
 
 export const storage = {
   getToken: () => localStorage.getItem(TOKEN_KEY),
@@ -86,6 +184,12 @@ export const storage = {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(TASKS_UPDATED_AT_KEY);
+    // Notes/countdowns cache goes too: the next account on this install
+    // (and the lock surfaces reading localStorage) must never see them.
+    localStorage.removeItem(NOTES_KEY);
+    localStorage.removeItem(NOTES_UPDATED_AT_KEY);
+    localStorage.removeItem(COUNTDOWNS_KEY);
+    localStorage.removeItem(COUNTDOWNS_UPDATED_AT_KEY);
   },
   getTasks: (): Task[] => {
     try {
@@ -109,6 +213,34 @@ export const storage = {
     if (updatedAt == null) localStorage.removeItem(TASKS_UPDATED_AT_KEY);
     else localStorage.setItem(TASKS_UPDATED_AT_KEY, String(updatedAt));
   },
+  getNotes: (): Note[] => {
+    try {
+      const raw = localStorage.getItem(NOTES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? (parsed.map(normalizeNote).filter(Boolean) as Note[]) : [];
+    } catch {
+      return [];
+    }
+  },
+  setNotes: (notes: Note[]) => localStorage.setItem(NOTES_KEY, JSON.stringify(notes)),
+  getNotesUpdatedAt: (): number | null => readUpdatedAt(NOTES_UPDATED_AT_KEY),
+  setNotesUpdatedAt: (updatedAt: number | null) => writeUpdatedAt(NOTES_UPDATED_AT_KEY, updatedAt),
+  getCountdowns: (): Countdown[] => {
+    try {
+      const raw = localStorage.getItem(COUNTDOWNS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? (parsed.map(normalizeCountdown).filter(Boolean) as Countdown[])
+        : [];
+    } catch {
+      return [];
+    }
+  },
+  setCountdowns: (countdowns: Countdown[]) =>
+    localStorage.setItem(COUNTDOWNS_KEY, JSON.stringify(countdowns)),
+  getCountdownsUpdatedAt: (): number | null => readUpdatedAt(COUNTDOWNS_UPDATED_AT_KEY),
+  setCountdownsUpdatedAt: (updatedAt: number | null) =>
+    writeUpdatedAt(COUNTDOWNS_UPDATED_AT_KEY, updatedAt),
   getDeviceId: (): string => {
     let id = localStorage.getItem(DEVICE_KEY);
     if (!id) {
@@ -235,6 +367,105 @@ export function parseTasksSnapshot(body: unknown): TasksSnapshot | null {
   };
 }
 
+function parseTimestamp(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return raw < 1e11 ? Math.round(raw * 1000) : Math.round(raw);
+  }
+  if (typeof raw === 'string' && raw) return Date.parse(raw) || 0;
+  return 0;
+}
+
+export function normalizeNote(raw: unknown): Note | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const n = raw as Record<string, unknown>;
+  const title = typeof n.title === 'string' ? n.title : '';
+  const body = typeof n.body === 'string' ? n.body : '';
+  if (!title && !body) return null;
+  const createdAt = parseTimestamp(n.createdAt);
+  return {
+    id: String(n.id ?? n._id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+    title,
+    body,
+    date: isDateKey(n.date) ? n.date : null,
+    pinned: n.pinned === true,
+    createdAt,
+    updatedAt: parseTimestamp(n.updatedAt) || createdAt,
+  };
+}
+
+export function normalizeCountdown(raw: unknown): Countdown | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  const title = typeof c.title === 'string' ? c.title : '';
+  if (!title || !isDateKey(c.targetDate)) return null;
+  const createdAt = parseTimestamp(c.createdAt);
+  return {
+    id: String(c.id ?? c._id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+    title,
+    targetDate: c.targetDate,
+    createdAt,
+    updatedAt: parseTimestamp(c.updatedAt) || createdAt,
+  };
+}
+
+/** A notes/countdowns list plus its server timestamp and origin, when sent. */
+export interface CollectionSnapshot<T> {
+  items: T[];
+  updatedAt: number | null;
+  /** Push only: the server state was newer than our base; adopt `items`. */
+  conflict: boolean;
+  originDeviceId?: string;
+  originConnectionId?: string;
+  /** False for metadata-only payloads: items is then []. */
+  itemsIncluded: boolean;
+}
+
+function parseCollectionSnapshot<T>(
+  body: unknown,
+  key: string,
+  normalize: (raw: unknown) => T | null,
+): CollectionSnapshot<T> | null {
+  if (Array.isArray(body)) {
+    return {
+      items: body.map(normalize).filter(Boolean) as T[],
+      updatedAt: null,
+      conflict: false,
+      itemsIncluded: true,
+    };
+  }
+  if (!body || typeof body !== 'object') return null;
+  const obj = body as Record<string, unknown>;
+  const updatedAt = parseUpdatedAt(obj.updatedAt ?? obj[`${key}UpdatedAt`] ?? obj.updated_at);
+  const originDeviceId =
+    typeof obj.originDeviceId === 'string' && obj.originDeviceId ? obj.originDeviceId : undefined;
+  const originConnectionId =
+    typeof obj.originConnectionId === 'string' && obj.originConnectionId
+      ? obj.originConnectionId
+      : undefined;
+  const conflict = obj.conflict === true;
+  if (!Array.isArray(obj[key])) {
+    return updatedAt != null || originDeviceId || originConnectionId || conflict
+      ? { items: [], updatedAt, conflict, originDeviceId, originConnectionId, itemsIncluded: false }
+      : null;
+  }
+  return {
+    items: obj[key].map(normalize).filter(Boolean) as T[],
+    updatedAt,
+    conflict,
+    originDeviceId,
+    originConnectionId,
+    itemsIncluded: true,
+  };
+}
+
+export type NotesSnapshot = CollectionSnapshot<Note>;
+export type CountdownsSnapshot = CollectionSnapshot<Countdown>;
+
+export const parseNotesSnapshot = (body: unknown): NotesSnapshot | null =>
+  parseCollectionSnapshot(body, 'notes', normalizeNote);
+export const parseCountdownsSnapshot = (body: unknown): CountdownsSnapshot | null =>
+  parseCollectionSnapshot(body, 'countdowns', normalizeCountdown);
+
 function normalizeUser(raw: unknown): User | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -312,14 +543,20 @@ export interface Integration {
   status?: string;
   lastSyncAt?: string;
   message?: string;
+  /** Notion only: database picked in Settings. */
+  notionDatabaseId?: string;
+  notionDatabaseName?: string;
+}
+
+export interface NotionDatabase {
+  id: string;
+  name: string;
 }
 
 const PROVIDER_ALIASES: Record<string, string> = {
   google: 'google-calendar',
   google_calendar: 'google-calendar',
   gcal: 'google-calendar',
-  microsoft_teams: 'teams',
-  'microsoft-teams': 'teams',
   outlook_calendar: 'outlook',
   'outlook-calendar': 'outlook',
   microsoft: 'outlook',
@@ -363,6 +600,8 @@ export function parseIntegrations(body: unknown): Integration[] {
         : typeof o.lastSyncedAt === 'string' ? o.lastSyncedAt : undefined,
       message: typeof o.message === 'string' ? o.message
         : typeof o.error === 'string' ? o.error : undefined,
+      notionDatabaseId: typeof o.notionDatabaseId === 'string' ? o.notionDatabaseId : undefined,
+      notionDatabaseName: typeof o.notionDatabaseName === 'string' ? o.notionDatabaseName : undefined,
     });
   }
   return out;
@@ -496,6 +735,82 @@ export const api = {
     return snapshot.tasksIncluded ? snapshot : { ...snapshot, tasks, tasksIncluded: true };
   },
 
+  // --- Notes + countdowns ----------------------------------------------------
+  // Same whole-list last-write-wins sync as tasks: the push carries the
+  // client edit timestamp (ISO) as updatedAt; a newer stored state
+  // answers conflict:true with the canonical list to adopt.
+  pullNotes: async (token: string): Promise<NotesSnapshot> => {
+    const body = await request<unknown>('/api/notes', { method: 'GET' }, token);
+    return (
+      parseNotesSnapshot(body) ?? {
+        items: [], updatedAt: null, conflict: false, itemsIncluded: false,
+      }
+    );
+  },
+
+  pushNotes: async (
+    token: string,
+    notes: Note[],
+    updatedAtMs: number,
+  ): Promise<NotesSnapshot> => {
+    const body = await request<unknown>(
+      '/api/notes',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          notes,
+          updatedAt: new Date(updatedAtMs).toISOString(),
+          originDeviceId: storage.getDeviceId(),
+          originConnectionId: getConnectionId(),
+        }),
+      },
+      token,
+    );
+    const snapshot = parseNotesSnapshot(body);
+    if (!snapshot) {
+      return { items: notes, updatedAt: null, conflict: false, itemsIncluded: true };
+    }
+    return snapshot.itemsIncluded || snapshot.conflict
+      ? snapshot
+      : { ...snapshot, items: notes, itemsIncluded: true };
+  },
+
+  pullCountdowns: async (token: string): Promise<CountdownsSnapshot> => {
+    const body = await request<unknown>('/api/countdowns', { method: 'GET' }, token);
+    return (
+      parseCountdownsSnapshot(body) ?? {
+        items: [], updatedAt: null, conflict: false, itemsIncluded: false,
+      }
+    );
+  },
+
+  pushCountdowns: async (
+    token: string,
+    countdowns: Countdown[],
+    updatedAtMs: number,
+  ): Promise<CountdownsSnapshot> => {
+    const body = await request<unknown>(
+      '/api/countdowns',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          countdowns,
+          updatedAt: new Date(updatedAtMs).toISOString(),
+          originDeviceId: storage.getDeviceId(),
+          originConnectionId: getConnectionId(),
+        }),
+      },
+      token,
+    );
+    const snapshot = parseCountdownsSnapshot(body);
+    if (!snapshot) {
+      return { items: countdowns, updatedAt: null, conflict: false, itemsIncluded: true };
+    }
+    return snapshot.itemsIncluded || snapshot.conflict
+      ? snapshot
+      : { ...snapshot, items: countdowns, itemsIncluded: true };
+  },
+
   updateMe: async (
     token: string,
     patch: { name?: string; avatarUrl?: string },
@@ -545,6 +860,25 @@ export const api = {
   linkSlack: (token: string, code: string) =>
     request('/api/slack/link', { method: 'POST', body: JSON.stringify({ code }) }, token),
 
+  // Notion database picker (Settings, after Connect).
+  listNotionDatabases: async (token: string): Promise<NotionDatabase[]> => {
+    const body = await request<Record<string, unknown>>(
+      '/api/integrations/notion/databases', { method: 'GET' }, token);
+    const list = Array.isArray(body?.databases) ? body.databases : [];
+    return list
+      .filter((d): d is Record<string, unknown> => Boolean(d) && typeof d === 'object')
+      .map((d) => ({
+        id: typeof d.id === 'string' ? d.id : '',
+        name: typeof d.name === 'string' && d.name ? d.name : 'Untitled database',
+      }))
+      .filter((d) => d.id);
+  },
+
+  selectNotionDatabase: (token: string, databaseId: string) =>
+    request('/api/integrations/notion/database', {
+      method: 'PUT', body: JSON.stringify({ databaseId }),
+    }, token),
+
   disconnectIntegration: (token: string, provider: string) =>
     request(`/api/integrations/${encodeURIComponent(provider)}`, { method: 'DELETE' }, token),
 
@@ -568,6 +902,10 @@ export const api = {
   // Server-sent events endpoint. EventSource cannot set an Authorization
   // header, so the JWT goes in the query string (backend also accepts
   // Bearer for non-browser clients).
+  // deviceId/connectionId let the server skip this connection when
+  // broadcasting our own pushes back (tasks, notes and countdowns).
   tasksStreamUrl: (token: string): string =>
-    `${API_URL}/api/tasks/stream?token=${encodeURIComponent(token)}`,
+    `${API_URL}/api/tasks/stream?token=${encodeURIComponent(token)}` +
+    `&deviceId=${encodeURIComponent(storage.getDeviceId())}` +
+    `&connectionId=${encodeURIComponent(getConnectionId())}`,
 };

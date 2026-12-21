@@ -12,7 +12,11 @@ import { NativeModules, Platform } from 'react-native';
  *   NativeModules.YoloDayNative.requestBackgroundSync(): Promise<any>
  * where target is 'lock' | 'home' | 'both' and tasksJson is
  *   JSON.stringify({ dateLabel, date: 'YYYY-MM-DD', tasks: [string],
- *                    doneToday: number })
+ *                    doneToday: number,
+ *                    countdownLabel?: string, pinnedNote?: string })
+ * countdownLabel / pinnedNote are the optional lock-surface extras (nearest
+ * countdown, pinned note); absent or blank means the surfaces render
+ * exactly as before, with no extra lines.
  * with today's open (not done) tasks only, sorted by creation time;
  * doneToday lets the native side tell "all done" from "nothing yet".
  * There are no box headings: the lock surfaces show one flat day list.
@@ -40,6 +44,10 @@ export interface NativePayloadOptions {
   dateLabel?: string;
   /** 'YYYY-MM-DD' the payload is for. Defaults to today (local). */
   date?: string;
+  /** Nearest upcoming/today countdown, e.g. "Exam · 12 days left". */
+  countdownLabel?: string;
+  /** Pinned note title (or body), already truncated by the caller. */
+  pinnedNote?: string;
 }
 
 export interface NativeResult {
@@ -112,7 +120,14 @@ export function isNativeAvailable(): boolean {
 export function buildTasksPayload(
   tasks: NativeTask[],
   options: NativePayloadOptions = {},
-): { dateLabel: string; date: string; tasks: string[]; doneToday: number } {
+): {
+  dateLabel: string;
+  date: string;
+  tasks: string[];
+  doneToday: number;
+  countdownLabel?: string;
+  pinnedNote?: string;
+} {
   const date = options.date ?? localDateKey();
   const dateLabel =
     options.dateLabel ??
@@ -121,9 +136,15 @@ export function buildTasksPayload(
       day: 'numeric',
       month: 'long',
     });
+  const countdownLabel = options.countdownLabel?.trim();
+  const pinnedNote = options.pinnedNote?.trim();
   return {
     dateLabel,
     date,
+    // Only present when non-blank, so an older native build (or a payload
+    // with nothing to show) keeps the exact previous layout.
+    ...(countdownLabel ? { countdownLabel } : {}),
+    ...(pinnedNote ? { pinnedNote } : {}),
     doneToday: tasks.filter((task) => task.date === date && task.done).length,
     tasks: tasks
       .filter((task) => task.date === date && !task.done && task.title.trim().length > 0)

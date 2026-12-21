@@ -9,7 +9,7 @@ createdAt, source?, externalId?}` (legacy `box` tasks migrate to
 default, with Week/Month views, add-to-selected-date, tap-to-edit (tags
 live in the task detail, never on the day list), and long-press to move a
 task to another day via date chips. Sync integrations (Google Calendar,
-Jira, Slack, Teams, Confluence, Notion, GitHub, Outlook) live in
+Jira, Slack, Confluence, Notion, GitHub, Outlook) live in
 Settings and call `/api/integrations`.
 
 ## Wallpaper, widget & screensaver need a real build

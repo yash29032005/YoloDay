@@ -35,8 +35,10 @@ import com.facebook.react.bridge.ReactMethod
  *     // Asks the launcher to pin the widget (API 26+); false if unsupported.
  *
  * tasksJson is a JSON string, as built by src/native.ts:
- *   { dateLabel: string, date: 'YYYY-MM-DD', tasks: string[] }
- * with today's open tasks only, one flat list (no box headings).
+ *   { dateLabel: string, date: 'YYYY-MM-DD', tasks: string[],
+ *     countdownLabel?: string, pinnedNote?: string }
+ * with today's open tasks only, one flat list (no box headings), plus the
+ * optional countdown/pinned-note lock lines when present.
  * A plain array of { id, title, done, date, tags, createdAt } task
  * objects is also accepted, as is the legacy boxes payload (flattened).
  * Every call also stores the tasks so the widget and screensaver stay in sync.

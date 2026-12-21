@@ -36,7 +36,9 @@ import {
   DevicePlatform,
   Language,
   IntegrationRecord,
+  loadCountdowns,
   loadIntegrations,
+  loadNotes,
   loadOrders,
   loadSlackLinkCodes,
   loadSlackLinks,
@@ -44,7 +46,9 @@ import {
   loadUsers,
   loadWebhooks,
   publicUser,
+  saveCountdowns,
   saveIntegrations,
+  saveNotes,
   saveOrders,
   saveSlackLinkCodes,
   saveSlackLinks,
@@ -60,6 +64,12 @@ import { databaseStatus } from './db';
 import { sendResultPage } from './resultPage';
 import { mergeImportedTasks, normalizeTasks, Task, todayInTimezone } from './tasks';
 import {
+  Countdown,
+  normalizeCountdowns,
+  normalizeNotes,
+  Note,
+} from './notes';
+import {
   consumeHookRateLimit,
   generateWebhookToken,
   hashWebhookToken,
@@ -70,13 +80,16 @@ import {
 } from './hooks';
 import {
   buildAuthorizeUrl,
+  decryptTokens,
   encryptTokens,
+  ensureFreshTokens,
   encryptionConfigured,
   exchangeIntegrationCode,
   INTEGRATION_PROVIDERS,
   INTEGRATION_STATE_TTL_MS,
   IntegrationError,
   IntegrationProvider,
+  listNotionDatabases,
   missingEnvFor,
   parseIntegrationState,
   resolveProvider,
@@ -1717,11 +1730,13 @@ app.delete('/api/devices/:id', requireAuth, async (req: AuthedRequest, res, next
   }
 });
 
-// --- Tasks sync (last-write-wins on client updatedAt) ---
+// --- Tasks / notes / countdowns sync (last-write-wins on client updatedAt) ---
 //
-// Realtime: GET /api/tasks/stream is a per-user SSE channel. A
-// successful (non-conflict) PUT /api/tasks broadcasts a
-// `tasks-updated` event to that user's OTHER stream subscribers so
+// Realtime: GET /api/tasks/stream is a per-user SSE channel shared
+// by all three sync lists. A successful (non-conflict) PUT
+// /api/tasks broadcasts a `tasks-updated` event (likewise
+// PUT /api/notes -> `notes-updated`, PUT /api/countdowns ->
+// `countdowns-updated`) to that user's OTHER stream subscribers so
 // e.g. ticking a task on desktop updates mobile without a refresh.
 // The event carries the full tasks payload (bounded by the 512kb
 // JSON body limit, sent only to the same account's subscribers), so
@@ -1767,15 +1782,17 @@ function writeSseEvent(res: Response, event: string, data: unknown): boolean {
   }
 }
 
-/** Send `tasks-updated` to a user's subscribers, skipping the origin connection. */
-function broadcastTasksUpdated(
+interface SyncBroadcastPayload {
+  updatedAt: string;
+  originDeviceId: string | null;
+  originConnectionId: string | null;
+}
+
+/** Send a sync event to a user's subscribers, skipping the origin connection. */
+function broadcastSyncUpdated<P extends SyncBroadcastPayload>(
   userId: string,
-  payload: {
-    tasks: Task[];
-    updatedAt: string;
-    originDeviceId: string | null;
-    originConnectionId: string | null;
-  },
+  event: 'tasks-updated' | 'notes-updated' | 'countdowns-updated',
+  payload: P,
 ): void {
   const subscribers = taskStreamSubscribers.get(userId);
   if (!subscribers?.size) return;
@@ -1786,11 +1803,33 @@ function broadcastTasksUpdated(
     ) {
       continue; // the connection that made the PUT — no echo
     }
-    if (!writeSseEvent(subscriber.res, 'tasks-updated', payload)) {
+    if (!writeSseEvent(subscriber.res, event, payload)) {
       subscribers.delete(subscriber); // dead socket; close handler also cleans up
     }
   }
   if (!subscribers.size) taskStreamSubscribers.delete(userId);
+}
+
+/** Send `tasks-updated` to a user's subscribers, skipping the origin connection. */
+function broadcastTasksUpdated(
+  userId: string,
+  payload: SyncBroadcastPayload & { tasks: Task[] },
+): void {
+  broadcastSyncUpdated(userId, 'tasks-updated', payload);
+}
+
+function broadcastNotesUpdated(
+  userId: string,
+  payload: SyncBroadcastPayload & { notes: Note[] },
+): void {
+  broadcastSyncUpdated(userId, 'notes-updated', payload);
+}
+
+function broadcastCountdownsUpdated(
+  userId: string,
+  payload: SyncBroadcastPayload & { countdowns: Countdown[] },
+): void {
+  broadcastSyncUpdated(userId, 'countdowns-updated', payload);
 }
 
 // Scheduled integration syncs broadcast through the same channel.
@@ -1871,13 +1910,22 @@ app.get(
     res.on('error', cleanup);
 
     try {
-      const all = await loadTasks();
+      const [all, allNotes, allCountdowns] = await Promise.all([
+        loadTasks(),
+        loadNotes(),
+        loadCountdowns(),
+      ]);
       writeSseEvent(res, 'ready', {
         serverTime: new Date().toISOString(),
         // Current stored tasks version (null before first sync):
         // clients compare with local state and pull GET /api/tasks
         // if this is newer (covers anything missed while offline).
+        // notesUpdatedAt / countdownsUpdatedAt are the same signal
+        // for GET /api/notes and GET /api/countdowns (additive —
+        // older clients ignore them).
         updatedAt: all[user.id]?.updatedAt ?? null,
+        notesUpdatedAt: allNotes[user.id]?.updatedAt ?? null,
+        countdownsUpdatedAt: allCountdowns[user.id]?.updatedAt ?? null,
         connectionId: subscriber.connectionId,
         deviceId: subscriber.deviceId,
       });
@@ -1976,8 +2024,168 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
 });
 
 
-// --- Sync integrations (Google Calendar / Jira sync; Slack, Teams,
-// Confluence, Notion, GitHub, Outlook registered connect-only) ---
+
+// --- Notes / countdowns sync ---
+//
+// Same last-write-wins contract as PUT /api/tasks above, per list:
+// GET -> { <key>, updatedAt } (updatedAt null before first sync);
+// PUT { <key>, updatedAt?, originDeviceId?, originConnectionId? }
+// -> { <key>, updatedAt, conflict }. A stale write returns the
+// stored copy with conflict:true and broadcasts nothing; a fresh
+// write stores, broadcasts `<key>-updated` on the shared SSE
+// stream (skipping the origin connection), and returns
+// conflict:false. Models/normalization live in notes.ts: a note's
+// invalid/missing date becomes null (never a 400); a countdown
+// without a valid targetDate is 400 naming the index.
+
+const NOTES_MAX = 1000;
+const COUNTDOWNS_MAX = 200;
+
+interface SyncListConfig<T> {
+  key: 'notes' | 'countdowns';
+  max: number;
+  load: () => Promise<Record<string, { updatedAt: string } & Record<string, unknown>>>;
+  save: () => Promise<void>;
+  normalize: (raw: unknown[]) => {
+    items: T[];
+    invalidIndex: number;
+    invalidField: string | null;
+  };
+  invalidMessage: (index: number, field: string | null) => string;
+  broadcast: (
+    userId: string,
+    payload: SyncBroadcastPayload & Record<string, unknown>,
+  ) => void;
+}
+
+function syncListGetHandler<T>(config: SyncListConfig<T>) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user as User;
+      const all = await config.load();
+      const record = all[user.id];
+      // Normalize on read, like tasks: stored entries always match
+      // the canonical model in the response.
+      const { items } = config.normalize(
+        Array.isArray(record?.[config.key]) ? (record[config.key] as unknown[]) : [],
+      );
+      return res.json({ [config.key]: items, updatedAt: record?.updatedAt ?? null });
+    } catch (err) {
+      return next(err);
+    }
+  };
+}
+
+function syncListPutHandler<T>(config: SyncListConfig<T>) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user as User;
+      const body = isPlainObject(req.body) ? req.body : {};
+      const rawList = body[config.key];
+      if (!Array.isArray(rawList)) {
+        return fail(res, 400, 'VALIDATION', `${config.key} must be an array.`);
+      }
+      if (rawList.length > config.max || !rawList.every((t) => isPlainObject(t))) {
+        return fail(
+          res,
+          400,
+          'VALIDATION',
+          `${config.key} must be an array of objects (max ${config.max}).`,
+        );
+      }
+      const { items, invalidIndex, invalidField } = config.normalize(rawList);
+      if (invalidIndex !== -1) {
+        return fail(res, 400, 'VALIDATION', config.invalidMessage(invalidIndex, invalidField));
+      }
+      let updatedAt = new Date().toISOString();
+      if (body.updatedAt !== undefined) {
+        if (typeof body.updatedAt !== 'string' || Number.isNaN(Date.parse(body.updatedAt))) {
+          return fail(res, 400, 'VALIDATION', 'updatedAt must be an ISO date string.');
+        }
+        updatedAt = new Date(body.updatedAt).toISOString();
+      }
+      // Optional realtime origin ids (see stream notes above).
+      // Invalid values are ignored, not rejected.
+      const originDeviceId =
+        validClientId(body.originDeviceId) ?? validClientId(req.header('x-device-id'));
+      const originConnectionId =
+        validClientId(body.originConnectionId) ??
+        validClientId(req.header('x-connection-id'));
+
+      const all = await config.load();
+      const stored = all[user.id];
+      if (stored && Date.parse(updatedAt) < Date.parse(stored.updatedAt)) {
+        // Stale write: keep the newer stored copy and tell the
+        // client. No broadcast — nothing changed.
+        const { items: storedItems } = config.normalize(
+          Array.isArray(stored[config.key]) ? (stored[config.key] as unknown[]) : [],
+        );
+        return res.json({
+          [config.key]: storedItems,
+          updatedAt: stored.updatedAt,
+          conflict: true,
+        });
+      }
+      all[user.id] = { [config.key]: items, updatedAt };
+      // Broadcast BEFORE the Mongo write, like tasks: realtime
+      // clients must not wait on database latency. Cache already
+      // holds the new state; persistence follows immediately.
+      config.broadcast(user.id, {
+        [config.key]: items,
+        updatedAt,
+        originDeviceId,
+        originConnectionId,
+      });
+      await config.save();
+      return res.json({ [config.key]: items, updatedAt, conflict: false });
+    } catch (err) {
+      return next(err);
+    }
+  };
+}
+
+const notesSyncConfig: SyncListConfig<Note> = {
+  key: 'notes',
+  max: NOTES_MAX,
+  load: loadNotes,
+  save: saveNotes,
+  normalize: (raw) => {
+    const { notes, invalidIndex, invalidField } = normalizeNotes(raw);
+    return { items: notes, invalidIndex, invalidField };
+  },
+  invalidMessage: (index) =>
+    `notes[${index}] needs a non-empty title or body.`,
+  broadcast: (userId, payload) =>
+    broadcastNotesUpdated(userId, payload as unknown as SyncBroadcastPayload & { notes: Note[] }),
+};
+
+const countdownsSyncConfig: SyncListConfig<Countdown> = {
+  key: 'countdowns',
+  max: COUNTDOWNS_MAX,
+  load: loadCountdowns,
+  save: saveCountdowns,
+  normalize: (raw) => {
+    const { countdowns, invalidIndex, invalidField } = normalizeCountdowns(raw);
+    return { items: countdowns, invalidIndex, invalidField };
+  },
+  invalidMessage: (index, field) =>
+    field === 'targetDate'
+      ? `countdowns[${index}].targetDate must be a valid YYYY-MM-DD date.`
+      : `countdowns[${index}].title is required (non-empty string).`,
+  broadcast: (userId, payload) =>
+    broadcastCountdownsUpdated(
+      userId,
+      payload as unknown as SyncBroadcastPayload & { countdowns: Countdown[] },
+    ),
+};
+
+app.get('/api/notes', requireAuth, syncListGetHandler(notesSyncConfig));
+app.put('/api/notes', requireAuth, syncListPutHandler(notesSyncConfig));
+app.get('/api/countdowns', requireAuth, syncListGetHandler(countdownsSyncConfig));
+app.put('/api/countdowns', requireAuth, syncListPutHandler(countdownsSyncConfig));
+
+// --- Sync integrations (Google Calendar / Jira / Notion sync; Slack
+// slash command; Confluence, GitHub, Outlook connect-only) ---
 // See integrations.ts for the framework, encryption and provider
 // registry, README for per-provider app creation + redirect URIs.
 
@@ -2007,7 +2215,7 @@ function integrationStatus(
     // member (installer via OAuth, or member via link code).
     connected: Boolean(record) || Boolean(slackLink),
     needsReconnect,
-    /** Sync imports tasks (Google Calendar, Jira); others connect-only. */
+    /** Sync imports tasks (Google Calendar, Jira, Notion). */
     implemented: provider.syncImplemented,
     syncImplemented: provider.syncImplemented,
     status: needsReconnect
@@ -2024,6 +2232,10 @@ function integrationStatus(
     lastSyncError: record?.lastSyncError ?? null,
     /** Provider API calls in the last sync attempt (cost estimate). */
     lastSyncApiCalls: record?.lastSyncApiCalls ?? null,
+    /** Notion only: the database picked in Settings (null = not
+     * picked yet; sync then asks the user to choose one). */
+    notionDatabaseId: record?.notionDatabaseId ?? null,
+    notionDatabaseName: record?.notionDatabaseName ?? null,
   };
 }
 
@@ -2197,6 +2409,20 @@ app.get('/api/integrations/:provider/callback', async (req, res, next) => {
       existing.updatedAt = now;
       existing.lastSyncError = null;
       existing.needsReconnect = false;
+      if (provider.id === 'notion') {
+        // Reconnecting a different workspace invalidates the picked
+        // database; same workspace keeps it.
+        if (
+          connectedTokens.notionWorkspaceId &&
+          existing.notionWorkspaceId &&
+          connectedTokens.notionWorkspaceId !== existing.notionWorkspaceId
+        ) {
+          existing.notionDatabaseId = null;
+          existing.notionDatabaseName = null;
+        }
+        existing.notionWorkspaceId =
+          connectedTokens.notionWorkspaceId ?? existing.notionWorkspaceId ?? null;
+      }
       savedRecord = existing;
     } else {
       savedRecord = {
@@ -2211,6 +2437,9 @@ app.get('/api/integrations/:provider/callback', async (req, res, next) => {
         lastSyncError: null,
         needsReconnect: false,
         lastSyncApiCalls: null,
+        notionWorkspaceId: connectedTokens.notionWorkspaceId ?? null,
+        notionDatabaseId: null,
+        notionDatabaseName: null,
       };
       records.push(savedRecord);
     }
@@ -2287,6 +2516,161 @@ app.delete(
       });
     } catch (err) {
       return next(err);
+    }
+  },
+);
+
+
+// Notion database picker: list databases shared with the connection,
+// then store the user's pick on the integration record. Sync (manual
+// + hourly) imports that database only; disconnect deletes the
+// record, which stops the job.
+async function notionRecordOrFail(
+  req: AuthedRequest,
+  res: Response,
+): Promise<{ provider: IntegrationProvider; record: IntegrationRecord } | null> {
+  const provider = resolveProvider('notion') as IntegrationProvider;
+  if (missingEnvFor(provider).length) {
+    integrationNotConfigured(res, provider);
+    return null;
+  }
+  const user = req.user as User;
+  const record = await userIntegrationRecord(user.id, provider);
+  if (!record) {
+    res.status(409).json({
+      error: 'Notion is not connected. Connect it first, then choose a database.',
+      code: 'NOT_CONNECTED',
+      provider: provider.id,
+    });
+    return null;
+  }
+  return { provider, record };
+}
+
+/** Run `fn` with a fresh Notion access token: refresh on expiry,
+ * persist rotated tokens before use, one forced refresh on 401 —
+ * the same contract as sync (integrationSync.ts). */
+async function withNotionToken<T>(
+  provider: IntegrationProvider,
+  record: IntegrationRecord,
+  fn: (accessToken: string) => Promise<T>,
+): Promise<T> {
+  let tokens;
+  try {
+    tokens = decryptTokens(record.encryptedTokens);
+  } catch {
+    throw new IntegrationError(
+      500,
+      'INTEGRATION_TOKEN_INVALID',
+      'Notion connection could not be read (encryption key changed?). Disconnect and reconnect Notion.',
+    );
+  }
+  const persist = async (fresh: typeof tokens) => {
+    record.encryptedTokens = encryptTokens(fresh);
+    record.accountLabel = fresh.accountLabel;
+    record.updatedAt = new Date().toISOString();
+    await saveIntegrations();
+    await cacheIntegrationState(record, fresh);
+  };
+  let fresh = await ensureFreshTokens(provider, tokens, false);
+  if (fresh.changed) await persist(fresh.tokens);
+  try {
+    return await fn(fresh.tokens.accessToken);
+  } catch (err) {
+    if (
+      err instanceof IntegrationError &&
+      err.code === 'INTEGRATION_EXPIRED' &&
+      fresh.tokens.refreshToken
+    ) {
+      fresh = await ensureFreshTokens(provider, fresh.tokens, true);
+      if (fresh.changed) await persist(fresh.tokens);
+      return fn(fresh.tokens.accessToken);
+    }
+    throw err;
+  }
+}
+
+function notionRouteError(res: Response, err: unknown) {
+  if (err instanceof IntegrationError) {
+    return res.status(err.status).json({
+      error: err.message,
+      code: err.code,
+      provider: 'notion',
+      needsReconnect: err.needsReconnect,
+    });
+  }
+  throw err;
+}
+
+app.get(
+  '/api/integrations/notion/databases',
+  requireAuth,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const found = await notionRecordOrFail(req, res);
+      if (!found) return;
+      const databases = await withNotionToken(found.provider, found.record, (token) =>
+        listNotionDatabases(token),
+      );
+      return res.json({
+        ok: true,
+        databases,
+        selectedDatabaseId: found.record.notionDatabaseId ?? null,
+        selectedDatabaseName: found.record.notionDatabaseName ?? null,
+      });
+    } catch (err) {
+      try {
+        return notionRouteError(res, err);
+      } catch {
+        return next(err);
+      }
+    }
+  },
+);
+
+app.put(
+  '/api/integrations/notion/database',
+  requireAuth,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const found = await notionRecordOrFail(req, res);
+      if (!found) return;
+      const databaseId =
+        typeof req.body?.databaseId === 'string' ? req.body.databaseId.trim() : '';
+      if (!databaseId || databaseId.length > 100) {
+        return fail(res, 400, 'INVALID_DATABASE', 'Choose a Notion database.');
+      }
+      // Verify against the live list: the pick must be a database
+      // actually shared with this connection, and the stored name
+      // comes from Notion, not the client.
+      const databases = await withNotionToken(found.provider, found.record, (token) =>
+        listNotionDatabases(token),
+      );
+      const picked = databases.find((d) => d.id === databaseId);
+      if (!picked) {
+        return res.status(409).json({
+          error:
+            'That database is not shared with YoloDay. Reconnect Notion and select its page, then pick it again.',
+          code: 'NOTION_NOT_SHARED',
+          provider: 'notion',
+        });
+      }
+      found.record.notionDatabaseId = picked.id;
+      found.record.notionDatabaseName = picked.name;
+      found.record.lastSyncError = null;
+      found.record.updatedAt = new Date().toISOString();
+      await saveIntegrations();
+      return res.json({
+        ok: true,
+        database: picked,
+        integration: integrationStatus(found.provider, found.record),
+      });
+    } catch (err) {
+      try {
+        return notionRouteError(res, err);
+      } catch {
+        return next(err);
+      }
     }
   },
 );

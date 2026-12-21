@@ -10,7 +10,7 @@ const icon = (paths: string) =>
 const features = [
   {
     title: 'Lock screen wallpaper',
-    text: 'Today’s tasks on your Android lock screen. Every unlock is a reminder.',
+    text: 'Today’s tasks, your nearest countdown and pinned note on your Android lock screen. Every unlock is a reminder.',
     svg: icon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   },
   {
@@ -25,12 +25,12 @@ const features = [
   },
   {
     title: 'Realtime sync',
-    text: 'Add on your phone, see it on your laptop. Tick anywhere, updated everywhere.',
+    text: 'Tasks, notes and countdowns — add on your phone, see it on your laptop. Updated everywhere.',
     svg: icon('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/>'),
   },
   {
     title: 'Linux desktop',
-    text: 'Desktop wallpaper and screensaver for your Linux laptop, same account.',
+    text: 'Desktop wallpaper and screensaver for your Linux laptop — tasks, nearest countdown and pinned note, same account.',
     svg: icon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
   },
   {
@@ -49,6 +49,7 @@ const steps = [
 const included = [
   'Lock screen wallpaper, widget & screensaver',
   'Day / Week / Month calendar with tags',
+  'Notes & countdowns, synced',
   'Realtime sync — 1 mobile + 1 laptop',
   'Linux desktop wallpaper & screensaver',
   'Integrations via app Settings',
@@ -65,7 +66,7 @@ const faqs = [
   },
   {
     q: 'How do integrations work?',
-    a: 'Connect Google Calendar, Jira and more in app Settings. Their tasks land on your lock screen with the rest of your day.',
+    a: 'Connect Google Calendar, Jira, Notion and Slack in app Settings. Their tasks land on your lock screen with the rest of your day.',
   },
   {
     q: 'Do I pay before I can use it?',
@@ -153,6 +154,8 @@ const today = [
                   <span class="rounded-full border border-yellow/30 px-2.5 py-0.5 text-[11px] font-medium text-yellow">{tag}</span>
                 ))}
               </div>
+              <p class="mt-4 text-sm font-semibold text-yellow">Goa trip · 12 days left</p>
+              <p class="mt-1 truncate text-sm text-white/60">Passport in the top drawer</p>
             </div>
             <p class="mt-6 text-center text-xs text-white/40">Swipe up to unlock</p>
           </div>
@@ -182,11 +185,11 @@ const today = [
         <div class="max-w-lg">
           <h3 class="text-lg font-bold tracking-tight">Your tools, on your lock screen</h3>
           <p class="mt-2 leading-relaxed text-white/65">
-            Connect Google Calendar, Jira and more in app Settings — their tasks join your day automatically.
+            Connect Google Calendar, Jira, Notion and Slack in app Settings — their tasks join your day automatically.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
-          {['Google Calendar', 'Jira', 'More in app Settings'].map((name) => (
+          {['Google Calendar', 'Jira', 'Notion', 'Slack'].map((name) => (
             <span class="rounded-full border border-white/15 bg-black px-4 py-2 text-sm font-medium">{name}</span>
           ))}
         </div>

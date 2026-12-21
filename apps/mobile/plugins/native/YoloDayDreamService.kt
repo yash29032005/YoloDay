@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
+import android.text.TextUtils
 import android.os.Looper
 import android.service.dreams.DreamService
 import android.view.Gravity
@@ -103,12 +104,17 @@ class YoloDayDreamService : DreamService() {
             color: Int,
             bold: Boolean = false,
             topMarginDp: Int = 0,
+            maxLines: Int = 0,
         ) {
             column.addView(TextView(this).apply {
                 this.text = text
                 textSize = sizeSp
                 setTextColor(color)
                 if (bold) typeface = Typeface.DEFAULT_BOLD
+                if (maxLines > 0) {
+                    this.maxLines = maxLines
+                    ellipsize = TextUtils.TruncateAt.END
+                }
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -125,6 +131,16 @@ class YoloDayDreamService : DreamService() {
         // The payload is shared with the widget; if the screensaver
         // toggle is off, show no tasks even though some are stored.
         val config = YoloDayTasks.loadSyncConfig(this)
+        val screensaverOff = config != null && !config.screensaver
+        // Optional lock extras under the date; absent = unchanged layout.
+        if (!screensaverOff) {
+            day.countdownLabel?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                addText(it, 16f, yellow, bold = true, topMarginDp = 14, maxLines = 1)
+            }
+            day.pinnedNote?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                addText(it, 15f, Color.WHITE, topMarginDp = 8, maxLines = 1)
+            }
+        }
         val open = if (config != null && !config.screensaver) {
             emptyList()
         } else {

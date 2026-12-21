@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 
 /**
@@ -67,6 +68,20 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
                     open == 1 -> "1 open"
                     else -> "$open open"
                 },
+            )
+            // Optional lock extras; gone (no space taken) when absent or
+            // when the widget toggle is off (day is blanked above).
+            val countdownLabel = day.countdownLabel?.trim().orEmpty()
+            views.setTextViewText(R.id.yoloday_widget_countdown, countdownLabel)
+            views.setViewVisibility(
+                R.id.yoloday_widget_countdown,
+                if (countdownLabel.isEmpty()) View.GONE else View.VISIBLE,
+            )
+            val pinnedNote = day.pinnedNote?.trim().orEmpty()
+            views.setTextViewText(R.id.yoloday_widget_note, pinnedNote)
+            views.setViewVisibility(
+                R.id.yoloday_widget_note,
+                if (pinnedNote.isEmpty()) View.GONE else View.VISIBLE,
             )
             views.setTextViewText(
                 R.id.yoloday_widget_tasks,

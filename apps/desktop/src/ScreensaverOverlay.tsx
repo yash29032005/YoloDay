@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import duckPeek from './assets/duck-peek3.png';
-import { normalizeTask, storage, todayKey, type Task } from './api';
+import {
+  COUNTDOWNS_KEY,
+  NOTES_KEY,
+  countdownLabel,
+  nearestCountdown,
+  normalizeCountdown,
+  normalizeNote,
+  normalizeTask,
+  pinnedNote,
+  storage,
+  todayKey,
+  type Countdown,
+  type Note,
+  type Task,
+} from './api';
 import { isTauri } from './external';
 import {
   SCREENSAVER_DISMISSED_EVENT,
@@ -24,15 +38,25 @@ const MAX_TASKS = 12;
 
 export default function ScreensaverOverlay({
   initialTasks,
+  initialNotes,
+  initialCountdowns,
   onDismiss,
 }: {
   /** Browser-fallback mode: tasks from the main window component. */
   initialTasks?: Task[];
+  initialNotes?: Note[];
+  initialCountdowns?: Countdown[];
   /** Browser-fallback mode: called instead of hiding a Tauri window. */
   onDismiss?: () => void;
 }) {
   const [tasks, setTasks] = useState<Task[]>(
     () => initialTasks ?? storage.getTasks(),
+  );
+  const [notes, setNotes] = useState<Note[]>(
+    () => initialNotes ?? storage.getNotes(),
+  );
+  const [countdowns, setCountdowns] = useState<Countdown[]>(
+    () => initialCountdowns ?? storage.getCountdowns(),
   );
   const [now, setNow] = useState(() => new Date());
   const dismissed = useRef(false);
@@ -43,6 +67,12 @@ export default function ScreensaverOverlay({
   useEffect(() => {
     if (initialTasks) setTasks(initialTasks);
   }, [initialTasks]);
+  useEffect(() => {
+    if (initialNotes) setNotes(initialNotes);
+  }, [initialNotes]);
+  useEffect(() => {
+    if (initialCountdowns) setCountdowns(initialCountdowns);
+  }, [initialCountdowns]);
 
   // Clock.
   useEffect(() => {
@@ -94,8 +124,25 @@ export default function ScreensaverOverlay({
         };
         const offs = await Promise.all([
           listen<unknown>(SCREENSAVER_TASKS_EVENT, (event) => {
+            // Current payload: { tasks, notes, countdowns }. A bare task
+            // array (older main window) still works.
             if (Array.isArray(event.payload)) {
               setTasks(event.payload.map(normalizeTask).filter(Boolean) as Task[]);
+              return;
+            }
+            if (event.payload && typeof event.payload === 'object') {
+              const payload = event.payload as Record<string, unknown>;
+              if (Array.isArray(payload.tasks)) {
+                setTasks(payload.tasks.map(normalizeTask).filter(Boolean) as Task[]);
+              }
+              if (Array.isArray(payload.notes)) {
+                setNotes(payload.notes.map(normalizeNote).filter(Boolean) as Note[]);
+              }
+              if (Array.isArray(payload.countdowns)) {
+                setCountdowns(
+                  payload.countdowns.map(normalizeCountdown).filter(Boolean) as Countdown[],
+                );
+              }
             }
           }),
           listen(SCREENSAVER_SHOWN_EVENT, resetShowState),
@@ -124,6 +171,8 @@ export default function ScreensaverOverlay({
     // Cross-window localStorage writes (main window persists every change).
     const onStorage = (event: StorageEvent) => {
       if (event.key === 'yoloday.tasks') setTasks(storage.getTasks());
+      if (event.key === NOTES_KEY) setNotes(storage.getNotes());
+      if (event.key === COUNTDOWNS_KEY) setCountdowns(storage.getCountdowns());
     };
     window.addEventListener('storage', onStorage);
     return () => {
@@ -180,6 +229,11 @@ export default function ScreensaverOverlay({
     day: 'numeric',
     month: 'long',
   });
+  const countdown = nearestCountdown(countdowns);
+  const pinned = pinnedNote(notes);
+  const pinnedText = pinned
+    ? [pinned.title, pinned.body.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' — ')
+    : '';
 
   return (
     <div className="screensaver-overlay" role="presentation">
@@ -193,6 +247,12 @@ export default function ScreensaverOverlay({
             : `${open.length} open task${open.length === 1 ? '' : 's'}`}
           {doneCount > 0 ? ` · ${doneCount} done` : ''}
         </div>
+        {countdown && (
+          <div className="screensaver-countdown">
+            {countdown.title} · {countdownLabel(countdown.targetDate)}
+          </div>
+        )}
+        {pinnedText && <div className="screensaver-pinned">{pinnedText}</div>}
       </header>
       {open.length > 0 && (
         <section className="screensaver-list">

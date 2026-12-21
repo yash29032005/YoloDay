@@ -4,11 +4,14 @@ import { getDb, mongoConfigured } from './db';
 
 /**
  * Storage: MongoDB when MONGO_URL / MONGODB_URI / DATABASE_URL
- * (mongodb…) is set — collections `users`, `tasks`, `orders`
- * (see db.ts). Otherwise JSON files in DATA_DIR (default
- * apps/api/data, gitignored) for local dev / smoke tests:
+ * (mongodb…) is set — collections `users`, `tasks`, `notes`,
+ * `countdowns`, `orders` (see db.ts). Otherwise JSON files in
+ * DATA_DIR (default apps/api/data, gitignored) for local dev /
+ * smoke tests:
  *   users.json   — accounts (auth identity + profile + entitlement + devices)
  *   tasks.json   — per-user task sync payloads { [userId]: { tasks, updatedAt } }
+ *   notes.json   — per-user note sync payloads { [userId]: { notes, updatedAt } }
+ *   countdowns.json — per-user countdown payloads { [userId]: { countdowns, updatedAt } }
  *   orders.json  — Razorpay orders / claimed payments
  *   integrations.json — per-user provider connections (tokens are
  *                       AES-256-GCM encrypted; see integrations.ts)
@@ -94,11 +97,15 @@ export interface User {
   lastSeenAt: string;
 }
 
-export interface TaskSyncRecord {
-  tasks: unknown[];
+/** Per-user last-write-wins sync payload: one list + its version. */
+export type SyncRecord<K extends string> = { [P in K]: unknown[] } & {
   /** ISO timestamp of the client's last write (last-write-wins). */
   updatedAt: string;
-}
+};
+
+export type TaskSyncRecord = SyncRecord<'tasks'>;
+export type NoteSyncRecord = SyncRecord<'notes'>;
+export type CountdownSyncRecord = SyncRecord<'countdowns'>;
 
 export interface OrderRecord {
   id: string;
@@ -135,6 +142,8 @@ const DATA_DIR = process.env.DATA_DIR
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const LEGACY_PROFILES_FILE = path.join(DATA_DIR, 'profiles.json');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
+const NOTES_FILE = path.join(DATA_DIR, 'notes.json');
+const COUNTDOWNS_FILE = path.join(DATA_DIR, 'countdowns.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations.json');
 const WEBHOOKS_FILE = path.join(DATA_DIR, 'webhooks.json');
@@ -163,6 +172,12 @@ export interface IntegrationRecord {
   /** Provider API calls made by the last sync attempt (token
    * refresh + data pages + retries), for cost estimation. */
   lastSyncApiCalls?: number | null;
+  /** Notion only: workspace id + the database (data source) the
+   * user picked in Settings. Sync imports nothing until picked;
+   * disconnect deletes the record, which stops the hourly job. */
+  notionWorkspaceId?: string | null;
+  notionDatabaseId?: string | null;
+  notionDatabaseName?: string | null;
 }
 
 /** Fill defaults for integration records stored before a field existed. */
@@ -180,6 +195,12 @@ export function normalizeIntegrationRecord(raw: any): IntegrationRecord {
     needsReconnect: raw.needsReconnect === true,
     lastSyncApiCalls:
       typeof raw.lastSyncApiCalls === 'number' ? raw.lastSyncApiCalls : null,
+    notionWorkspaceId:
+      typeof raw.notionWorkspaceId === 'string' ? raw.notionWorkspaceId : null,
+    notionDatabaseId:
+      typeof raw.notionDatabaseId === 'string' ? raw.notionDatabaseId : null,
+    notionDatabaseName:
+      typeof raw.notionDatabaseName === 'string' ? raw.notionDatabaseName : null,
   };
 }
 
@@ -369,45 +390,59 @@ const usersStore = new CollectionStore<User[]>(
   },
 );
 
-const tasksStore = new CollectionStore<Record<string, TaskSyncRecord>>(
-  TASKS_FILE,
-  async () => ({}),
-  (parsed) =>
-    parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {},
-  {
-    fromMongo: async () => {
-      const db = await getDb();
-      if (!db) return {};
-      const docs = await db.collection('tasks').find({}).toArray();
-      const out: Record<string, TaskSyncRecord> = {};
-      for (const doc of docs as any[]) {
-        const userId = doc.userId ?? String(doc._id);
-        out[userId] = { tasks: doc.tasks ?? [], updatedAt: doc.updatedAt };
-      }
-      return out;
+/**
+ * Per-user sync payload store (tasks/notes/countdowns): JSON file
+ * { [userId]: { <field>, updatedAt } }, or a Mongo collection with
+ * one document per user { _id: userId, userId, <field>, updatedAt }.
+ */
+function syncRecordStore<K extends string>(file: string, collection: string, field: K) {
+  return new CollectionStore<Record<string, SyncRecord<K>>>(
+    file,
+    async () => ({}),
+    (parsed) =>
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {},
+    {
+      fromMongo: async () => {
+        const db = await getDb();
+        if (!db) return {};
+        const docs = await db.collection(collection).find({}).toArray();
+        const out: Record<string, SyncRecord<K>> = {};
+        for (const doc of docs as any[]) {
+          const userId = doc.userId ?? String(doc._id);
+          out[userId] = {
+            [field]: doc[field] ?? [],
+            updatedAt: doc.updatedAt,
+          } as SyncRecord<K>;
+        }
+        return out;
+      },
+      toMongo: async (all) => {
+        const db = await getDb();
+        if (!db) throw new Error('MongoDB not configured');
+        const entries = Object.entries(all);
+        if (entries.length) {
+          await db.collection(collection).bulkWrite(
+            entries.map(([userId, record]) => ({
+              replaceOne: {
+                filter: { _id: userId as any },
+                replacement: { _id: userId as any, userId, ...record },
+                upsert: true,
+              },
+            })),
+            { ordered: false },
+          );
+        }
+        await db
+          .collection(collection)
+          .deleteMany({ _id: { $nin: entries.map(([userId]) => userId) as any[] } });
+      },
     },
-    toMongo: async (all) => {
-      const db = await getDb();
-      if (!db) throw new Error('MongoDB not configured');
-      const entries = Object.entries(all);
-      if (entries.length) {
-        await db.collection('tasks').bulkWrite(
-          entries.map(([userId, record]) => ({
-            replaceOne: {
-              filter: { _id: userId as any },
-              replacement: { _id: userId as any, userId, ...record },
-              upsert: true,
-            },
-          })),
-          { ordered: false },
-        );
-      }
-      await db
-        .collection('tasks')
-        .deleteMany({ _id: { $nin: entries.map(([userId]) => userId) as any[] } });
-    },
-  },
-);
+  );
+}
+
+const tasksStore = syncRecordStore(TASKS_FILE, 'tasks', 'tasks');
+const notesStore = syncRecordStore(NOTES_FILE, 'notes', 'notes');
+const countdownsStore = syncRecordStore(COUNTDOWNS_FILE, 'countdowns', 'countdowns');
 
 const ordersStore = new CollectionStore<OrderRecord[]>(
   ORDERS_FILE,
@@ -588,5 +623,9 @@ export const loadUsers = () => usersStore.load();
 export const saveUsers = () => usersStore.save();
 export const loadTasks = () => tasksStore.load();
 export const saveTasks = () => tasksStore.save();
+export const loadNotes = () => notesStore.load();
+export const saveNotes = () => notesStore.save();
+export const loadCountdowns = () => countdownsStore.load();
+export const saveCountdowns = () => countdownsStore.save();
 export const loadOrders = () => ordersStore.load();
 export const saveOrders = () => ordersStore.save();

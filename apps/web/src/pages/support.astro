@@ -1,0 +1,51 @@
+---
+import Layout from '../layouts/Layout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+
+const items = [
+  {
+    title: 'Paid but still locked?',
+    body: 'Sign in with the same account you paid with. If it still shows the payment page, do not pay again — contact us with your Razorpay payment id and we will unlock it.',
+  },
+  {
+    title: 'Slack /yoloday not working?',
+    body: 'Open YoloDay Settings and check Slack shows Connected. If you are in a workspace someone else installed, type /yoloday in Slack and enter the one-time link code it gives you in Settings.',
+  },
+  {
+    title: 'Google Calendar or Jira not syncing?',
+    body: 'Disconnect and reconnect the integration in Settings, then tap Sync now. Reconnecting refreshes the permission.',
+  },
+  {
+    title: 'Delete my account',
+    body: 'Contact us from the email on your account and we will delete your account, tasks, and stored integration tokens.',
+  },
+];
+---
+
+<Layout title="YoloDay support">
+  <SiteHeader />
+
+  <main class="mx-auto max-w-3xl px-6 pb-20">
+    <section class="pt-10 sm:pt-16">
+      <p class="text-xs font-semibold uppercase tracking-[0.2em] text-yellow">Support</p>
+      <h1 class="mt-4 text-4xl font-bold tracking-tight">Need help?</h1>
+      <p class="mt-3 leading-relaxed text-white/70">
+        Open an issue on
+        <a href="https://github.com/yash29032005/YoloDay/issues" class="text-yellow underline underline-offset-4">GitHub</a>
+        and we will reply there. Include what you tried and the exact error, if any.
+      </p>
+    </section>
+
+    <section class="mt-10 space-y-8">
+      {items.map((s) => (
+        <div>
+          <h2 class="font-bold">{s.title}</h2>
+          <p class="mt-2 leading-relaxed text-white/70">{s.body}</p>
+        </div>
+      ))}
+    </section>
+  </main>
+
+  <SiteFooter />
+</Layout>

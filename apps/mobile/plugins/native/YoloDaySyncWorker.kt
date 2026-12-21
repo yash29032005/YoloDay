@@ -28,6 +28,9 @@ import java.util.concurrent.TimeUnit
  * GET /api/tasks with the credentials JS stored in native prefs, and on
  * change rewrites the SharedPreferences payload (widget + DreamService
  * read it), refreshes the widget, and regenerates the lock wallpaper.
+ * It also pulls GET /api/notes + GET /api/countdowns for the lock extras
+ * (nearest countdown label, pinned note); those fetches are non-fatal —
+ * tasks still update, and a failed extras fetch keeps the stored lines.
  *
  * Honest limits (Play-policy safe, no foreground service):
  *  - Periodic work has a 15-minute floor and is further batched by Doze /
@@ -53,7 +56,7 @@ class YoloDaySyncWorker(
         }
 
         val response = try {
-            fetchTasks(config)
+            fetch(config, "/api/tasks")
         } catch (e: Exception) {
             Log.w(TAG, "Background sync fetch failed, will retry: ${e.message}")
             return Result.retry()
@@ -105,12 +108,29 @@ class YoloDaySyncWorker(
         val stampMs = parseStampMs(body)
         val previousStampMs = YoloDayTasks.remoteUpdatedAt(context)
 
+        // Lock extras, non-fatal: a failed notes/countdowns fetch keeps
+        // the lines already stored instead of blanking them for a cycle;
+        // a successful fetch with nothing to show clears them for real.
+        val storedDay = YoloDayTasks.loadDay(context)
+        val countdownExtra = fetchExtra(config, "/api/countdowns") { body ->
+            YoloDayTasks.countdownLabelFromJson(body, config.lang)
+        }
+        val countdownLabel =
+            if (countdownExtra.fetched) countdownExtra.value else storedDay.countdownLabel
+        val pinnedExtra = fetchExtra(config, "/api/notes") { body ->
+            YoloDayTasks.pinnedNoteFromJson(body)
+        }
+        val pinnedNote =
+            if (pinnedExtra.fetched) pinnedExtra.value else storedDay.pinnedNote
+
         // Rebuild the exact payload JS would write (incl. today's date
         // label, so midnight rollover re-renders even with no task change).
         val payload = YoloDayTasks.buildPayloadJson(
             day.tasks,
             config,
             YoloDayTasks.dateLabel(config.lang),
+            countdownLabel,
+            pinnedNote,
         )
         val unchanged = payload == YoloDayTasks.storedJson(context) &&
             stampMs <= previousStampMs
@@ -149,8 +169,35 @@ class YoloDaySyncWorker(
 
     private data class FetchResult(val status: Int, val body: String?)
 
-    private fun fetchTasks(config: YoloDayTasks.SyncConfig): FetchResult {
-        val url = URL("${config.apiUrl}/api/tasks")
+    /** [fetched] false = request failed; [value] null = fetched, nothing to show. */
+    private data class ExtraResult(val fetched: Boolean, val value: String?)
+
+    /**
+     * Best-effort extras fetch: any failure (network, non-2xx, bad body)
+     * is logged and reported as not-fetched so the caller keeps the
+     * stored line; it never fails the task sync.
+     */
+    private fun fetchExtra(
+        config: YoloDayTasks.SyncConfig,
+        path: String,
+        parse: (String?) -> String?,
+    ): ExtraResult {
+        return try {
+            val result = fetch(config, path)
+            if (result.status in 200..299) {
+                ExtraResult(fetched = true, value = parse(result.body))
+            } else {
+                Log.w(TAG, "Background sync $path HTTP ${result.status}; keeping stored line")
+                ExtraResult(fetched = false, value = null)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Background sync $path failed; keeping stored line: ${e.message}")
+            ExtraResult(fetched = false, value = null)
+        }
+    }
+
+    private fun fetch(config: YoloDayTasks.SyncConfig, path: String): FetchResult {
+        val url = URL("${config.apiUrl}$path")
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000

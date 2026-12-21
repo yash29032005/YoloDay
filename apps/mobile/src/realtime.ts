@@ -5,9 +5,17 @@ import { AppState, type AppStateStatus } from 'react-native';
  *
  * Server contract:
  *   GET {API}/api/tasks/stream?token=<JWT>   (Bearer header also sent)
- *   event: ready          data: {"updatedAt": <ms>, ...}
- *   event: tasks-updated  data: {"updatedAt": <ms>, "originDeviceId"?: string,
- *                                "tasks"?: [...]}
+ *   event: ready              data: {"updatedAt": <ms>,
+ *                                    "notesUpdatedAt"?: <ms>,
+ *                                    "countdownsUpdatedAt"?: <ms>, ...}
+ *   event: tasks-updated      data: {"updatedAt": <ms>,
+ *                                    "originDeviceId"?: string,
+ *                                    "originConnectionId"?: string,
+ *                                    "tasks"?: [...]}
+ *   event: notes-updated      data: same stamps/origin fields, "notes"?: [...]
+ *   event: countdowns-updated data: same, "countdowns"?: [...]
+ * The parser/transport below is event-agnostic; App.tsx routes by type and
+ * ignores events whose origin matches this device/connection.
  *
  * Transport, in order of preference:
  *   1. fetch + ReadableStream. Expo SDK 58 replaces the global fetch with

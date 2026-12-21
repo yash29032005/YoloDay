@@ -78,6 +78,8 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
     val eyebrowPaint = textPaint(13f * density, Color.parseColor("#F7D774"), bold = true)
     val datePaint = textPaint(30f * density, Color.WHITE, bold = true)
     val taskPaint = textPaint(19f * density, Color.WHITE, bold = false)
+    val countdownPaint = textPaint(16f * density, Color.parseColor("#F7D774"), bold = true)
+    val pinnedPaint = textPaint(15f * density, Color.WHITE, bold = false)
     val mutedPaint = textPaint(15f * density, Color.parseColor("#9A9A9A"), bold = false)
     val footerPaint = textPaint(14f * density, Color.parseColor("#9A9A9A"), bold = true)
     val checkboxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -97,6 +99,27 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
         margin, y, datePaint,
     )
     y += 22f * density
+
+    // Optional lock extras under the date: nearest countdown (yellow),
+    // then the pinned note (white). Absent = layout exactly as before.
+    val countdownLabel = day.countdownLabel?.trim().orEmpty()
+    if (countdownLabel.isNotEmpty()) {
+        y += lineHeight(countdownPaint)
+        canvas.drawText(
+            ellipsize(countdownLabel, countdownPaint, contentWidth),
+            margin, y, countdownPaint,
+        )
+        y += 10f * density
+    }
+    val pinnedNote = day.pinnedNote?.trim().orEmpty()
+    if (pinnedNote.isNotEmpty()) {
+        y += lineHeight(pinnedPaint)
+        canvas.drawText(
+            ellipsize(pinnedNote, pinnedPaint, contentWidth),
+            margin, y, pinnedPaint,
+        )
+        y += 10f * density
+    }
 
     val footerBaseline = h - h * 0.045f
     val contentBottom = footerBaseline - 34f * density

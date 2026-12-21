@@ -10,11 +10,12 @@ import { Task, todayInTimezone, zonedDayRange, isDateKey } from './tasks';
 /**
  * Sync integrations framework.
  *
- * Providers: Google Calendar and Jira are fully implemented
- * (OAuth connect + sync importing items as tasks). Slack is a
+ * Providers: Google Calendar, Jira and Notion are fully implemented
+ * (OAuth connect + sync importing items as tasks; Notion syncs the
+ * database the user picks after connecting). Slack is a
  * multi-user slash-command integration (install + account linking
- * + signed /yoloday command — see slack.ts; no item sync). Microsoft
- * Teams, Confluence, Notion, GitHub and Outlook are registered with
+ * + signed /yoloday command — see slack.ts; no item sync).
+ * Confluence, GitHub and Outlook are registered with
  * real OAuth connect (authorize URL + code exchange + encrypted
  * token storage) but no sync yet — sync returns 501 NOT_IMPLEMENTED,
  * never a fake success. A provider whose env is missing reports
@@ -37,8 +38,9 @@ import { Task, todayInTimezone, zonedDayRange, isDateKey } from './tasks';
  * auth-session poll is not reused: it hands out a JWT, which an
  * integration connect must never do).
  *
- * Sessions persist: Google (`access_type=offline` + `prompt=consent`)
- * and Jira (`offline_access` scope) both return a refresh token,
+ * Sessions persist: Google (`access_type=offline` + `prompt=consent`),
+ * Jira (`offline_access` scope) and Notion (refresh token in the
+ * token response, rotating on refresh) return a refresh token,
  * stored encrypted alongside the access token. Sync refreshes an
  * expired/expiring access token automatically (persisting a rotated
  * refresh token when the provider issues one). Transient failures
@@ -53,7 +55,6 @@ export type IntegrationProviderId =
   | 'google-calendar'
   | 'jira'
   | 'slack'
-  | 'teams'
   | 'confluence'
   | 'notion'
   | 'github'
@@ -75,7 +76,11 @@ export interface IntegrationProvider {
   /** Extra authorize-query params (audience, access_type, ...). */
   authorizeParams?: Record<string, string>;
   /** How the token endpoint wants the request. */
-  tokenStyle: 'form' | 'json' | 'basic-form';
+  tokenStyle: 'form' | 'json' | 'basic-json';
+  /** Sync providers that must return a refresh token at connect.
+   * Notion is exempt: older public integrations may return only a
+   * long-lived access token, which still persists encrypted. */
+  refreshTokenRequired?: boolean;
   /** Whether the token request includes scope (Microsoft). */
   tokenIncludesScope?: boolean;
   /** Extra env that must be set before connect (Slack signing secret). */
@@ -102,6 +107,7 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     ],
     authorizeParams: { access_type: 'offline', prompt: 'consent' },
     tokenStyle: 'form',
+    refreshTokenRequired: true,
   },
   {
     id: 'jira',
@@ -114,6 +120,7 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     scopes: ['read:jira-work', 'read:jira-user', 'offline_access'],
     authorizeParams: { audience: 'api.atlassian.com', prompt: 'consent' },
     tokenStyle: 'json',
+    refreshTokenRequired: true,
   },
   {
     id: 'slack',
@@ -131,18 +138,6 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     // it Connect stays disabled rather than installing a broken app.
     requiredEnv: ['SLACK_SIGNING_SECRET'],
     tokenStyle: 'form',
-  },
-  {
-    id: 'teams',
-    name: 'Microsoft Teams',
-    syncImplemented: false,
-    clientIdEnv: 'TEAMS_CLIENT_ID',
-    clientSecretEnv: 'TEAMS_CLIENT_SECRET',
-    authorizeUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-    tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
-    scopes: ['offline_access', 'User.Read', 'Team.ReadBasic.All', 'Channel.ReadBasic.All'],
-    tokenStyle: 'form',
-    tokenIncludesScope: true,
   },
   {
     id: 'confluence',
@@ -163,14 +158,14 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   {
     id: 'notion',
     name: 'Notion',
-    syncImplemented: false,
+    syncImplemented: true,
     clientIdEnv: 'NOTION_CLIENT_ID',
     clientSecretEnv: 'NOTION_CLIENT_SECRET',
     authorizeUrl: 'https://api.notion.com/v1/oauth/authorize',
     tokenUrl: 'https://api.notion.com/v1/oauth/token',
     scopes: [], // Notion grants capabilities in the integration settings, not scopes.
     authorizeParams: { owner: 'user' },
-    tokenStyle: 'basic-form',
+    tokenStyle: 'basic-json',
   },
   {
     id: 'github',
@@ -203,8 +198,6 @@ const PROVIDER_ALIASES: Record<string, IntegrationProviderId> = {
   google: 'google-calendar',
   calendar: 'google-calendar',
   googlecalendar: 'google-calendar',
-  'microsoft-teams': 'teams',
-  microsoftteams: 'teams',
   'microsoft-outlook': 'outlook',
 };
 
@@ -292,6 +285,9 @@ export interface IntegrationTokens {
   slackTeamId?: string | null;
   slackTeamName?: string | null;
   slackUserId?: string | null;
+  /** Notion workspace + bot from the OAuth token response. */
+  notionWorkspaceId?: string | null;
+  notionBotId?: string | null;
 }
 
 /**
@@ -555,19 +551,27 @@ async function tokenRequest(
             ...fields,
           }),
         });
+      } else if (provider.tokenStyle === 'basic-json') {
+        // Notion: HTTP Basic client auth + JSON body, no
+        // client_id/secret in the body.
+        res = await doFetch(provider.tokenUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization:
+              'Basic ' +
+              Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString('base64'),
+          },
+          body: JSON.stringify(fields),
+        });
       } else {
         const headers: Record<string, string> = {
           'Content-Type': 'application/x-www-form-urlencoded',
           Accept: 'application/json',
         };
         const body = new URLSearchParams(fields);
-        if (provider.tokenStyle === 'basic-form') {
-          // Notion: HTTP Basic client auth, no client_id/secret in body.
-          headers.Authorization =
-            'Basic ' +
-            Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString('base64');
-          body.set('grant_type', fields.grant_type);
-        } else {
+        {
           body.set('client_id', credentials.clientId);
           body.set('client_secret', credentials.clientSecret);
         }
@@ -672,6 +676,8 @@ function tokensFromResponse(data: any, previous?: IntegrationTokens): Integratio
     slackTeamId: previous?.slackTeamId ?? null,
     slackTeamName: previous?.slackTeamName ?? null,
     slackUserId: previous?.slackUserId ?? null,
+    notionWorkspaceId: previous?.notionWorkspaceId ?? null,
+    notionBotId: previous?.notionBotId ?? null,
   };
 }
 
@@ -697,7 +703,7 @@ export async function exchangeIntegrationCode(
   // the offline_access scope, so a missing refresh token means the
   // grant is incomplete — fail the connect loudly instead of
   // storing a connection that cannot persist.
-  if (provider.syncImplemented && !tokens.refreshToken) {
+  if (provider.refreshTokenRequired && !tokens.refreshToken) {
     throw new IntegrationError(
       502,
       'PROVIDER_ERROR',
@@ -739,7 +745,12 @@ export async function exchangeIntegrationCode(
     }
   } else if (provider.id === 'notion') {
     tokens.accountLabel =
-      typeof data.workspace_name === 'string' ? data.workspace_name : null;
+      typeof data.workspace_name === 'string' && data.workspace_name
+        ? data.workspace_name
+        : 'Notion workspace';
+    tokens.notionWorkspaceId =
+      typeof data.workspace_id === 'string' ? data.workspace_id : null;
+    tokens.notionBotId = typeof data.bot_id === 'string' ? data.bot_id : null;
   }
   return tokens;
 }
@@ -1038,6 +1049,212 @@ export async function fetchJiraTasks(
     nextPageToken =
       typeof data.nextPageToken === 'string' && !data.isLast ? data.nextPageToken : undefined;
     if (!nextPageToken) break;
+  }
+  return tasks;
+}
+
+// --- Notion sync ---
+
+/** Pinned Notion API version: 2025-09-03 split databases into a
+ * container + data sources; search/query use data_source ids. */
+export const NOTION_API_VERSION = '2025-09-03';
+
+export interface NotionDatabaseOption {
+  /** Data source id — what sync queries. Shown to users as a database. */
+  id: string;
+  name: string;
+}
+
+function notionHeaders(accessToken: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${accessToken}`,
+    'Notion-Version': NOTION_API_VERSION,
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+}
+
+function richTextPlain(value: any): string {
+  if (!Array.isArray(value)) return '';
+  return value
+    .map((part: any) =>
+      typeof part?.plain_text === 'string'
+        ? part.plain_text
+        : typeof part?.text?.content === 'string'
+          ? part.text.content
+          : '',
+    )
+    .join('')
+    .trim();
+}
+
+function notionError(status: number, data: any, action: string): IntegrationError {
+  if (status === 401) {
+    return new IntegrationError(401, 'INTEGRATION_EXPIRED', 'Notion access expired.');
+  }
+  if (status === 403 || status === 404) {
+    return new IntegrationError(
+      409,
+      'NOTION_NOT_SHARED',
+      'Notion could not access that database. Reconnect Notion and select the database page, then pick it again in Settings.',
+    );
+  }
+  const message =
+    typeof data?.message === 'string' ? data.message.trim().slice(0, 200) : '';
+  return new IntegrationError(
+    502,
+    'PROVIDER_ERROR',
+    message ? `Notion ${action} failed (${status}): ${message}` : `Notion ${action} failed (${status}).`,
+  );
+}
+
+/**
+ * Databases (data sources) shared with the connection, for the
+ * Settings picker. Provider API calls: 1 search request per page
+ * (page_size 100, up to 5 pages) — typically exactly 1.
+ */
+export async function listNotionDatabases(
+  accessToken: string,
+  opts: ProviderCallOptions = {},
+): Promise<NotionDatabaseOption[]> {
+  const provider = resolveProvider('notion') as IntegrationProvider;
+  const databases: NotionDatabaseOption[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 5; page++) {
+    const { status, data } = await providerDataRequest(
+      provider,
+      'https://api.notion.com/v1/search',
+      {
+        method: 'POST',
+        headers: notionHeaders(accessToken),
+        body: JSON.stringify({
+          filter: { value: 'data_source', property: 'object' },
+          page_size: 100,
+          ...(cursor ? { start_cursor: cursor } : {}),
+        }),
+      },
+      opts,
+    );
+    if (status < 200 || status >= 300) throw notionError(status, data, 'database list');
+    for (const result of Array.isArray(data.results) ? data.results : []) {
+      if (!result?.id) continue;
+      const name =
+        richTextPlain(result.title) ||
+        (typeof result.name === 'string' ? result.name.trim() : '') ||
+        'Untitled database';
+      databases.push({ id: String(result.id), name: name.slice(0, 200) });
+    }
+    cursor =
+      data.has_more && typeof data.next_cursor === 'string' ? data.next_cursor : undefined;
+    if (!cursor) break;
+  }
+  databases.sort((a, b) => a.name.localeCompare(b.name));
+  return databases;
+}
+
+const NOTION_DONE = /^(done|completed|complete|finished|closed)$/i;
+
+/**
+ * Map one Notion database page to a task. Title = the title
+ * property; date = the due/deadline/date property (first date
+ * property otherwise). Pages without a due date, archived pages,
+ * and pages marked done (checkbox or status) are skipped — an
+ * undated backlog page must not land on today. Exported for smoke.
+ */
+export function notionPageToTask(page: any): Task | null {
+  if (!page?.id || page.archived === true || page.in_trash === true) return null;
+  const properties =
+    page.properties && typeof page.properties === 'object' ? page.properties : {};
+  const entries = Object.entries(properties) as [string, any][];
+  const titleEntry = entries.find(([, v]) => v?.type === 'title');
+  const title = titleEntry ? richTextPlain(titleEntry[1].title) : '';
+  if (!title) return null;
+  for (const [name, value] of entries) {
+    if (value?.type === 'checkbox' && value.checkbox === true && /done|complete/i.test(name)) {
+      return null;
+    }
+    if (
+      (value?.type === 'status' || value?.type === 'select') &&
+      /status|state/i.test(name) &&
+      NOTION_DONE.test(String(value[value.type]?.name ?? '').trim())
+    ) {
+      return null;
+    }
+  }
+  const dateEntries = entries.filter(([, v]) => v?.type === 'date');
+  const dueEntry =
+    dateEntries.find(([name]) => /due|deadline/i.test(name)) ??
+    dateEntries.find(([name]) => /date/i.test(name)) ??
+    dateEntries[0];
+  const start = dueEntry?.[1]?.date?.start;
+  const date = typeof start === 'string' ? start.slice(0, 10) : '';
+  if (!isDateKey(date)) return null;
+  const tags = ['notion'];
+  const tagsEntry = entries.find(
+    ([name, v]) => v?.type === 'multi_select' && /tags?/i.test(name),
+  );
+  if (tagsEntry && Array.isArray(tagsEntry[1].multi_select)) {
+    for (const option of tagsEntry[1].multi_select.slice(0, 5)) {
+      const tag = String(option?.name ?? '').trim().toLowerCase().slice(0, 40);
+      if (tag && !tags.includes(tag)) tags.push(tag);
+    }
+  }
+  return {
+    id: `notion:${String(page.id)}`,
+    title: title.slice(0, 500),
+    done: false,
+    date,
+    tags,
+    createdAt: Date.now(),
+    source: 'notion',
+    externalId: String(page.id),
+  };
+}
+
+/**
+ * Pages of the chosen database as tasks. Provider API calls: 1
+ * query request per page (page_size 100, up to 10 pages) —
+ * typically exactly 1, plus retries on transient failures.
+ * Counted via opts.counter. No database chosen is a plain 409,
+ * never a silent empty sync.
+ */
+export async function fetchNotionTasks(
+  accessToken: string,
+  databaseId: string | null | undefined,
+  opts: ProviderCallOptions = {},
+): Promise<Task[]> {
+  const provider = resolveProvider('notion') as IntegrationProvider;
+  if (!databaseId) {
+    throw new IntegrationError(
+      409,
+      'NOTION_DATABASE_NOT_SELECTED',
+      'Choose a Notion database in Settings first, then sync.',
+    );
+  }
+  const tasks: Task[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const { status, data } = await providerDataRequest(
+      provider,
+      `https://api.notion.com/v1/data_sources/${encodeURIComponent(databaseId)}/query`,
+      {
+        method: 'POST',
+        headers: notionHeaders(accessToken),
+        body: JSON.stringify({
+          page_size: 100,
+          ...(cursor ? { start_cursor: cursor } : {}),
+        }),
+      },
+      opts,
+    );
+    if (status < 200 || status >= 300) throw notionError(status, data, 'sync');
+    for (const result of Array.isArray(data.results) ? data.results : []) {
+      const task = notionPageToTask(result);
+      if (task) tasks.push(task);
+    }
+    cursor =
+      data.has_more && typeof data.next_cursor === 'string' ? data.next_cursor : undefined;
+    if (!cursor) break;
   }
   return tasks;
 }

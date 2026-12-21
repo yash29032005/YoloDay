@@ -48,7 +48,7 @@ const debugSync = (...args: unknown[]) => { if (DEBUG_SYNC) console.log('[sync]'
 
 type Lang = 'en' | 'hi';
 type ViewMode = 'day' | 'week' | 'month';
-type Page = 'today' | 'settings' | 'lock' | 'privacy' | 'help' | 'language';
+type Page = 'today' | 'notes' | 'settings' | 'lock' | 'privacy' | 'help' | 'language';
 
 interface Palette {
   bg: string;
@@ -207,12 +207,49 @@ const STRINGS = {
     markOpen: 'Mark open',
     source: 'Source',
     moreTasks: '+{count} more',
+    notes: 'Notes',
+    countdowns: 'Countdowns',
+    addCountdown: 'Add countdown',
+    editCountdown: 'Edit countdown',
+    deleteCountdown: 'Delete countdown',
+    countdownTitlePlaceholder: 'Exam, trip, birthday…',
+    noCountdowns: 'No countdowns yet.',
+    noNotes: 'No notes yet.',
+    addNote: 'Add note',
+    editNote: 'Edit note',
+    deleteNote: 'Delete note',
+    noteTitlePlaceholder: 'Note title',
+    noteBodyPlaceholder: 'Write something…',
+    noteDateOptional: 'Date (optional)',
+    noDate: 'No date',
+    pinNote: 'Pin note',
+    pinned: 'Pinned',
+    pin: 'Pin',
+    unpin: 'Unpin',
+    datePlaceholder: 'YYYY-MM-DD',
+    enterTitle: 'Enter a title.',
+    enterValidDate: 'Enter a valid date (YYYY-MM-DD).',
+    noteSaved: 'Note saved.',
+    noteDeleted: 'Note deleted.',
+    countdownSaved: 'Countdown saved.',
+    countdownDeleted: 'Countdown deleted.',
+    daysLeft: '{count} days left',
+    dayLeft: '1 day left',
+    daysAgo: '{count} days ago',
+    dayAgo: '1 day ago',
+    tomorrow: 'Tomorrow',
+    countdownLabel: '{title} · {when}',
     syncIntegrations: 'Sync integrations',
     integrationsNote: 'Connect a service to bring its items into your day. Slack: Connect installs YoloDay in your workspace; teammates run /yoloday and enter the link code below.',
     slackLinkPlaceholder: 'Slack link code',
     slackLink: 'Link Slack',
     slackLinked: 'Slack linked — /yoloday now adds to your day.',
     slackLinkFailed: 'Could not link Slack. Check the code.',
+    notionChooseDatabase: 'Notion database',
+    notionChooseHint: 'Choose the database to sync. Pages need a title and a due date.',
+    notionNoDatabases: 'No databases shared yet. Disconnect, reconnect Notion and select your database page.',
+    notionDatabaseSet: 'Notion database set.',
+    notionDatabaseFailed: 'Could not set the Notion database. Try again.',
     webhook: 'Webhook & API token',
     webhookNote: 'One personal URL — any app can POST to it to add a task. Slack, GitHub, Zapier, shortcuts, curl.',
     webhookCreate: 'Create webhook',
@@ -389,12 +426,49 @@ const STRINGS = {
     markOpen: 'फिर खोलें',
     source: 'स्रोत',
     moreTasks: '+{count} और',
+    notes: 'नोट्स',
+    countdowns: 'काउंटडाउन',
+    addCountdown: 'काउंटडाउन जोड़ें',
+    editCountdown: 'काउंटडाउन बदलें',
+    deleteCountdown: 'काउंटडाउन हटाएँ',
+    countdownTitlePlaceholder: 'परीक्षा, यात्रा, जन्मदिन…',
+    noCountdowns: 'अभी कोई काउंटडाउन नहीं है।',
+    noNotes: 'अभी कोई नोट नहीं है।',
+    addNote: 'नोट जोड़ें',
+    editNote: 'नोट बदलें',
+    deleteNote: 'नोट हटाएँ',
+    noteTitlePlaceholder: 'नोट का शीर्षक',
+    noteBodyPlaceholder: 'कुछ लिखें…',
+    noteDateOptional: 'तारीख़ (वैकल्पिक)',
+    noDate: 'कोई तारीख़ नहीं',
+    pinNote: 'नोट पिन करें',
+    pinned: 'पिन किया गया',
+    pin: 'पिन करें',
+    unpin: 'पिन हटाएँ',
+    datePlaceholder: 'YYYY-MM-DD',
+    enterTitle: 'शीर्षक डालें।',
+    enterValidDate: 'सही तारीख़ डालें (YYYY-MM-DD)।',
+    noteSaved: 'नोट सहेजा गया।',
+    noteDeleted: 'नोट हटाया गया।',
+    countdownSaved: 'काउंटडाउन सहेजा गया।',
+    countdownDeleted: 'काउंटडाउन हटाया गया।',
+    daysLeft: '{count} दिन बाकी',
+    dayLeft: '1 दिन बाकी',
+    daysAgo: '{count} दिन पहले',
+    dayAgo: '1 दिन पहले',
+    tomorrow: 'कल',
+    countdownLabel: '{title} · {when}',
     syncIntegrations: 'सिंक एकीकरण',
     integrationsNote: 'सेवा जोड़कर उसके आइटम अपने दिन में लाएँ। Slack: Connect से YoloDay आपके workspace में लगेगा; साथी /yoloday चलाकर नीचे link code डालें।',
     slackLinkPlaceholder: 'Slack link code',
     slackLink: 'Slack जोड़ें',
     slackLinked: 'Slack जुड़ गया — /yoloday अब आपके दिन में जोड़ेगा।',
     slackLinkFailed: 'Slack नहीं जुड़ा। Code जाँचें।',
+    notionChooseDatabase: 'Notion डेटाबेस',
+    notionChooseHint: 'सिंक करने के लिए डेटाबेस चुनें। पेजों में शीर्षक और नियत तारीख़ होनी चाहिए।',
+    notionNoDatabases: 'अभी कोई डेटाबेस साझा नहीं है। डिस्कनेक्ट करके Notion फिर जोड़ें और अपना डेटाबेस पेज चुनें।',
+    notionDatabaseSet: 'Notion डेटाबेस सेट हो गया।',
+    notionDatabaseFailed: 'Notion डेटाबेस सेट नहीं हुआ। फिर प्रयास करें।',
     webhook: 'वेबहुक और API टोकन',
     webhookNote: 'एक व्यक्तिगत URL — कोई भी ऐप कार्य जोड़ने के लिए POST कर सकता है। Slack, GitHub, Zapier, शॉर्टकट, curl।',
     webhookCreate: 'वेबहुक बनाएँ',
@@ -777,6 +851,166 @@ function tasksSignature(tasks: Task[]): string {
 }
 
 // ---------------------------------------------------------------------------
+// Notes + countdowns. Shared model (mobile / desktop / website / API):
+//   Note      {id, title, body, date:'YYYY-MM-DD'|null, pinned,
+//              createdAt, updatedAt}
+//   Countdown {id, title, targetDate:'YYYY-MM-DD', createdAt, updatedAt}
+// Synced exactly like tasks: AsyncStorage cache, debounced PUT, per-id
+// last-write-wins merge on pull, wholesale adopt when local is clean (so
+// deletions propagate) or on a PUT conflict, realtime apply ignoring this
+// device/connection's own origin. The collection stamp sent on PUT is the
+// time of the last local edit (deletions included), not the push time.
+// ---------------------------------------------------------------------------
+
+interface Note {
+  id: string;
+  title: string;
+  body: string;
+  date: string | null;
+  pinned: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface Countdown {
+  id: string;
+  title: string;
+  targetDate: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+function normalizeNote(raw: unknown): Note | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string') return null;
+  const title = typeof obj.title === 'string' ? obj.title : '';
+  const body = typeof obj.body === 'string' ? obj.body : '';
+  if (!title.trim() && !body.trim()) return null;
+  const updatedAt = parseStamp(obj.updatedAt);
+  const createdAt = parseStamp(obj.createdAt) || updatedAt;
+  return {
+    id: obj.id,
+    title,
+    body,
+    date: isDateKey(obj.date) ? obj.date : null,
+    pinned: Boolean(obj.pinned),
+    createdAt,
+    updatedAt,
+  };
+}
+
+function normalizeCountdown(raw: unknown): Countdown | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || typeof obj.title !== 'string' || !obj.title.trim()) {
+    return null;
+  }
+  if (!isDateKey(obj.targetDate)) return null;
+  const updatedAt = parseStamp(obj.updatedAt);
+  return {
+    id: obj.id,
+    title: obj.title,
+    targetDate: obj.targetDate,
+    createdAt: parseStamp(obj.createdAt) || updatedAt,
+    updatedAt,
+  };
+}
+
+/** Pinned first, then most recently edited first. */
+function sortNotes(notes: Note[]): Note[] {
+  return [...notes].sort(
+    (a, b) =>
+      Number(b.pinned) - Number(a.pinned) ||
+      b.updatedAt - a.updatedAt ||
+      b.createdAt - a.createdAt ||
+      a.title.localeCompare(b.title),
+  );
+}
+
+/** Whole days from `fromKey` to `toKey` (negative = `toKey` is past). */
+function daysBetween(fromKey: string, toKey: string): number {
+  const ms = parseDateKey(toKey).getTime() - parseDateKey(fromKey).getTime();
+  // Local midnights: a DST shift makes a day 23/25h, hence the round.
+  return Math.round(ms / 86_400_000);
+}
+
+/** Nearest first: today/upcoming ascending, then past, most recent first. */
+function sortCountdowns(countdowns: Countdown[], today: string): Countdown[] {
+  return [...countdowns].sort((a, b) => {
+    const da = daysBetween(today, a.targetDate);
+    const db = daysBetween(today, b.targetDate);
+    if (da >= 0 && db >= 0) return da - db || a.createdAt - b.createdAt;
+    if (da < 0 && db < 0) return db - da || a.createdAt - b.createdAt;
+    return da >= 0 ? -1 : 1;
+  });
+}
+
+function notesSignature(notes: Note[]): string {
+  return JSON.stringify(
+    notes
+      .map((n) => [n.id, n.title, n.body, n.date, n.pinned, n.createdAt, n.updatedAt])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  );
+}
+
+function countdownsSignature(countdowns: Countdown[]): string {
+  return JSON.stringify(
+    countdowns
+      .map((cd) => [cd.id, cd.title, cd.targetDate, cd.createdAt, cd.updatedAt])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  );
+}
+
+/** Union merge, last-write-wins per id by updatedAt (same rule as tasks). */
+function mergeById<T extends { id: string; updatedAt: number }>(local: T[], remote: T[]): T[] {
+  const byId = new Map<string, T>();
+  for (const item of local) byId.set(item.id, item);
+  for (const item of remote) {
+    const existing = byId.get(item.id);
+    if (!existing || item.updatedAt >= existing.updatedAt) byId.set(item.id, item);
+  }
+  return [...byId.values()];
+}
+
+/** "Today" / "Tomorrow" / "12 days left" / "3 days ago", localized. */
+function countdownWhen(t: Strings, diff: number): string {
+  if (diff === 0) return t.today;
+  if (diff === 1) return t.dayLeft;
+  if (diff > 1) return t.daysLeft.replace('{count}', String(diff));
+  if (diff === -1) return t.dayAgo;
+  return t.daysAgo.replace('{count}', String(-diff));
+}
+
+/**
+ * Lock-surface extras: nearest upcoming/today countdown as
+ * "Exam · 12 days left", and the top pinned note (title, else body)
+ * collapsed to one truncated line. Undefined when there is nothing to
+ * show, so the native payload/layout stays exactly as before.
+ */
+function lockCountdownLabel(
+  countdowns: Countdown[],
+  t: Strings,
+  today: string,
+): string | undefined {
+  const next = sortCountdowns(countdowns, today).find(
+    (cd) => daysBetween(today, cd.targetDate) >= 0,
+  );
+  if (!next) return undefined;
+  return t.countdownLabel
+    .replace('{title}', next.title.trim())
+    .replace('{when}', countdownWhen(t, daysBetween(today, next.targetDate)));
+}
+
+function lockPinnedNote(notes: Note[]): string | undefined {
+  const pinned = sortNotes(notes).find((note) => note.pinned);
+  if (!pinned) return undefined;
+  const text = (pinned.title.trim() || pinned.body.trim()).replace(/\s+/g, ' ');
+  if (!text) return undefined;
+  return text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text;
+}
+
+// ---------------------------------------------------------------------------
 // Sync integrations (Settings only). Backend contract:
 //   GET    /api/integrations                 -> list with per-provider status
 //   POST   /api/integrations/:provider/connect    -> { authUrl }
@@ -796,7 +1030,6 @@ const INTEGRATION_DEFS: IntegrationDef[] = [
   { key: 'google-calendar', label: 'Google Calendar', aliases: ['googlecalendar', 'google', 'gcal'] },
   { key: 'jira', label: 'Jira', aliases: ['jira', 'atlassianjira'] },
   { key: 'slack', label: 'Slack', aliases: ['slack'] },
-  { key: 'teams', label: 'Teams', aliases: ['teams', 'microsoftteams', 'msteams'] },
   { key: 'confluence', label: 'Confluence', aliases: ['confluence', 'atlassianconfluence'] },
   { key: 'notion', label: 'Notion', aliases: ['notion'] },
   { key: 'github', label: 'GitHub', aliases: ['github'] },
@@ -813,6 +1046,13 @@ interface IntegrationState {
   configured: boolean | null;
   lastSyncAt?: string;
   account?: string;
+  notionDatabaseId?: string;
+  notionDatabaseName?: string;
+}
+
+interface NotionDatabaseOption {
+  id: string;
+  name: string;
 }
 
 function defaultIntegrations(): IntegrationState[] {
@@ -880,6 +1120,8 @@ function mergeIntegrations(
       (value): value is string => typeof value === 'string' && value.length > 0,
     );
     if (account) item.account = account;
+    if (typeof obj.notionDatabaseId === 'string') item.notionDatabaseId = obj.notionDatabaseId;
+    if (typeof obj.notionDatabaseName === 'string') item.notionDatabaseName = obj.notionDatabaseName;
   }
   return INTEGRATION_DEFS.map((def) => byKey.get(def.key) ?? current.find((i) => i.key === def.key)!);
 }
@@ -986,7 +1228,18 @@ export default function App() {
     reminders: true,
   });
   const [tasks, setTasks] = useState<Task[]>(seed);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [countdowns, setCountdowns] = useState<Countdown[]>([]);
   const [draft, setDraft] = useState('');
+  // Note / countdown editors: null id = adding, string id = editing that one.
+  const [noteEditor, setNoteEditor] = useState<{ id: string | null } | null>(null);
+  const [noteTitle, setNoteTitle] = useState('');
+  const [noteBody, setNoteBody] = useState('');
+  const [noteDate, setNoteDate] = useState('');
+  const [notePinned, setNotePinned] = useState(false);
+  const [countdownEditor, setCountdownEditor] = useState<{ id: string | null } | null>(null);
+  const [countdownTitle, setCountdownTitle] = useState('');
+  const [countdownDate, setCountdownDate] = useState('');
   // Calendar views: Day is the default; Week/Month are one tap away.
   const [viewMode, setViewMode] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState<string>(dateKey());
@@ -1010,6 +1263,7 @@ export default function App() {
   const [integrationsError, setIntegrationsError] = useState<string | null>(null);
   const [integrationsUnavailable, setIntegrationsUnavailable] = useState(false);
   const [slackLinkCode, setSlackLinkCode] = useState('');
+  const [notionDatabases, setNotionDatabases] = useState<NotionDatabaseOption[] | null>(null);
   // Generic webhook: full URL only in memory right after create/rotate.
   const [webhook, setWebhook] = useState<{ enabled: boolean; tokenHint: string | null } | null>(null);
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -1078,6 +1332,28 @@ export default function App() {
   const lastSyncedSignatureRef = useRef<string | null>(null);
   /** Newest server collection stamp applied; older snapshots are stale. */
   const lastRemoteUpdatedAtRef = useRef(0);
+  // Notes/countdowns sync bookkeeping, mirroring the task refs above.
+  const notesRef = useRef<Note[]>([]);
+  const countdownsRef = useRef<Countdown[]>([]);
+  /** Per-session id sent as originConnectionId so our own realtime echo
+   *  can be told apart even before the device id is known. */
+  const connectionIdRef = useRef(Crypto.randomUUID());
+  const notesSyncReadyRef = useRef(false);
+  const countdownsSyncReadyRef = useRef(false);
+  const notesPullPromiseRef = useRef<Promise<boolean> | null>(null);
+  const countdownsPullPromiseRef = useRef<Promise<boolean> | null>(null);
+  const notesPullAgainRef = useRef<{ stamp: number } | null>(null);
+  const countdownsPullAgainRef = useRef<{ stamp: number } | null>(null);
+  const notesPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownsPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncedNotesSignatureRef = useRef<string | null>(null);
+  const lastSyncedCountdownsSignatureRef = useRef<string | null>(null);
+  const lastRemoteNotesUpdatedAtRef = useRef(0);
+  const lastRemoteCountdownsUpdatedAtRef = useRef(0);
+  /** Time of the last local edit per collection (deletions included);
+   *  sent as the PUT stamp so last-write-wins compares edit times. */
+  const notesLocalUpdatedAtRef = useRef(0);
+  const countdownsLocalUpdatedAtRef = useRef(0);
 
   const c = COLORS;
   const t: Strings = STRINGS[lang];
@@ -1109,6 +1385,12 @@ export default function App() {
       JSON.stringify({
         signature: lastSyncedSignatureRef.current,
         remoteUpdatedAt: lastRemoteUpdatedAtRef.current,
+        notesSignature: lastSyncedNotesSignatureRef.current,
+        notesRemoteUpdatedAt: lastRemoteNotesUpdatedAtRef.current,
+        notesLocalUpdatedAt: notesLocalUpdatedAtRef.current,
+        countdownsSignature: lastSyncedCountdownsSignatureRef.current,
+        countdownsRemoteUpdatedAt: lastRemoteCountdownsUpdatedAtRef.current,
+        countdownsLocalUpdatedAt: countdownsLocalUpdatedAtRef.current,
       }),
     ).catch(() => {});
   };
@@ -1119,6 +1401,14 @@ export default function App() {
     syncReadyRef.current = false;
     lastSyncedSignatureRef.current = null;
     lastRemoteUpdatedAtRef.current = 0;
+    notesSyncReadyRef.current = false;
+    countdownsSyncReadyRef.current = false;
+    lastSyncedNotesSignatureRef.current = null;
+    lastSyncedCountdownsSignatureRef.current = null;
+    lastRemoteNotesUpdatedAtRef.current = 0;
+    lastRemoteCountdownsUpdatedAtRef.current = 0;
+    notesLocalUpdatedAtRef.current = 0;
+    countdownsLocalUpdatedAtRef.current = 0;
     setUser(null);
     // Drop native background-sync credentials + stored tasks and cancel
     // WorkManager, so a logged-out phone never keeps pulling — or showing
@@ -1127,28 +1417,81 @@ export default function App() {
     await AsyncStorage.multiRemove([AUTH_KEY, SYNC_KEY]).catch(() => {});
   };
 
-  /** Manual logout flushes pending task edits first; local tasks are then
-   *  cleared so the next account on this phone never sees/merges them. */
+  /** Manual logout flushes pending task/note/countdown edits first; the
+   *  local copies are then cleared so the next account on this phone
+   *  never sees/merges them (clearAuth also drops the native payload,
+   *  countdown label and pinned note included). */
   const logout = async () => {
     const token = tokenRef.current;
-    if (token && isLifetime(userRef.current) && syncReadyRef.current) {
+    if (token && isLifetime(userRef.current)) {
+      const origin = {
+        ...(deviceIdRef.current ? { originDeviceId: deviceIdRef.current } : {}),
+        originConnectionId: connectionIdRef.current,
+      };
+      const flushes: Promise<unknown>[] = [];
+      if (syncReadyRef.current) {
+        flushes.push(
+          apiFetch('/api/tasks', {
+            method: 'PUT',
+            token,
+            body: {
+              tasks: tasksRef.current.filter((task) => task.updatedAt > 0),
+              ...(deviceIdRef.current ? { originDeviceId: deviceIdRef.current } : {}),
+            },
+          }),
+        );
+      }
+      if (
+        notesSyncReadyRef.current &&
+        notesSignature(notesRef.current) !== lastSyncedNotesSignatureRef.current
+      ) {
+        flushes.push(
+          apiFetch('/api/notes', {
+            method: 'PUT',
+            token,
+            body: {
+              notes: notesRef.current,
+              updatedAt: notesLocalUpdatedAtRef.current || Date.now(),
+              ...origin,
+            },
+          }),
+        );
+      }
+      if (
+        countdownsSyncReadyRef.current &&
+        countdownsSignature(countdownsRef.current) !==
+          lastSyncedCountdownsSignatureRef.current
+      ) {
+        flushes.push(
+          apiFetch('/api/countdowns', {
+            method: 'PUT',
+            token,
+            body: {
+              countdowns: countdownsRef.current,
+              updatedAt: countdownsLocalUpdatedAtRef.current || Date.now(),
+              ...origin,
+            },
+          }),
+        );
+      }
       try {
-        await apiFetch('/api/tasks', {
-          method: 'PUT',
-          token,
-          body: {
-            tasks: tasksRef.current.filter((task) => task.updatedAt > 0),
-            ...(deviceIdRef.current ? { originDeviceId: deviceIdRef.current } : {}),
-          },
-        });
+        await Promise.all(flushes);
       } catch {
-        // Offline logout still proceeds; server copy remains.
+        // Offline logout still proceeds; server copies remain.
       }
     }
     if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    if (notesPushTimerRef.current) clearTimeout(notesPushTimerRef.current);
+    if (countdownsPushTimerRef.current) clearTimeout(countdownsPushTimerRef.current);
     await clearAuth();
     setTasks([]);
     tasksRef.current = [];
+    setNotes([]);
+    notesRef.current = [];
+    setCountdowns([]);
+    countdownsRef.current = [];
+    setNoteEditor(null);
+    setCountdownEditor(null);
     setAuthView('signin');
     setAuthName('');
     setPassword('');
@@ -1321,6 +1664,277 @@ export default function App() {
     return promise;
   };
 
+
+  // ---------------------------------------------------------------------
+  // Notes/countdowns sync: one engine, two collections, same rules as
+  // tasks above. GET/PUT /api/notes {notes, updatedAt, conflict} and
+  // GET/PUT /api/countdowns likewise; last-write-wins by the collection
+  // stamp (last local edit time), a conflict response adopts the server
+  // copy, and realtime events from this device/connection are ignored.
+  // ---------------------------------------------------------------------
+
+  interface CollectionSync<T extends { id: string; updatedAt: number }> {
+    path: string;
+    key: 'notes' | 'countdowns';
+    normalize: (raw: unknown) => T | null;
+    signature: (items: T[]) => string;
+    sort: (items: T[]) => T[];
+    getLocal: () => T[];
+    setLocal: (items: T[]) => void;
+    syncReadyRef: { current: boolean };
+    pullPromiseRef: { current: Promise<boolean> | null };
+    pullAgainRef: { current: { stamp: number } | null };
+    pushTimerRef: { current: ReturnType<typeof setTimeout> | null };
+    lastSyncedSignatureRef: { current: string | null };
+    lastRemoteUpdatedAtRef: { current: number };
+    localUpdatedAtRef: { current: number };
+  }
+
+  const notesSync = (): CollectionSync<Note> => ({
+    path: '/api/notes',
+    key: 'notes',
+    normalize: normalizeNote,
+    signature: notesSignature,
+    sort: sortNotes,
+    getLocal: () => notesRef.current,
+    setLocal: (items) => {
+      notesRef.current = items;
+      setNotes(items);
+    },
+    syncReadyRef: notesSyncReadyRef,
+    pullPromiseRef: notesPullPromiseRef,
+    pullAgainRef: notesPullAgainRef,
+    pushTimerRef: notesPushTimerRef,
+    lastSyncedSignatureRef: lastSyncedNotesSignatureRef,
+    lastRemoteUpdatedAtRef: lastRemoteNotesUpdatedAtRef,
+    localUpdatedAtRef: notesLocalUpdatedAtRef,
+  });
+
+  const countdownsSync = (): CollectionSync<Countdown> => ({
+    path: '/api/countdowns',
+    key: 'countdowns',
+    normalize: normalizeCountdown,
+    signature: countdownsSignature,
+    sort: (items) => sortCountdowns(items, dateKey()),
+    getLocal: () => countdownsRef.current,
+    setLocal: (items) => {
+      countdownsRef.current = items;
+      setCountdowns(items);
+    },
+    syncReadyRef: countdownsSyncReadyRef,
+    pullPromiseRef: countdownsPullPromiseRef,
+    pullAgainRef: countdownsPullAgainRef,
+    pushTimerRef: countdownsPushTimerRef,
+    lastSyncedSignatureRef: lastSyncedCountdownsSignatureRef,
+    lastRemoteUpdatedAtRef: lastRemoteCountdownsUpdatedAtRef,
+    localUpdatedAtRef: countdownsLocalUpdatedAtRef,
+  });
+
+  /**
+   * Apply a remote collection (GET, stream payload, or conflict body).
+   * Clean local state + a newer stamp replaces wholesale so deletions
+   * propagate; dirty local state merges per id by updatedAt and re-pushes
+   * whatever the server has not seen. `adopt` forces the server copy
+   * (PUT conflict); `force` skips the stale-stamp guard.
+   */
+  const applyRemoteCollection = <T extends { id: string; updatedAt: number }>(
+    cfg: CollectionSync<T>,
+    remoteRaw: T[],
+    stamp: number,
+    opts: { adopt?: boolean; force?: boolean } = {},
+  ) => {
+    if (!opts.force && stamp > 0 && stamp < cfg.lastRemoteUpdatedAtRef.current) return;
+    const remote = cfg.sort(remoteRaw);
+    const local = cfg.getLocal();
+    const localSignature = cfg.signature(local);
+    const remoteSignature = cfg.signature(remote);
+    const clean =
+      cfg.lastSyncedSignatureRef.current !== null &&
+      localSignature === cfg.lastSyncedSignatureRef.current;
+    const replace = opts.adopt || (clean && stamp > cfg.lastRemoteUpdatedAtRef.current);
+    const next = replace ? remote : cfg.sort(mergeById(local, remote));
+    const nextSignature = cfg.signature(next);
+    if (stamp > cfg.lastRemoteUpdatedAtRef.current) {
+      cfg.lastRemoteUpdatedAtRef.current = stamp;
+    }
+    if (nextSignature === remoteSignature) {
+      // Purely remote state: mark synced so the push effect never echoes
+      // it back, and adopt the server stamp as our edit baseline.
+      cfg.lastSyncedSignatureRef.current = nextSignature;
+      if (stamp > cfg.localUpdatedAtRef.current) {
+        cfg.localUpdatedAtRef.current = stamp;
+      }
+    }
+    persistSyncMeta();
+    if (JSON.stringify(next) !== JSON.stringify(local)) {
+      cfg.setLocal(next);
+    }
+    if (
+      nextSignature !== remoteSignature &&
+      nextSignature !== cfg.lastSyncedSignatureRef.current
+    ) {
+      scheduleCollectionPush(cfg);
+    }
+  };
+
+  const pullCollectionOnce = async <T extends { id: string; updatedAt: number }>(
+    cfg: CollectionSync<T>,
+    token: string,
+    stampHint: number,
+  ): Promise<boolean> => {
+    try {
+      const { status, data } = await apiFetch(cfg.path, { token });
+      if (tokenRef.current !== token) return false; // logged out mid-pull
+      if (status === 401) {
+        await logout();
+        return false;
+      }
+      if (status < 200 || status >= 300) return false;
+      const rawList = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.[cfg.key])
+          ? data[cfg.key]
+          : [];
+      const remote = rawList
+        .map(cfg.normalize)
+        .filter((item: T | null): item is T => item !== null);
+      const stamp = Math.max(parseStamp(data?.updatedAt), stampHint);
+      applyRemoteCollection(cfg, remote, stamp);
+      cfg.syncReadyRef.current = true;
+      return true;
+    } catch {
+      return false; // Offline: keep the cached copy, retry next trigger.
+    }
+  };
+
+  /** Pull, deduplicating concurrent callers like pullTasks does. */
+  const pullCollection = <T extends { id: string; updatedAt: number }>(
+    cfg: CollectionSync<T>,
+    token: string,
+    stampHint = 0,
+  ): Promise<boolean> => {
+    if (cfg.pullPromiseRef.current) {
+      const queued = cfg.pullAgainRef.current;
+      cfg.pullAgainRef.current = { stamp: Math.max(stampHint, queued?.stamp ?? 0) };
+      return cfg.pullPromiseRef.current;
+    }
+    const promise = (async (): Promise<boolean> => {
+      try {
+        let stamp = stampHint;
+        let ok = false;
+        for (;;) {
+          cfg.pullAgainRef.current = null;
+          ok = await pullCollectionOnce(cfg, token, stamp);
+          const again = cfg.pullAgainRef.current as { stamp: number } | null;
+          if (!again) break;
+          stamp = again.stamp;
+        }
+        return ok;
+      } finally {
+        cfg.pullPromiseRef.current = null;
+      }
+    })();
+    cfg.pullPromiseRef.current = promise;
+    return promise;
+  };
+
+  const pushCollection = async <T extends { id: string; updatedAt: number }>(
+    cfg: CollectionSync<T>,
+  ) => {
+    const token = tokenRef.current;
+    if (!token || !isLifetime(userRef.current) || authStateRef.current !== 'ready') return;
+    if (!cfg.syncReadyRef.current) {
+      // Never overwrite the account copy with a stale local list: pull
+      // (and merge) first, exactly like pushTasks.
+      const pulled = await pullCollection(cfg, token);
+      if (!pulled) return;
+    }
+    const snapshot = cfg.getLocal();
+    const signature = cfg.signature(snapshot);
+    if (signature === cfg.lastSyncedSignatureRef.current) return;
+    const stamp =
+      cfg.localUpdatedAtRef.current ||
+      snapshot.reduce((max, item) => Math.max(max, item.updatedAt), 0) ||
+      Date.now();
+    try {
+      const { status, data } = await apiFetch(cfg.path, {
+        method: 'PUT',
+        token,
+        body: {
+          [cfg.key]: snapshot,
+          updatedAt: stamp,
+          ...(deviceIdRef.current ? { originDeviceId: deviceIdRef.current } : {}),
+          originConnectionId: connectionIdRef.current,
+        },
+      });
+      if (tokenRef.current !== token) return; // logged out mid-push
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (status < 200 || status >= 300) return;
+      const serverStamp = parseStamp(data?.updatedAt);
+      const serverList = Array.isArray(data?.[cfg.key])
+        ? (data[cfg.key] as unknown[])
+            .map(cfg.normalize)
+            .filter((item: T | null): item is T => item !== null)
+        : null;
+      if (data?.conflict && serverList) {
+        // Server copy is newer: adopt it. Edits that landed while the
+        // PUT was in flight merge instead of being silently dropped,
+        // and their newer edit stamp wins the re-push.
+        const editedDuringFlight = cfg.signature(cfg.getLocal()) !== signature;
+        applyRemoteCollection(cfg, serverList, serverStamp, {
+          adopt: !editedDuringFlight,
+          force: true,
+        });
+        return;
+      }
+      cfg.lastSyncedSignatureRef.current = signature;
+      if (serverStamp > cfg.lastRemoteUpdatedAtRef.current) {
+        cfg.lastRemoteUpdatedAtRef.current = serverStamp;
+      }
+      persistSyncMeta();
+      // Server canonicalized the list (trim/caps): adopt its copy when
+      // nothing newer was edited locally in the meantime.
+      if (
+        serverList &&
+        cfg.signature(serverList) !== signature &&
+        cfg.signature(cfg.getLocal()) === signature
+      ) {
+        applyRemoteCollection(cfg, serverList, serverStamp, { adopt: true, force: true });
+      }
+    } catch {
+      // Offline: cached copy is the fallback; next edit/start retries.
+    }
+  };
+
+  /** Debounced push, shared by local edits and post-pull reconciliation. */
+  const scheduleCollectionPush = <T extends { id: string; updatedAt: number }>(
+    cfg: CollectionSync<T>,
+  ) => {
+    if (cfg.pushTimerRef.current) clearTimeout(cfg.pushTimerRef.current);
+    cfg.pushTimerRef.current = setTimeout(() => {
+      cfg.pushTimerRef.current = null;
+      void pushCollection(cfg);
+    }, 300);
+  };
+
+  const pullNotes = (token: string, stampHint = 0) =>
+    pullCollection(notesSync(), token, stampHint);
+  const pullCountdowns = (token: string, stampHint = 0) =>
+    pullCollection(countdownsSync(), token, stampHint);
+
+  /** Stamp a local edit (add/edit/delete/pin) for last-write-wins. */
+  const touchNotes = () => {
+    notesLocalUpdatedAtRef.current = Date.now();
+    persistSyncMeta();
+  };
+  const touchCountdowns = () => {
+    countdownsLocalUpdatedAtRef.current = Date.now();
+    persistSyncMeta();
+  };
+
   const registerDevice = async (
     token: string,
     replace = false,
@@ -1365,6 +1979,8 @@ export default function App() {
     }
     setAuth('ready');
     void pullTasks(token);
+    void pullNotes(token);
+    void pullCountdowns(token);
   };
 
   const refreshMe = async (fromPaywall = false) => {
@@ -1425,6 +2041,25 @@ export default function App() {
             tasksRef.current = withStamps;
             setTasks(withStamps);
           }
+          if (Array.isArray(s.notes)) {
+            const restoredNotes = sortNotes(
+              s.notes
+                .map(normalizeNote)
+                .filter((note: Note | null): note is Note => note !== null),
+            );
+            notesRef.current = restoredNotes;
+            setNotes(restoredNotes);
+          }
+          if (Array.isArray(s.countdowns)) {
+            const restoredCountdowns = sortCountdowns(
+              s.countdowns
+                .map(normalizeCountdown)
+                .filter((cd: Countdown | null): cd is Countdown => cd !== null),
+              dateKey(),
+            );
+            countdownsRef.current = restoredCountdowns;
+            setCountdowns(restoredCountdowns);
+          }
           if (s.settings) setSettings((v) => ({ ...v, ...s.settings }));
           // Legacy saved theme is ignored: fixed black/yellow theme now.
           if (s.lang === 'en' || s.lang === 'hi') setLang(s.lang);
@@ -1443,6 +2078,18 @@ export default function App() {
             lastSyncedSignatureRef.current = meta.signature;
           }
           lastRemoteUpdatedAtRef.current = parseStamp(meta?.remoteUpdatedAt);
+          if (typeof meta?.notesSignature === 'string') {
+            lastSyncedNotesSignatureRef.current = meta.notesSignature;
+          }
+          lastRemoteNotesUpdatedAtRef.current = parseStamp(meta?.notesRemoteUpdatedAt);
+          notesLocalUpdatedAtRef.current = parseStamp(meta?.notesLocalUpdatedAt);
+          if (typeof meta?.countdownsSignature === 'string') {
+            lastSyncedCountdownsSignatureRef.current = meta.countdownsSignature;
+          }
+          lastRemoteCountdownsUpdatedAtRef.current = parseStamp(
+            meta?.countdownsRemoteUpdatedAt,
+          );
+          countdownsLocalUpdatedAtRef.current = parseStamp(meta?.countdownsLocalUpdatedAt);
         }
         deviceIdRef.current = rawDevice || Crypto.randomUUID();
         if (!rawDevice) {
@@ -1494,12 +2141,14 @@ export default function App() {
   // and push to the account debounced while signed in with Lifetime.
   useEffect(() => {
     tasksRef.current = tasks;
+    notesRef.current = notes;
+    countdownsRef.current = countdowns;
     if (!loaded.current) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ tasks, settings, lang, name }),
+      JSON.stringify({ tasks, notes, countdowns, settings, lang, name }),
     ).catch(() => {});
-  }, [tasks, settings, lang, name]);
+  }, [tasks, notes, countdowns, settings, lang, name]);
 
   useEffect(() => {
     if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
@@ -1514,6 +2163,28 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, authState, user]);
 
+  // Same debounced push for notes/countdowns; a list that exactly matches
+  // the server-confirmed signature (remote-applied change) never echoes.
+  useEffect(() => {
+    if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
+    if (notesSignature(notes) === lastSyncedNotesSignatureRef.current) return;
+    scheduleCollectionPush(notesSync());
+    return () => {
+      if (notesPushTimerRef.current) clearTimeout(notesPushTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes, authState, user]);
+
+  useEffect(() => {
+    if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
+    if (countdownsSignature(countdowns) === lastSyncedCountdownsSignatureRef.current) return;
+    scheduleCollectionPush(countdownsSync());
+    return () => {
+      if (countdownsPushTimerRef.current) clearTimeout(countdownsPushTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countdowns, authState, user]);
+
   // Keep lock wallpaper + widget in step with tasks (debounced). Only once
   // signed in with Lifetime, so seed/logged-out tasks never reach the lock
   // screen. In Expo Go the module is absent and this is a silent no-op;
@@ -1524,7 +2195,12 @@ export default function App() {
     let cancelled = false;
     const timer = setTimeout(() => {
       void (async () => {
-        const options = { dateLabel: formatDateLabel(lang), date: dateKey() };
+        const options = {
+          dateLabel: formatDateLabel(lang),
+          date: dateKey(),
+          countdownLabel: lockCountdownLabel(countdowns, t, dateKey()),
+          pinnedNote: lockPinnedNote(notes),
+        };
         // Widget/screensaver SharedPreferences and wallpaper render run
         // concurrently: screensaver must not wait on bitmap rendering.
         const jobs: Promise<{ ok: boolean; error?: string }>[] = [];
@@ -1541,9 +2217,11 @@ export default function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-    // todayKey re-arms at midnight so the lock surfaces roll to the new day.
+    // todayKey re-arms at midnight so the lock surfaces roll to the new day;
+    // notes/countdowns re-arm it too: the countdown label / pinned note
+    // on every lock surface regenerates when either collection changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable, todayKey]);
+  }, [tasks, notes, countdowns, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable, todayKey]);
 
   // Background sync config for the native WorkManager worker: SSE/poll
   // die when Android suspends or kills the JS process, which is exactly
@@ -1632,7 +2310,9 @@ export default function App() {
   // endpoint yet), and a pull on foreground. Cleanup on logout/paywall
   // closes the stream and stops the poll. Remote changes land via
   // applyRemoteTasks -> setTasks, which re-triggers the native
-  // wallpaper/widget/screensaver effect above.
+  // wallpaper/widget/screensaver effect above. Notes/countdowns ride the
+  // same stream (notes-updated / countdowns-updated, ready stamps), the
+  // same 60s poll and the same foreground pull.
   useEffect(() => {
     if (authState !== 'ready' || !isLifetime(user)) return;
     const token = tokenRef.current;
@@ -1644,25 +2324,80 @@ export default function App() {
         void logout();
       },
       onEvent: (event) => {
-        if (event.type !== 'ready' && event.type !== 'tasks-updated') return;
+        if (
+          event.type !== 'ready' &&
+          event.type !== 'tasks-updated' &&
+          event.type !== 'notes-updated' &&
+          event.type !== 'countdowns-updated'
+        ) {
+          return;
+        }
         const data =
           event.data && typeof event.data === 'object'
             ? (event.data as Record<string, unknown>)
             : {};
         const stamp = parseStamp(data.updatedAt);
-        if (
-          event.type === 'tasks-updated' &&
-          typeof data.originDeviceId === 'string' &&
-          data.originDeviceId === deviceIdRef.current
-        ) {
-          // Our own change echoed back: just note the server stamp.
-          if (stamp > lastRemoteUpdatedAtRef.current) {
-            lastRemoteUpdatedAtRef.current = stamp;
+        // Our own change echoed back (same device or same connection):
+        // just note the server stamp, never re-apply it.
+        const ownOrigin =
+          (typeof data.originDeviceId === 'string' &&
+            data.originDeviceId === deviceIdRef.current) ||
+          (typeof data.originConnectionId === 'string' &&
+            data.originConnectionId === connectionIdRef.current);
+        if (ownOrigin && event.type !== 'ready') {
+          const stampRef =
+            event.type === 'notes-updated'
+              ? lastRemoteNotesUpdatedAtRef
+              : event.type === 'countdowns-updated'
+                ? lastRemoteCountdownsUpdatedAtRef
+                : lastRemoteUpdatedAtRef;
+          if (stamp > stampRef.current) {
+            stampRef.current = stamp;
             persistSyncMeta();
           }
           return;
         }
         debugSync('stream event', event.type, data.updatedAt);
+        if (event.type === 'ready') {
+          // Catch-up: pull tasks, plus notes/countdowns when their ready
+          // stamps are newer than what we applied (or absent/unknown).
+          void pullTasks(token, stamp);
+          const notesStamp = parseStamp(data.notesUpdatedAt);
+          if (!notesSyncReadyRef.current || notesStamp === 0 || notesStamp > lastRemoteNotesUpdatedAtRef.current) {
+            void pullNotes(token, notesStamp);
+          }
+          const countdownsStamp = parseStamp(data.countdownsUpdatedAt);
+          if (!countdownsSyncReadyRef.current || countdownsStamp === 0 || countdownsStamp > lastRemoteCountdownsUpdatedAtRef.current) {
+            void pullCountdowns(token, countdownsStamp);
+          }
+          return;
+        }
+        if (event.type === 'notes-updated' || event.type === 'countdowns-updated') {
+          const isNotes = event.type === 'notes-updated';
+          const payload = isNotes ? data.notes : data.countdowns;
+          if (Array.isArray(payload)) {
+            // Apply the payload directly, like tasks below.
+            if (isNotes) {
+              const remote = payload
+                .map(normalizeNote)
+                .filter((note: Note | null): note is Note => note !== null);
+              applyRemoteCollection(notesSync(), remote, stamp);
+              notesSyncReadyRef.current = true;
+            } else {
+              const remote = payload
+                .map(normalizeCountdown)
+                .filter((cd: Countdown | null): cd is Countdown => cd !== null);
+              applyRemoteCollection(countdownsSync(), remote, stamp);
+              countdownsSyncReadyRef.current = true;
+            }
+            debugSync('stream applied', event.type);
+          } else {
+            // Payload-less event: pull canonical state.
+            if (isNotes) void pullNotes(token, stamp);
+            else void pullCountdowns(token, stamp);
+          }
+          return;
+        }
         if (event.type === 'tasks-updated' && Array.isArray(data.tasks)) {
           // Apply the payload directly — an extra GET /api/tasks here was
           // adding a full round trip (seconds on a cold/slow API) before
@@ -1674,17 +2409,21 @@ export default function App() {
           syncReadyRef.current = true;
           debugSync('stream applied');
         } else {
-          // ready (catch-up) or payload-less event: pull canonical state.
+          // Payload-less tasks event: pull canonical state.
           void pullTasks(token, stamp);
         }
       },
     });
     const poll = setInterval(() => {
       void pullTasks(token);
+      void pullNotes(token);
+      void pullCountdowns(token);
     }, 60_000);
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void pullTasks(token);
+        void pullNotes(token);
+        void pullCountdowns(token);
       } else if (state === 'background') {
         // Hand off to WorkManager before JS suspension: one pull now,
         // then the 15-min periodic worker keeps surfaces current.
@@ -1922,6 +2661,8 @@ export default function App() {
       }
       setAuth('ready');
       void pullTasks(token);
+      void pullNotes(token);
+      void pullCountdowns(token);
     } finally {
       setBusy(null);
     }
@@ -1973,6 +2714,8 @@ export default function App() {
       const result = await setWallpaper(tasks, target, {
         dateLabel: formatDateLabel(lang),
         date: dateKey(),
+        countdownLabel: lockCountdownLabel(countdowns, t, dateKey()),
+        pinnedNote: lockPinnedNote(notes),
       });
       if (result.ok) showToast(t.wallpaperUpdated);
       else {
@@ -2066,6 +2809,154 @@ export default function App() {
     return chips;
   };
 
+// --- Notes / countdowns editors (manual actions toast, bottom-right) ---
+
+  const openNoteEditor = (note?: Note) => {
+    setNoteEditor({ id: note?.id ?? null });
+    setNoteTitle(note?.title ?? '');
+    setNoteBody(note?.body ?? '');
+    setNoteDate(note?.date ?? '');
+    setNotePinned(note?.pinned ?? false);
+  };
+
+  const saveNote = () => {
+    const title = noteTitle.trim();
+    const body = noteBody.trim();
+    if (!title && !body) {
+      showToast(t.enterTitle, 'error');
+      return;
+    }
+    const date = noteDate.trim();
+    if (date && !isDateKey(date)) {
+      showToast(t.enterValidDate, 'error');
+      return;
+    }
+    const now = Date.now();
+    touchNotes();
+    if (noteEditor?.id) {
+      const id = noteEditor.id;
+      setNotes((v) =>
+        sortNotes(
+          v.map((note) =>
+            note.id === id
+              ? { ...note, title, body, date: date || null, pinned: notePinned, updatedAt: now }
+              : note,
+          ),
+        ),
+      );
+    } else {
+      setNotes((v) =>
+        sortNotes([
+          {
+            id: Crypto.randomUUID(),
+            title,
+            body,
+            date: date || null,
+            pinned: notePinned,
+            createdAt: now,
+            updatedAt: now,
+          },
+          ...v,
+        ]),
+      );
+    }
+    setNoteEditor(null);
+    showToast(t.noteSaved);
+  };
+
+  const deleteNote = (id: string) => {
+    touchNotes();
+    setNotes((v) => v.filter((note) => note.id !== id));
+    setNoteEditor(null);
+    showToast(t.noteDeleted);
+  };
+
+  const togglePinNote = (note: Note) => {
+    touchNotes();
+    setNotes((v) =>
+      sortNotes(
+        v.map((item) =>
+          item.id === note.id
+            ? { ...item, pinned: !item.pinned, updatedAt: Date.now() }
+            : item,
+        ),
+      ),
+    );
+    showToast(note.pinned ? t.unpin : t.pinned);
+  };
+
+  const openCountdownEditor = (countdown?: Countdown) => {
+    setCountdownEditor({ id: countdown?.id ?? null });
+    setCountdownTitle(countdown?.title ?? '');
+    setCountdownDate(countdown?.targetDate ?? addDaysKey(todayKey, 7));
+  };
+
+  const saveCountdown = () => {
+    const title = countdownTitle.trim();
+    if (!title) {
+      showToast(t.enterTitle, 'error');
+      return;
+    }
+    const targetDate = countdownDate.trim();
+    if (!isDateKey(targetDate)) {
+      showToast(t.enterValidDate, 'error');
+      return;
+    }
+    const now = Date.now();
+    touchCountdowns();
+    if (countdownEditor?.id) {
+      const id = countdownEditor.id;
+      setCountdowns((v) =>
+        sortCountdowns(
+          v.map((cd) =>
+            cd.id === id ? { ...cd, title, targetDate, updatedAt: now } : cd,
+          ),
+          todayKey,
+        ),
+      );
+    } else {
+      setCountdowns((v) =>
+        sortCountdowns(
+          [
+            {
+              id: Crypto.randomUUID(),
+              title,
+              targetDate,
+              createdAt: now,
+              updatedAt: now,
+            },
+            ...v,
+          ],
+          todayKey,
+        ),
+      );
+    }
+    setCountdownEditor(null);
+    showToast(t.countdownSaved);
+  };
+
+  const deleteCountdown = (id: string) => {
+    touchCountdowns();
+    setCountdowns((v) => v.filter((cd) => cd.id !== id));
+    setCountdownEditor(null);
+    showToast(t.countdownDeleted);
+  };
+
+  /** Quick date chips for the editors; the text field takes any date. */
+  const editorDateChips = (offsets: number[]): { date: string; label: string }[] =>
+    offsets.map((offset) => {
+      const date = addDaysKey(todayKey, offset);
+      return {
+        date,
+        label:
+          offset === 0
+            ? t.today
+            : offset === 1
+              ? t.tomorrow
+              : formatShortDay(lang, date),
+      };
+    });
+
   const shiftPeriod = (dir: 1 | -1) => {
     if (viewMode === 'day') setSelectedDate((v) => addDaysKey(v, dir));
     else if (viewMode === 'week') setSelectedDate((v) => addDaysKey(v, dir * 7));
@@ -2157,6 +3048,9 @@ export default function App() {
       const merged = mergeIntegrations(integrationsRef.current, data);
       integrationsRef.current = merged;
       setIntegrations(merged);
+      if (merged.find((i) => i.key === 'notion')?.connected) {
+        void loadNotionDatabases(token);
+      }
       return merged;
     } catch {
       setIntegrationsError(networkError);
@@ -2315,6 +3209,50 @@ export default function App() {
     }
   };
 
+
+  const loadNotionDatabases = async (token: string) => {
+    try {
+      const { status, data } = await apiFetch('/api/integrations/notion/databases', { token });
+      if (tokenRef.current !== token) return;
+      if (status >= 200 && status < 300 && Array.isArray(data?.databases)) {
+        setNotionDatabases(
+          data.databases
+            .filter((d: any) => d && typeof d.id === 'string')
+            .map((d: any) => ({ id: d.id, name: typeof d.name === 'string' && d.name ? d.name : 'Untitled database' })),
+        );
+      } else if (status !== 409) {
+        setNotionDatabases([]);
+      }
+    } catch {
+      setNotionDatabases([]);
+    }
+  };
+
+  const selectNotionDatabase = async (database: NotionDatabaseOption) => {
+    const token = tokenRef.current;
+    if (!token || integrationsBusy) return;
+    setIntegrationsBusy('notion');
+    try {
+      const { status, data } = await apiFetch('/api/integrations/notion/database', {
+        method: 'PUT', token, body: { databaseId: database.id },
+      });
+      if (status === 401) { await logout(); return; }
+      if (status < 200 || status >= 300) {
+        showToast(friendlyApiError(data, t.notionDatabaseFailed), 'error');
+        return;
+      }
+      showToast(t.notionDatabaseSet);
+      await loadIntegrations();
+    } catch {
+      showToast(networkError, 'error');
+      return;
+    } finally {
+      setIntegrationsBusy(null);
+    }
+    const notion = integrationsRef.current.find((i) => i.key === 'notion');
+    if (notion) await syncIntegration(notion);
+  };
+
   const disconnectIntegration = async (item: IntegrationState) => {
     const token = tokenRef.current;
     if (!token || integrationsBusy) return;
@@ -2334,9 +3272,12 @@ export default function App() {
         showToast(friendlyApiError(data, t.disconnectFailed), 'error');
         return;
       }
+      if (item.key === 'notion') setNotionDatabases(null);
       setIntegrations((v) =>
         v.map((i) =>
-          i.key === item.key ? { ...i, connected: false, account: undefined } : i,
+          i.key === item.key
+            ? { ...i, connected: false, account: undefined, notionDatabaseId: undefined, notionDatabaseName: undefined }
+            : i,
         ),
       );
       showToast(`${item.label}: ${t.disconnected}`);
@@ -2404,6 +3345,10 @@ export default function App() {
   const done = selectedTasks.filter((task) => task.done).length;
   const pct = selectedTasks.length ? Math.round((done / selectedTasks.length) * 100) : 0;
   const today = formatDateLabel(lang);
+  const sortedNotes = sortNotes(notes);
+  const sortedCountdowns = sortCountdowns(countdowns, todayKey);
+  const previewCountdownLabel = lockCountdownLabel(countdowns, t, todayKey);
+  const previewPinnedNote = lockPinnedNote(notes);
   const detailTask = detailId ? tasks.find((task) => task.id === detailId) : undefined;
   const moveTaskItem = moveId ? tasks.find((task) => task.id === moveId) : undefined;
 
@@ -2834,14 +3779,24 @@ export default function App() {
           <View style={styles.header}>
             <View style={styles.headerTop}>
               <Text style={styles.wordmark}>YoloDay</Text>
-              <Pressable
-                onPress={() => setPage('settings')}
-                style={({ pressed }) => [styles.gearBtn, pressed && styles.pressed]}
-                hitSlop={6}
-                accessibilityLabel={t.settings}
-              >
-                <Text style={styles.gearIcon}>⚙</Text>
-              </Pressable>
+              <View style={styles.headerActions}>
+                <Pressable
+                  onPress={() => setPage('notes')}
+                  style={({ pressed }) => [styles.notesBtn, pressed && styles.pressed]}
+                  hitSlop={6}
+                  accessibilityLabel={t.notes}
+                >
+                  <Text style={styles.notesBtnText}>{t.notes}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setPage('settings')}
+                  style={({ pressed }) => [styles.gearBtn, pressed && styles.pressed]}
+                  hitSlop={6}
+                  accessibilityLabel={t.settings}
+                >
+                  <Text style={styles.gearIcon}>⚙</Text>
+                </Pressable>
+              </View>
             </View>
             <Text style={styles.date}>
               {viewMode === 'week'
@@ -3113,6 +4068,96 @@ export default function App() {
         </ScrollView>
       )}
 
+{page === 'notes' && (
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.settingsHeader}>
+            <Pressable onPress={() => setPage('today')} hitSlop={10} style={styles.backRow}>
+              <Text style={styles.backArrow}>←</Text>
+              <Text style={styles.settingsTitle}>{t.notes}</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.notesSectionHeader}>
+            <Text style={styles.sectionLabel}>{t.countdowns}</Text>
+            <Pressable
+              onPress={() => openCountdownEditor()}
+              hitSlop={8}
+              style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, pressed && styles.pressed]}
+            >
+              <Text style={styles.smallBtnPrimaryText}>+ {t.addCountdown}</Text>
+            </Pressable>
+          </View>
+          <View style={styles.dayCard}>
+            {sortedCountdowns.length === 0 ? (
+              <Text style={styles.empty}>{t.noCountdowns}</Text>
+            ) : (
+              sortedCountdowns.map((cd, i) => {
+                const diff = daysBetween(todayKey, cd.targetDate);
+                return (
+                  <Pressable
+                    key={cd.id}
+                    onPress={() => openCountdownEditor(cd)}
+                    style={[styles.noteRow, i > 0 && styles.taskDivider]}
+                  >
+                    <View style={styles.taskBody}>
+                      <Text style={styles.taskText} numberOfLines={1}>{cd.title}</Text>
+                      <Text style={styles.taskSource}>{formatShortDay(lang, cd.targetDate)}</Text>
+                    </View>
+                    <Text style={[styles.countdownWhen, diff < 0 && styles.countdownPast]}>
+                      {countdownWhen(t, diff)}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+
+          <View style={styles.notesSectionHeader}>
+            <Text style={styles.sectionLabel}>{t.notes}</Text>
+            <Pressable
+              onPress={() => openNoteEditor()}
+              hitSlop={8}
+              style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, pressed && styles.pressed]}
+            >
+              <Text style={styles.smallBtnPrimaryText}>+ {t.addNote}</Text>
+            </Pressable>
+          </View>
+          <View style={styles.dayCard}>
+            {sortedNotes.length === 0 ? (
+              <Text style={styles.empty}>{t.noNotes}</Text>
+            ) : (
+              sortedNotes.map((note, i) => (
+                <View key={note.id} style={[styles.noteRow, i > 0 && styles.taskDivider]}>
+                  <Pressable onPress={() => openNoteEditor(note)} style={styles.taskBody}>
+                    <Text style={styles.taskText} numberOfLines={1}>
+                      {note.title.trim() || note.body.trim()}
+                    </Text>
+                    {note.title.trim() && note.body.trim() ? (
+                      <Text style={styles.noteBodyPreview} numberOfLines={2}>{note.body.trim()}</Text>
+                    ) : null}
+                    {note.date ? (
+                      <Text style={styles.taskSource}>{formatShortDay(lang, note.date)}</Text>
+                    ) : null}
+                  </Pressable>
+                  <Pressable
+                    onPress={() => togglePinNote(note)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: note.pinned }}
+                    accessibilityLabel={note.pinned ? t.unpin : t.pin}
+                    style={[styles.pinBtn, note.pinned && styles.pinBtnOn]}
+                  >
+                    <Text style={[styles.pinBtnText, note.pinned && styles.pinBtnTextOn]}>
+                      {note.pinned ? t.pinned : t.pin}
+                    </Text>
+                  </Pressable>
+                </View>
+              ))
+            )}
+          </View>
+        </ScrollView>
+      )}
+
       {page === 'settings' && (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.settingsHeader}>
@@ -3326,6 +4371,39 @@ export default function App() {
               );
             })}
           </Section>
+          {integrations.find((i) => i.key === 'notion')?.connected ? (
+            <Section label={t.notionChooseDatabase} styles={styles}>
+              <View style={styles.webhookBox}>
+                <Text style={styles.integrationStatus}>{t.notionChooseHint}</Text>
+                {notionDatabases === null ? (
+                  <Text style={styles.integrationStatus}>…</Text>
+                ) : notionDatabases.length === 0 ? (
+                  <Text style={styles.integrationStatus}>{t.notionNoDatabases}</Text>
+                ) : (
+                  notionDatabases.map((db) => {
+                    const selected =
+                      integrations.find((i) => i.key === 'notion')?.notionDatabaseId === db.id;
+                    return (
+                      <Pressable
+                        key={db.id}
+                        onPress={() => void selectNotionDatabase(db)}
+                        disabled={integrationsBusy !== null}
+                        style={({ pressed }) => [
+                          styles.smallBtn,
+                          selected && styles.smallBtnPrimary,
+                          (pressed || integrationsBusy !== null) && styles.pressed,
+                        ]}
+                      >
+                        <Text style={selected ? styles.smallBtnPrimaryText : styles.smallBtnText}>
+                          {selected ? `✓ ${db.name}` : db.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
+            </Section>
+          ) : null}
           <View style={styles.slackLinkRow}>
             <TextInput
               value={slackLinkCode}
@@ -3479,6 +4557,16 @@ export default function App() {
           {/* Top space stays empty: Android draws the lock-screen clock there. */}
           <View style={styles.wallpaperClockSpace} />
           <Text style={styles.wallpaperDate}>{today}</Text>
+          {previewCountdownLabel ? (
+            <Text style={styles.wallpaperCountdown} numberOfLines={1}>
+              {previewCountdownLabel}
+            </Text>
+          ) : null}
+          {previewPinnedNote ? (
+            <Text style={styles.wallpaperPinnedNote} numberOfLines={1}>
+              {previewPinnedNote}
+            </Text>
+          ) : null}
           <View style={styles.wallpaperCard}>
             {todayTasks
               .filter((task) => !task.done)
@@ -3677,6 +4765,206 @@ export default function App() {
         </View>
       </Modal>
 
+{/* Note editor: title, body, optional date, pin. */}
+      <Modal
+        visible={noteEditor !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNoteEditor(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalBackdropTouch}
+            onPress={() => setNoteEditor(null)}
+            accessibilityLabel={t.cancel}
+          />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {noteEditor?.id ? t.editNote : t.addNote}
+            </Text>
+            <Text style={styles.modalLabel}>{t.title}</Text>
+            <TextInput
+              value={noteTitle}
+              onChangeText={setNoteTitle}
+              placeholder={t.noteTitlePlaceholder}
+              placeholderTextColor={c.faint}
+              returnKeyType="next"
+              style={styles.modalInput}
+            />
+            <TextInput
+              value={noteBody}
+              onChangeText={setNoteBody}
+              placeholder={t.noteBodyPlaceholder}
+              placeholderTextColor={c.faint}
+              multiline
+              textAlignVertical="top"
+              style={[styles.modalInput, styles.noteBodyInput]}
+            />
+            <Text style={styles.modalLabel}>
+              {t.noteDateOptional}
+              {noteDate && isDateKey(noteDate.trim())
+                ? ` · ${formatDayLabel(lang, noteDate.trim())}`
+                : ''}
+            </Text>
+            <View style={styles.chips}>
+              <Pressable
+                onPress={() => setNoteDate('')}
+                style={[styles.chip, !noteDate && styles.chipOn]}
+              >
+                <Text style={[styles.chipText, !noteDate && styles.chipTextOn]}>
+                  {t.noDate}
+                </Text>
+              </Pressable>
+              {editorDateChips([0, 1, 7]).map((chip) => (
+                <Pressable
+                  key={chip.date}
+                  onPress={() => setNoteDate(chip.date)}
+                  style={[styles.chip, noteDate === chip.date && styles.chipOn]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      noteDate === chip.date && styles.chipTextOn,
+                    ]}
+                  >
+                    {chip.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <TextInput
+              value={noteDate}
+              onChangeText={setNoteDate}
+              placeholder={t.datePlaceholder}
+              placeholderTextColor={c.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="numbers-and-punctuation"
+              returnKeyType="done"
+              style={styles.modalInput}
+            />
+            <View style={styles.pinRow}>
+              <Text style={styles.rowTitle}>{t.pinNote}</Text>
+              <Toggle styles={styles} on={notePinned} onPress={() => setNotePinned((v) => !v)} />
+            </View>
+            {noteEditor?.id ? (
+              <View style={styles.modalBtnRow}>
+                <Pressable
+                  onPress={() => noteEditor.id && deleteNote(noteEditor.id)}
+                  style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.deleteBtnText}>{t.deleteNote}</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            <View style={styles.modalBtnRow}>
+              <Pressable
+                onPress={() => setNoteEditor(null)}
+                style={({ pressed }) => [styles.secondaryBtn, styles.modalBtnFlex, pressed && styles.pressed]}
+              >
+                <Text style={styles.secondaryBtnText}>{t.cancel}</Text>
+              </Pressable>
+              <Pressable
+                onPress={saveNote}
+                style={({ pressed }) => [styles.primaryBtn, styles.modalBtnFlex, pressed && styles.pressed]}
+              >
+                <Text style={styles.primaryBtnText}>{t.save}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Countdown editor: title + target date. */}
+      <Modal
+        visible={countdownEditor !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCountdownEditor(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalBackdropTouch}
+            onPress={() => setCountdownEditor(null)}
+            accessibilityLabel={t.cancel}
+          />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {countdownEditor?.id ? t.editCountdown : t.addCountdown}
+            </Text>
+            <Text style={styles.modalLabel}>{t.title}</Text>
+            <TextInput
+              value={countdownTitle}
+              onChangeText={setCountdownTitle}
+              placeholder={t.countdownTitlePlaceholder}
+              placeholderTextColor={c.faint}
+              returnKeyType="next"
+              style={styles.modalInput}
+            />
+            <Text style={styles.modalLabel}>
+              {t.date}
+              {isDateKey(countdownDate.trim())
+                ? ` · ${formatDayLabel(lang, countdownDate.trim())} · ${countdownWhen(t, daysBetween(todayKey, countdownDate.trim()))}`
+                : ''}
+            </Text>
+            <View style={styles.chips}>
+              {editorDateChips([0, 1, 7, 30]).map((chip) => (
+                <Pressable
+                  key={chip.date}
+                  onPress={() => setCountdownDate(chip.date)}
+                  style={[styles.chip, countdownDate === chip.date && styles.chipOn]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      countdownDate === chip.date && styles.chipTextOn,
+                    ]}
+                  >
+                    {chip.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <TextInput
+              value={countdownDate}
+              onChangeText={setCountdownDate}
+              placeholder={t.datePlaceholder}
+              placeholderTextColor={c.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="numbers-and-punctuation"
+              returnKeyType="done"
+              onSubmitEditing={saveCountdown}
+              style={styles.modalInput}
+            />
+            {countdownEditor?.id ? (
+              <View style={styles.modalBtnRow}>
+                <Pressable
+                  onPress={() => countdownEditor.id && deleteCountdown(countdownEditor.id)}
+                  style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.deleteBtnText}>{t.deleteCountdown}</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            <View style={styles.modalBtnRow}>
+              <Pressable
+                onPress={() => setCountdownEditor(null)}
+                style={({ pressed }) => [styles.secondaryBtn, styles.modalBtnFlex, pressed && styles.pressed]}
+              >
+                <Text style={styles.secondaryBtnText}>{t.cancel}</Text>
+              </Pressable>
+              <Pressable
+                onPress={saveCountdown}
+                style={({ pressed }) => [styles.primaryBtn, styles.modalBtnFlex, pressed && styles.pressed]}
+              >
+                <Text style={styles.primaryBtnText}>{t.save}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {toasts.length > 0 ? (
         <View style={styles.toastStack} pointerEvents="box-none">
           {toasts.map((toast) => (
@@ -3765,6 +5053,31 @@ function makeStyles(c: Palette) {
       alignItems: 'center', justifyContent: 'center',
     },
     gearIcon: { fontSize: 19, color: c.text, lineHeight: 22 },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    notesBtn: {
+      height: 40, borderRadius: 20, paddingHorizontal: 16,
+      backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    notesBtnText: { fontSize: 14, fontWeight: '600', color: c.text },
+
+    notesSectionHeader: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+      marginTop: 6,
+    },
+    noteRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+    noteBodyPreview: { fontSize: 14, lineHeight: 19, color: c.muted },
+    countdownWhen: { fontSize: 14, fontWeight: '700', color: c.yellow },
+    countdownPast: { color: c.faint },
+    pinBtn: {
+      borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7,
+      borderWidth: 1, borderColor: c.border, backgroundColor: c.bg,
+    },
+    pinBtnOn: { backgroundColor: c.yellow, borderColor: c.yellow },
+    pinBtnText: { fontSize: 12, fontWeight: '700', color: c.muted },
+    pinBtnTextOn: { color: c.onYellow },
+    noteBodyInput: { minHeight: 96 },
+    pinRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     date: { fontSize: 14, color: c.muted },
     title: { fontSize: 32, fontWeight: '700', letterSpacing: -0.5, color: c.text },
     progressRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10 },
@@ -4182,6 +5495,13 @@ function makeStyles(c: Palette) {
       gap: 14,
     },
     wallpaperTask: { fontSize: 17, color: c.text },
+    wallpaperCountdown: {
+      marginTop: 10, fontSize: 16, fontWeight: '700', color: c.yellow,
+      alignSelf: 'stretch',
+    },
+    wallpaperPinnedNote: {
+      marginTop: 6, fontSize: 15, color: c.text, alignSelf: 'stretch',
+    },
     wallpaperBrand: {
       marginTop: 20,
       fontSize: 13,

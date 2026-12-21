@@ -1,0 +1,54 @@
+---
+import Layout from '../layouts/Layout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+
+const sections = [
+  {
+    title: 'What we store',
+    body: 'Your account name and email, your tasks and tags, and whether your account has lifetime access. Passwords are stored hashed, never in plain text.',
+  },
+  {
+    title: 'Payments',
+    body: 'Payments are processed by Razorpay. We store the payment id and status so we can unlock your account. We never see or store your card, UPI, or bank details.',
+  },
+  {
+    title: 'Integrations you connect',
+    body: 'If you connect Google Calendar, Jira, Notion, or Slack in Settings, we store the access tokens encrypted and use them only to bring your events, assigned tickets, Notion database pages you pick, or Slack commands into your tasks. Disconnecting in Settings deletes the stored tokens for that integration. We do not read your Slack messages — the Slack app only receives the /yoloday command you type.',
+  },
+  {
+    title: 'What we do not do',
+    body: 'We do not sell your data. We do not show ads. Your tasks are shown only on your own devices: your phone lock screen, widget, screensaver, and laptop.',
+  },
+  {
+    title: 'Deleting your data',
+    body: 'Ask us through the support page and we will delete your account, tasks, and stored integration tokens.',
+  },
+];
+---
+
+<Layout title="YoloDay privacy policy">
+  <SiteHeader />
+
+  <main class="mx-auto max-w-3xl px-6 pb-20">
+    <section class="pt-10 sm:pt-16">
+      <p class="text-xs font-semibold uppercase tracking-[0.2em] text-yellow">Privacy</p>
+      <h1 class="mt-4 text-4xl font-bold tracking-tight">Privacy policy</h1>
+      <p class="mt-3 text-sm text-white/50">Last updated 21 December 2026</p>
+    </section>
+
+    <section class="mt-10 space-y-8">
+      {sections.map((s) => (
+        <div>
+          <h2 class="font-bold">{s.title}</h2>
+          <p class="mt-2 leading-relaxed text-white/70">{s.body}</p>
+        </div>
+      ))}
+      <p class="leading-relaxed text-white/70">
+        Questions about privacy? See <a href="/support" class="text-yellow underline underline-offset-4">support</a>.
+      </p>
+    </section>
+  </main>
+
+  <SiteFooter />
+</Layout>

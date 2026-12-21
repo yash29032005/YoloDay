@@ -5,6 +5,7 @@ import {
   ensureFreshTokens,
   fetchGoogleCalendarTasks,
   fetchJiraTasks,
+  fetchNotionTasks,
   IntegrationError,
   IntegrationProvider,
   IntegrationTokens,
@@ -201,7 +202,9 @@ export async function syncIntegration(input: {
     const fetchImported = (accessToken: string, cloudId?: string | null) =>
       provider.id === 'google-calendar'
         ? fetchGoogleCalendarTasks(accessToken, user.timezone, { counter })
-        : fetchJiraTasks(accessToken, cloudId, user.timezone, { counter });
+        : provider.id === 'notion'
+          ? fetchNotionTasks(accessToken, record.notionDatabaseId, { counter })
+          : fetchJiraTasks(accessToken, cloudId, user.timezone, { counter });
 
     let imported: Task[];
     try {
@@ -350,7 +353,9 @@ export interface ScheduledSyncDeps {
 }
 
 /**
- * Sync every connected Google Calendar + Jira account once,
+ * Sync every connected Google Calendar + Jira + Notion account once
+ * (Notion accounts with no database picked yet are skipped — a
+ * manual sync tells the user to choose one),
  * sequentially (rate-limit friendly; one account's failure never
  * blocks the rest). No overlapping runs: a tick that fires while a
  * run is still going is skipped. Logs counts only — no user ids,
@@ -387,6 +392,10 @@ export async function runScheduledSync(
       if (record.needsReconnect) {
         summary.skipped += 1;
         summary.needsReconnect += 1;
+        continue;
+      }
+      if (provider.id === 'notion' && !record.notionDatabaseId) {
+        summary.skipped += 1;
         continue;
       }
       const user = users.find((u) => u.id === record.userId);

@@ -6,7 +6,15 @@
 // Colours match packages/shared/src/theme.ts and src/styles.css.
 
 import { invoke } from '@tauri-apps/api/core';
-import { todayKey, type Task } from './api';
+import {
+  countdownLabel,
+  nearestCountdown,
+  pinnedNote,
+  todayKey,
+  type Countdown,
+  type Note,
+  type Task,
+} from './api';
 import duckPeek from './assets/duck-peek3.png';
 import { isTauri } from './external';
 
@@ -79,7 +87,11 @@ function loadDuck(): Promise<HTMLImageElement | null> {
   });
 }
 
-async function renderWallpaperPng(tasks: Task[]): Promise<Uint8Array> {
+async function renderWallpaperPng(
+  tasks: Task[],
+  notes: Note[] = [],
+  countdowns: Countdown[] = [],
+): Promise<Uint8Array> {
   const { width, height } = wallpaperSize();
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -126,6 +138,34 @@ async function renderWallpaperPng(tasks: Task[]): Promise<Uint8Array> {
     padX,
     y,
   );
+
+  // Nearest countdown + pinned note, one line each, when present. The
+  // task card below starts after them (gridTop follows `y`).
+  const countdown = nearestCountdown(countdowns);
+  if (countdown) {
+    y += Math.round(30 * u);
+    ctx.fillStyle = YELLOW;
+    ctx.font = `600 ${Math.round(18 * u)}px ${FONT}`;
+    ctx.fillText(
+      truncate(
+        ctx,
+        `${countdown.title} · ${countdownLabel(countdown.targetDate)}`,
+        width - padX * 2 - 160 * u,
+      ),
+      padX,
+      y,
+    );
+  }
+  const pinned = pinnedNote(notes);
+  if (pinned) {
+    y += Math.round(30 * u);
+    ctx.fillStyle = WHITE;
+    ctx.font = `500 ${Math.round(18 * u)}px ${FONT}`;
+    const pinnedText = [pinned.title, pinned.body.replace(/\s+/g, ' ').trim()]
+      .filter(Boolean)
+      .join(' — ');
+    ctx.fillText(truncate(ctx, pinnedText, width - padX * 2 - 160 * u), padX, y);
+  }
 
   const duck = await loadDuck();
   if (duck) {
@@ -199,11 +239,15 @@ async function renderWallpaperPng(tasks: Task[]): Promise<Uint8Array> {
  * command. Throws a user-readable Error in browser dev mode or when the
  * desktop environment could not be updated.
  */
-export async function setWallpaper(tasks: Task[]): Promise<WallpaperResult> {
+export async function setWallpaper(
+  tasks: Task[],
+  notes: Note[] = [],
+  countdowns: Countdown[] = [],
+): Promise<WallpaperResult> {
   if (!isTauri()) {
     throw new Error('Desktop wallpaper needs the YoloDay desktop app.');
   }
-  const png = await renderWallpaperPng(tasks);
+  const png = await renderWallpaperPng(tasks, notes, countdowns);
   try {
     return await invoke<WallpaperResult>('set_wallpaper', {
       image: Array.from(png),
