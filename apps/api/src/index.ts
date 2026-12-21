@@ -1,6 +1,6 @@
 import app from './app';
-import { connectMongo, mongoConfigured } from './db';
-import { startSyncScheduler } from './integrationSync';
+import { connectMongo, mongoConfigured } from './config/db';
+import { startSyncScheduler } from './services/integrationSync';
 
 const port = Number(process.env.PORT) || 4000;
 

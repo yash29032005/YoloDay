@@ -1,0 +1,131 @@
+import { randomUUID } from 'crypto';
+import { isDateKey } from './tasks';
+
+/**
+ * Canonical note model shared by every surface (shape below).
+ * An invalid/missing note date becomes null.
+ */
+
+export const NOTE_TITLE_MAX = 200;
+export const NOTE_BODY_MAX = 10_000;
+
+export interface Note {
+  id: string;
+  title: string;
+  body: string;
+  /** Local day key, YYYY-MM-DD, or null for an undated note. */
+  date: string | null;
+  pinned: boolean;
+  /** Epoch milliseconds. */
+  createdAt: number;
+  /** Epoch milliseconds. */
+  updatedAt: number;
+}
+
+function normalizeId(raw: unknown): string {
+  if (typeof raw === 'string' && raw.trim()) return raw.trim().slice(0, 128);
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return randomUUID();
+}
+
+/** Epoch-ms timestamp; null when `raw` carries no usable time. */
+function parseEpochMs(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    // Epoch seconds (pre-2001 in ms) -> ms.
+    return raw < 1e11 ? Math.round(raw * 1000) : Math.round(raw);
+  }
+  if (typeof raw === 'string' && raw) {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
+/**
+ * createdAt falls back to `now`; updatedAt falls back to createdAt (an entry
+ * never claims to be edited before it existed by default).
+ */
+function normalizeTimestamps(
+  raw: Record<string, unknown>,
+  now: number,
+): { createdAt: number; updatedAt: number } {
+  const createdAt = parseEpochMs(raw.createdAt ?? raw.created_at) ?? now;
+  const updatedAt = parseEpochMs(raw.updatedAt ?? raw.updated_at) ?? createdAt;
+  return { createdAt, updatedAt };
+}
+
+function normalizeTitle(raw: unknown, max: number): string {
+  return typeof raw === 'string' ? raw.trim().slice(0, max) : '';
+}
+
+/**
+ * Normalize one raw note. Returns null when neither title nor body has
+ * non-whitespace content (callers decide: PUT rejects, stored-data reads
+ * drop).
+ */
+export function normalizeNote(raw: unknown, now: number = Date.now()): Note | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const n = raw as Record<string, unknown>;
+  const title = normalizeTitle(n.title, NOTE_TITLE_MAX);
+  const body = typeof n.body === 'string' ? n.body.slice(0, NOTE_BODY_MAX) : '';
+  if (!title && !body.trim()) return null;
+  return {
+    id: normalizeId(n.id),
+    title,
+    body,
+    // Invalid/missing date -> null, documented in the module header.
+    date: isDateKey(n.date) ? n.date : null,
+    pinned: n.pinned === true,
+    ...normalizeTimestamps(n, now),
+  };
+}
+
+export interface NormalizeResult<T> {
+  items: T[];
+  /** First invalid entry index, or -1. */
+  invalidIndex: number;
+  /** Field that made that entry invalid, or null. */
+  invalidField: string | null;
+}
+
+function normalizeList<T extends { id: string }>(
+  raw: unknown[],
+  normalizeOne: (entry: unknown) => T | null,
+  invalidFieldOf: (entry: unknown) => string,
+): NormalizeResult<T> {
+  const byId = new Map<string, T>();
+  const order: string[] = [];
+  let invalidIndex = -1;
+  let invalidField: string | null = null;
+  raw.forEach((entry, i) => {
+    const item = normalizeOne(entry);
+    if (!item) {
+      if (invalidIndex === -1) {
+        invalidIndex = i;
+        invalidField = invalidFieldOf(entry);
+      }
+      return;
+    }
+    // Dedupe by id: last write wins, first position kept.
+    if (!byId.has(item.id)) order.push(item.id);
+    byId.set(item.id, item);
+  });
+  return {
+    items: order.map((id) => byId.get(id) as T),
+    invalidIndex,
+    invalidField,
+  };
+}
+
+/** Normalize a note list; see module header for the rules. Pure. */
+export function normalizeNotes(
+  raw: unknown[],
+  now: number = Date.now(),
+): { notes: Note[]; invalidIndex: number; invalidField: string | null } {
+  const { items, invalidIndex, invalidField } = normalizeList(
+    raw,
+    (entry) => normalizeNote(entry, now),
+    () => 'title',
+  );
+  return { notes: items, invalidIndex, invalidField };
+}

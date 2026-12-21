@@ -167,12 +167,12 @@ async function login(email) {
 try {
   // Unit: encryption roundtrip, task migration, provider mappers,
   // dedupe merge, result page — via the built modules.
-  const integrationsMod = await import('../dist/integrations.js');
-  const tasksMod = await import('../dist/tasks.js');
-  const notesMod = await import('../dist/notes.js');
-  const tagsMod = await import('../dist/tags.js');
-  const pageMod = await import('../dist/resultPage.js');
-  const hooksMod = await import('../dist/hooks.js');
+  const integrationsMod = await import('../dist/services/integrations.js');
+  const tasksMod = await import('../dist/models/tasks.js');
+  const notesMod = await import('../dist/models/notes.js');
+  const tagsMod = await import('../dist/models/tags.js');
+  const pageMod = await import('../dist/utils/resultPage.js');
+  const hooksMod = await import('../dist/services/hooks.js');
   const sampleTokens = {
     accessToken: 'access-123', refreshToken: 'refresh-456',
     expiresAt: null, scope: 'x', accountLabel: 'a@example.com',
@@ -864,8 +864,8 @@ try {
   }
   // Scheduler: interval parsing, per-user isolation, no overlap,
   // needs-reconnect accounts skipped, counts-only summary.
-  const syncMod = await import('../dist/integrationSync.js');
-  const redisMod = await import('../dist/redisCache.js');
+  const syncMod = await import('../dist/services/integrationSync.js');
+  const redisMod = await import('../dist/services/redisCache.js');
   check('sync interval parsing: default 60, 0 disables, clamp, invalid->60',
     syncMod.parseSyncIntervalMinutes({}) === 60 &&
     syncMod.parseSyncIntervalMinutes({ SYNC_INTERVAL_MINUTES: '0' }) === 0 &&

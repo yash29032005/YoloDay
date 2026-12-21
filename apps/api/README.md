@@ -13,6 +13,22 @@ are redirected to the website pricing page → ₹99 lifetime via Razorpay
 (account-wise, not per-app; pay-first, no trial) → max **1 mobile +
 1 desktop** device per account → tasks/profile sync through this API.
 
+
+## Code structure
+
+```
+src/
+  index.ts          entry: DB connect, listen, sync scheduler
+  app.ts            Express app composition
+  routes/           mount order (raw-body routes before parsers)
+  controllers/      HTTP handlers per domain (auth, tasks, integrations, …)
+  middleware/       auth (JWT), CORS, 404/error handling
+  models/           schemas + normalization + store (Mongo/JSON)
+  services/         auth, payments, integrations, sync, webhook, Slack
+  config/           env/URLs, Mongo connection
+  utils/            validation, HTTP helpers, result page
+```
+
 ## Run
 
 ```bash
@@ -462,7 +478,7 @@ once), `DELETE /api/webhook` revoke.
 | POST | `/api/payments/razorpay/verify` | Bearer | `{ razorpay_order_id, razorpay_payment_id, razorpay_signature }` — verifies HMAC-SHA256(`order_id\|payment_id`, key secret), marks lifetime (`source: "razorpay"`). Known orders must belong to the caller; a payment already claimed by another account is rejected (replay protection). |
 | POST | `/api/payments/razorpay/webhook` | signature | Raw-body `x-razorpay-signature` verified against `RAZORPAY_WEBHOOK_SECRET`. `payment.captured` / `order.paid` credit `notes.userId`. Point the Razorpay dashboard webhook at `https://<api-host>/api/payments/razorpay/webhook` with those two events. |
 
-Signature helpers are exported for tests from `src/razorpay.ts`
+Signature helpers are exported for tests from `src/services/razorpay.ts`
 (`verifyRazorpayCheckoutSignature`, `verifyRazorpayWebhookSignature`,
 re-exported from `src/app.ts`).
 
