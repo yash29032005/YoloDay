@@ -512,6 +512,19 @@ function noteInitials(note: Note): string {
     .map((w) => w[0]?.toUpperCase()).join('') || 'N';
 }
 
+/** Deterministic subtle tint for a note card, from the tag palette. */
+function noteTint(note: Note): string {
+  let hash = 0;
+  for (const ch of note.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return TAG_COLORS[TAG_COLOR_KEYS[hash % TAG_COLOR_KEYS.length]];
+}
+
+/** Preview lines by content length, so cards vary in height. */
+function notePreviewLines(note: Note): number {
+  const len = note.body.trim().length;
+  return len > 220 ? 7 : len > 120 ? 5 : len > 45 ? 3 : 2;
+}
+
 function shortDate(key: string): string {
   return parseDateKey(key).toLocaleDateString('en-IN', {
     day: 'numeric', month: 'short', year: 'numeric',
@@ -4096,16 +4109,18 @@ export default function App() {
               {countdowns.length === 0 ? (
                 <p className="muted small">No countdowns.</p>
               ) : (
-                sortCountdowns(countdowns).map((countdown) => (
-                  <button key={countdown.id} type="button" className="countdown-row"
-                    onClick={() => setCountdownEditor({ countdown })}>
-                    <span className="countdown-meta">
+                <div className="countdown-grid">
+                  {sortCountdowns(countdowns).map((countdown) => (
+                    <button key={countdown.id} type="button" className="countdown-card"
+                      onClick={() => setCountdownEditor({ countdown })}>
                       <span className="countdown-title">{countdown.title}</span>
-                      <span className="muted small">{shortDate(countdown.targetDate)}</span>
-                    </span>
-                    <span className="countdown-pill">{countdownLabel(countdown.targetDate)}</span>
-                  </button>
-                ))
+                      <span className="countdown-card-foot">
+                        <span className="muted small">{shortDate(countdown.targetDate)}</span>
+                        <span className="countdown-pill">{countdownLabel(countdown.targetDate)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
               )}
             </section>
 
@@ -4120,25 +4135,40 @@ export default function App() {
               {notes.length === 0 ? (
                 <p className="muted small">No notes.</p>
               ) : (
-                sortNotes(notes).map((note) => (
-                  <div key={note.id} className="note-row">
-                    <button type="button"
-                      className={note.pinned ? 'pin-btn pin-on' : 'pin-btn'}
-                      aria-label={note.pinned ? `Unpin ${note.title || 'note'}` : `Pin ${note.title || 'note'}`}
-                      title={note.pinned ? 'Unpin' : 'Pin'}
-                      onClick={() => togglePin(note)}>
-                      <PinIcon filled={note.pinned} />
-                    </button>
-                    <button type="button" className="note-main"
-                      onClick={() => setNoteEditor({ note })}>
-                      <span className="note-title-row">
-                        <span className="note-title">{note.title || 'Untitled'}</span>
-                        {note.date && <span className="muted small">{shortDate(note.date)}</span>}
-                      </span>
-                      {note.body && <span className="note-body muted">{note.body}</span>}
-                    </button>
-                  </div>
-                ))
+                <div className="notes-grid">
+                  {sortNotes(notes).map((note) => {
+                    const tint = noteTint(note);
+                    return (
+                      <article key={note.id} className="note-card"
+                        style={{ background: `linear-gradient(160deg, ${tint}1f, ${tint}0a 55%, transparent), var(--surface)`, borderColor: `${tint}33` }}>
+                        <div className="note-card-head">
+                          <span className="note-tile" aria-hidden="true"
+                            style={{ background: `${tint}26`, color: tint, borderColor: `${tint}40` }}>
+                            {noteInitials(note)}
+                          </span>
+                          <button type="button"
+                            className={note.pinned ? 'pin-btn pin-on' : 'pin-btn'}
+                            aria-label={note.pinned ? `Unpin ${note.title || 'note'}` : `Pin ${note.title || 'note'}`}
+                            title={note.pinned ? 'Unpin' : 'Pin'}
+                            onClick={() => togglePin(note)}>
+                            <PinIcon filled={note.pinned} />
+                          </button>
+                        </div>
+                        <button type="button" className="note-card-main"
+                          onClick={() => setNoteEditor({ note })}>
+                          <span className="note-title">{note.title || 'Untitled'}</span>
+                          {note.body && (
+                            <span className="note-body muted"
+                              style={{ WebkitLineClamp: notePreviewLines(note) }}>
+                              {note.body}
+                            </span>
+                          )}
+                          {note.date && <span className="note-card-date">{shortDate(note.date)}</span>}
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
               )}
             </section>
           </>

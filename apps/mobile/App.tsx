@@ -1167,6 +1167,31 @@ function noteInitials(note: Note): string {
   return initials || 'N';
 }
 
+/** Deterministic subtle tint for a note card, from the tag palette. */
+function noteTint(note: Note): string {
+  let hash = 0;
+  for (const ch of note.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return TAG_COLORS[TAG_COLOR_KEYS[hash % TAG_COLOR_KEYS.length]];
+}
+
+/** Preview lines by content length, so cards vary in height. */
+function notePreviewLines(note: Note): number {
+  const len = note.body.trim().length;
+  return len > 180 ? 7 : len > 100 ? 5 : len > 40 ? 3 : 2;
+}
+
+/** Split notes into two masonry columns, balancing estimated heights. */
+function noteColumns(notes: Note[]): [Note[], Note[]] {
+  const cols: [Note[], Note[]] = [[], []];
+  const heights = [0, 0];
+  for (const note of notes) {
+    const i = heights[0] <= heights[1] ? 0 : 1;
+    cols[i].push(note);
+    heights[i] += 90 + notePreviewLines(note) * 18;
+  }
+  return cols;
+}
+
 /** Whole days from `fromKey` to `toKey` (negative = `toKey` is past). */
 function daysBetween(fromKey: string, toKey: string): number {
   const ms = parseDateKey(toKey).getTime() - parseDateKey(fromKey).getTime();
@@ -6287,34 +6312,32 @@ export default function App() {
               <Text style={styles.smallBtnPrimaryText}>+ {t.addCountdown}</Text>
             </Pressable>
           </View>
-          <View style={styles.dayCard}>
-            {sortedCountdowns.length === 0 ? (
+          {sortedCountdowns.length === 0 ? (
+            <View style={styles.dayCard}>
               <Text style={styles.empty}>{t.noCountdowns}</Text>
-            ) : (
-              sortedCountdowns.map((cd, i) => {
+            </View>
+          ) : (
+            <View style={styles.countdownGrid}>
+              {sortedCountdowns.map((cd) => {
                 const diff = daysBetween(todayKey, cd.targetDate);
                 return (
                   <Pressable
                     key={cd.id}
                     onPress={() => openCountdownEditor(cd)}
-                    style={({ pressed }) => [
-                      styles.noteRow,
-                      i > 0 && styles.taskDivider,
-                      pressed && styles.rowPressed,
-                    ]}
+                    style={({ pressed }) => [styles.countdownCard, pressed && styles.rowPressed]}
                   >
-                    <View style={styles.taskBody}>
-                      <Text style={styles.taskText} numberOfLines={1}>{cd.title}</Text>
+                    <Text style={styles.taskText} numberOfLines={2}>{cd.title}</Text>
+                    <View style={styles.countdownCardFoot}>
                       <Text style={styles.taskSource}>{formatShortDay(lang, cd.targetDate)}</Text>
+                      <Text style={[styles.countdownWhen, diff < 0 && styles.countdownPast]}>
+                        {countdownWhen(t, diff)}
+                      </Text>
                     </View>
-                    <Text style={[styles.countdownWhen, diff < 0 && styles.countdownPast]}>
-                      {countdownWhen(t, diff)}
-                    </Text>
                   </Pressable>
                 );
-              })
-            )}
-          </View>
+              })}
+            </View>
+          )}
 
           <View style={styles.notesSectionHeader}>
             <Text style={styles.sectionLabel}>{t.notes}</Text>
@@ -6326,42 +6349,61 @@ export default function App() {
               <Text style={styles.smallBtnPrimaryText}>+ {t.addNote}</Text>
             </Pressable>
           </View>
-          <View style={styles.dayCard}>
-            {sortedNotes.length === 0 ? (
+          {sortedNotes.length === 0 ? (
+            <View style={styles.dayCard}>
               <Text style={styles.empty}>{t.noNotes}</Text>
-            ) : (
-              sortedNotes.map((note, i) => (
-                <View key={note.id} style={[styles.noteRow, i > 0 && styles.taskDivider]}>
-                  <Pressable
-                    onPress={() => openNoteEditor(note)}
-                    style={({ pressed }) => [styles.taskBody, pressed && styles.rowPressed]}
-                  >
-                    <Text style={styles.taskText} numberOfLines={1}>
-                      {note.title.trim() || note.body.trim()}
-                    </Text>
-                    {note.title.trim() && note.body.trim() ? (
-                      <Text style={styles.noteBodyPreview} numberOfLines={2}>{note.body.trim()}</Text>
-                    ) : null}
-                    {note.date ? (
-                      <Text style={styles.taskSource}>{formatShortDay(lang, note.date)}</Text>
-                    ) : null}
-                  </Pressable>
-                  <Pressable
-                    onPress={() => togglePinNote(note)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: note.pinned }}
-                    accessibilityLabel={note.pinned ? t.unpin : t.pin}
-                    style={[styles.pinBtn, note.pinned && styles.pinBtnOn]}
-                  >
-                    <Text style={[styles.pinBtnText, note.pinned && styles.pinBtnTextOn]}>
-                      {note.pinned ? t.pinned : t.pin}
-                    </Text>
-                  </Pressable>
+            </View>
+          ) : (
+            <View style={styles.notesGrid}>
+              {noteColumns(sortedNotes).map((column, colIndex) => (
+                <View key={colIndex} style={styles.notesColumn}>
+                  {column.map((note) => {
+                    const tint = noteTint(note);
+                    return (
+                      <Pressable
+                        key={note.id}
+                        onPress={() => openNoteEditor(note)}
+                        style={({ pressed }) => [
+                          styles.noteCard,
+                          { backgroundColor: `${tint}14`, borderColor: `${tint}33` },
+                          pressed && styles.rowPressed,
+                        ]}
+                      >
+                        <View style={styles.noteCardHead}>
+                          <View style={[styles.noteTile, { backgroundColor: `${tint}26`, borderColor: `${tint}40` }]}>
+                            <Text style={[styles.noteTileText, { color: tint }]}>{noteInitials(note)}</Text>
+                          </View>
+                          <Pressable
+                            onPress={() => togglePinNote(note)}
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: note.pinned }}
+                            accessibilityLabel={note.pinned ? t.unpin : t.pin}
+                            style={[styles.pinBtn, note.pinned && styles.pinBtnOn]}
+                          >
+                            <Text style={[styles.pinBtnText, note.pinned && styles.pinBtnTextOn]}>
+                              {note.pinned ? t.pinned : t.pin}
+                            </Text>
+                          </Pressable>
+                        </View>
+                        <Text style={styles.noteCardTitle} numberOfLines={2}>
+                          {note.title.trim() || note.body.trim()}
+                        </Text>
+                        {note.title.trim() && note.body.trim() ? (
+                          <Text style={styles.noteBodyPreview} numberOfLines={notePreviewLines(note)}>
+                            {note.body.trim()}
+                          </Text>
+                        ) : null}
+                        {note.date ? (
+                          <Text style={styles.noteCardDate}>{formatShortDay(lang, note.date)}</Text>
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
                 </View>
-              ))
-            )}
-          </View>
+              ))}
+            </View>
+          )}
         </ScrollView>
       )}
 
@@ -7792,6 +7834,26 @@ function makeStyles(c: Palette) {
     notesSectionHeaderEnd: { justifyContent: 'flex-end' },
     noteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
     noteBodyPreview: { fontSize: 13, lineHeight: 18, color: c.muted },
+    notesGrid: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+    notesColumn: { flex: 1, gap: 10 },
+    noteCard: {
+      borderRadius: 10, borderWidth: 1, padding: 12, gap: 5,
+    },
+    noteCardHead: {
+      flexDirection: 'row', alignItems: 'center',
+      justifyContent: 'space-between', marginBottom: 5,
+    },
+    noteCardTitle: { fontSize: 15, fontWeight: '600', lineHeight: 20, color: c.text },
+    noteCardDate: { fontSize: 12, color: c.faint, marginTop: 3 },
+    countdownGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    countdownCard: {
+      width: '48.5%', borderRadius: 10, borderWidth: 1,
+      borderColor: c.border, backgroundColor: c.card, padding: 12, gap: 14,
+    },
+    countdownCardFoot: {
+      flexDirection: 'row', alignItems: 'center',
+      justifyContent: 'space-between', gap: 8, marginTop: 'auto',
+    },
     countdownWhen: { fontSize: 13, fontWeight: '600', color: c.yellow },
     countdownPast: { color: c.faint },
     pinBtn: {
