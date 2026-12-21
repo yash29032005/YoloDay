@@ -4044,6 +4044,7 @@ export default function App() {
               </div>
             )}
           </div>
+          <div className="nav-separator" aria-hidden="true" />
           <button type="button" aria-current={view === 'settings' ? 'page' : undefined}
             className={view === 'settings' ? 'nav active' : 'nav'}
             onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('settings'); }}>
