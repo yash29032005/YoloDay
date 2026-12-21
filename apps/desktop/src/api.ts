@@ -368,6 +368,22 @@ export function parseIntegrations(body: unknown): Integration[] {
   return out;
 }
 
+export interface WebhookStatus {
+  enabled: boolean;
+  tokenHint: string | null;
+  lastUsedAt: string | null;
+}
+
+function parseWebhookStatus(body: unknown): WebhookStatus {
+  const o = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const w = (o.webhook && typeof o.webhook === 'object' ? o.webhook : o) as Record<string, unknown>;
+  return {
+    enabled: w.enabled === true,
+    tokenHint: typeof w.tokenHint === 'string' ? w.tokenHint : null,
+    lastUsedAt: typeof w.lastUsedAt === 'string' ? w.lastUsedAt : null,
+  };
+}
+
 export const api = {
   // --- Browser (Google / GitHub) sign-in -----------------------------------
   // 1. Create a session, 2. open googleUrl/githubUrl in the system browser,
@@ -506,6 +522,24 @@ export const api = {
     const list = parseIntegrations(body);
     return { authUrl, integration: list.find((i) => i.provider === provider) ?? list[0] };
   },
+
+  // --- Generic webhook / API token (Settings) ------------------------------
+  webhookStatus: async (token: string): Promise<WebhookStatus> => {
+    const body = await request<Record<string, unknown>>('/api/webhook', { method: 'GET' }, token);
+    return parseWebhookStatus(body);
+  },
+
+  // Create or rotate; the raw token + URL come back only in this response.
+  createWebhook: async (token: string): Promise<{ url: string; webhook: WebhookStatus }> => {
+    const body = await request<Record<string, unknown>>(
+      '/api/webhook', { method: 'POST', body: JSON.stringify({}) }, token);
+    const url = typeof body?.url === 'string' ? body.url : '';
+    if (!url) throw new ApiError(0, 'The server did not return a webhook URL.');
+    return { url, webhook: parseWebhookStatus(body) };
+  },
+
+  revokeWebhook: async (token: string): Promise<WebhookStatus> =>
+    parseWebhookStatus(await request<Record<string, unknown>>('/api/webhook', { method: 'DELETE' }, token)),
 
   disconnectIntegration: (token: string, provider: string) =>
     request(`/api/integrations/${encodeURIComponent(provider)}`, { method: 'DELETE' }, token),

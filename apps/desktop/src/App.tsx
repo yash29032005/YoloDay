@@ -8,6 +8,7 @@ import {
   Task,
   User,
   WEB_URL,
+  WebhookStatus,
   addDaysKey,
   api,
   dateKey,
@@ -202,6 +203,11 @@ export default function App() {
   const [integrationBusy, setIntegrationBusy] = useState('');
   const [pendingIntegration, setPendingIntegration] = useState<string | null>(null);
   const [unconfigured, setUnconfigured] = useState<string[]>([]);
+  // Settings: generic webhook. The full URL exists only right after
+  // create/rotate (server stores a hash) — kept in memory, never persisted.
+  const [webhook, setWebhook] = useState<WebhookStatus | null>(null);
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [webhookBusy, setWebhookBusy] = useState('');
   const [syncStatus, setSyncStatus] = useState('');
   const [deviceConflict, setDeviceConflict] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1372,12 +1378,63 @@ export default function App() {
   useEffect(() => {
     if (view !== 'settings' || phase !== 'ready' || !token) return;
     void loadIntegrations();
+    void loadWebhook();
     const timer = setInterval(
       () => void loadIntegrations(),
       pendingIntegration ? 2000 : 5000,
     );
     return () => clearInterval(timer);
   }, [view, phase, token, pendingIntegration, loadIntegrations]);
+
+
+  const loadWebhook = useCallback(async () => {
+    const currentToken = tokenRef.current;
+    if (!currentToken || phaseRef.current !== 'ready') return;
+    try {
+      const status = await api.webhookStatus(currentToken);
+      if (tokenRef.current === currentToken) setWebhook(status);
+    } catch {
+      if (tokenRef.current === currentToken) setWebhook({ enabled: false, tokenHint: null, lastUsedAt: null });
+    }
+  }, []);
+
+  const createWebhook = async () => {
+    if (!token || webhookBusy) return;
+    setWebhookBusy('create');
+    try {
+      const { url, webhook: status } = await api.createWebhook(token);
+      setWebhookUrl(url);
+      setWebhook(status);
+      showToast(webhook?.enabled ? 'Webhook rotated — old URL stopped working.' : 'Webhook created — copy the URL now.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not create the webhook.', 'error');
+    } finally {
+      setWebhookBusy('');
+    }
+  };
+
+  const revokeWebhook = async () => {
+    if (!token || webhookBusy) return;
+    setWebhookBusy('revoke');
+    try {
+      setWebhook(await api.revokeWebhook(token));
+      setWebhookUrl('');
+      showToast('Webhook revoked.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not revoke the webhook.', 'error');
+    } finally {
+      setWebhookBusy('');
+    }
+  };
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} copied.`);
+    } catch {
+      showToast('Copy failed — select the text and copy manually.', 'error');
+    }
+  };
 
   const integrationName = (provider: string) =>
     INTEGRATION_DEFS.find((d) => d.provider === provider)?.name ?? provider;
@@ -2108,6 +2165,53 @@ export default function App() {
                   );
                 })}
               </div>
+            </section>
+
+
+            <section className="card settings-card">
+              <h2>Webhook &amp; API token</h2>
+              <p className="muted small">
+                One personal URL — any app can POST to it to add a task.
+                No OAuth, works with Slack, GitHub, Zapier, shortcuts, curl.
+              </p>
+              {webhook?.enabled ? (
+                <p className="muted small">
+                  Active · token …{webhook.tokenHint ?? ''}
+                  {webhook.lastUsedAt
+                    ? ` · Last used ${new Date(webhook.lastUsedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
+                    : ' · Not used yet'}
+                </p>
+              ) : (
+                <p className="muted small">{webhook === null ? 'Checking…' : 'Not created yet.'}</p>
+              )}
+              {webhookUrl && (
+                <>
+                  <p className="muted small">Copy it now — it won't be shown again.</p>
+                  <code className="webhook-code">{webhookUrl}</code>
+                  <code className="webhook-code">{`curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`}</code>
+                  <div className="integration-actions">
+                    <button className="connect" onClick={() => void copyText(webhookUrl, 'Webhook URL')}>Copy URL</button>
+                    <button className="connect" onClick={() => void copyText(`curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`, 'curl example')}>Copy curl</button>
+                  </div>
+                </>
+              )}
+              <div className="integration-actions">
+                <button className="connect" disabled={Boolean(webhookBusy) || webhook === null}
+                  onClick={() => void createWebhook()}>
+                  {webhookBusy === 'create' ? 'Working…' : webhook?.enabled ? 'Rotate token' : 'Create webhook'}
+                </button>
+                {webhook?.enabled && (
+                  <button className="connect" disabled={Boolean(webhookBusy)}
+                    onClick={() => void revokeWebhook()}>
+                    {webhookBusy === 'revoke' ? 'Revoking…' : 'Revoke'}
+                  </button>
+                )}
+              </div>
+              <p className="muted small">
+                Presets: Slack slash command <code>/yoloday buy milk tomorrow</code> or
+                workflow webhook · GitHub Actions step with curl · phone shortcut
+                POSTing plain text. JSON: {'{'}title, date, tags, source{'}'}.
+              </p>
             </section>
 
             <section className="card settings-card">

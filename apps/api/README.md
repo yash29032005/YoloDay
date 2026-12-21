@@ -296,6 +296,30 @@ provider's pair (+ the key) is set, it honestly reports
 `not_configured` in `GET /api/integrations`.
 
 
+## Generic webhook / API token
+
+Any tool can add a task with one personal URL — no per-app OAuth.
+Settings (desktop/mobile) → Webhook & API token → Create. The token
+is shown once (only its SHA-256 hash is stored); rotate/revoke anytime.
+
+```
+POST /api/hooks/<token>
+{"title":"Buy milk","date":"2026-12-22","tags":["home"],"source":"github","externalId":"gh-1"}
+```
+
+Also accepted: Slack slash-command form posts (`command` + `text`,
+e.g. `/yoloday buy milk tomorrow #home` — replies in Slack's
+ephemeral format; point the slash command's Request URL at the hook
+URL) and `text/plain` bodies (body = title). Trailing
+`today`/`tomorrow` and `#tags` in free text are parsed. Retries are
+safe: `(source, externalId)`, `Idempotency-Key` header, or Slack
+`trigger_id` dedupe instead of duplicating. Rate limit 60/min per
+token and per IP. New tasks broadcast realtime (SSE) like any edit.
+
+Management (Bearer auth): `GET /api/webhook` status (never returns
+the token), `POST /api/webhook` create/rotate (returns token + URL
+once), `DELETE /api/webhook` revoke.
+
 ## Payments (Razorpay, ₹99 lifetime)
 
 | Method | Path | Auth | Body / notes |

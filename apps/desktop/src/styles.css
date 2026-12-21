@@ -419,3 +419,10 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+.webhook-code {
+  display: block; width: 100%; box-sizing: border-box; overflow-x: auto;
+  white-space: nowrap; padding: 10px 12px; border-radius: 10px;
+  background: var(--black); border: 1px solid var(--border);
+  color: var(--white); font-size: 12px;
+}

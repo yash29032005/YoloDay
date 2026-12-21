@@ -137,6 +137,7 @@ const LEGACY_PROFILES_FILE = path.join(DATA_DIR, 'profiles.json');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations.json');
+const WEBHOOKS_FILE = path.join(DATA_DIR, 'webhooks.json');
 
 /** One provider connection. `encryptedTokens` is AES-256-GCM
  * ciphertext (integrations.ts) — never plaintext, never returned. */
@@ -443,6 +444,52 @@ const integrationsStore = new CollectionStore<IntegrationRecord[]>(
   },
 );
 
+/** One personal webhook token per user. Only the SHA-256 hash is
+ * stored; the raw token is shown once on create/rotate (hooks.ts). */
+export interface WebhookRecord {
+  /** userId (one webhook per account). */
+  id: string;
+  userId: string;
+  tokenHash: string;
+  /** Last 4 chars of the raw token, for display ("…ab12"). */
+  tokenHint: string;
+  createdAt: string;
+  rotatedAt: string | null;
+  lastUsedAt: string | null;
+}
+
+export function normalizeWebhookRecord(raw: any): WebhookRecord {
+  return {
+    id: raw.id ?? raw.userId,
+    userId: raw.userId,
+    tokenHash: raw.tokenHash,
+    tokenHint: raw.tokenHint ?? '',
+    createdAt: raw.createdAt,
+    rotatedAt: raw.rotatedAt ?? null,
+    lastUsedAt: raw.lastUsedAt ?? null,
+  };
+}
+
+const webhooksStore = new CollectionStore<WebhookRecord[]>(
+  WEBHOOKS_FILE,
+  async () => [],
+  (parsed) => (Array.isArray(parsed) ? parsed.map(normalizeWebhookRecord) : []),
+  {
+    fromMongo: async () => {
+      const db = await getDb();
+      if (!db) return [];
+      const docs = await db.collection('webhooks').find({}).toArray();
+      return docs.map((doc) => {
+        const { _id, ...rest } = doc as any;
+        return normalizeWebhookRecord({ id: rest.id ?? String(_id), ...rest });
+      });
+    },
+    toMongo: (records) => syncIdCollection('webhooks', records),
+  },
+);
+
+export const loadWebhooks = () => webhooksStore.load();
+export const saveWebhooks = () => webhooksStore.save();
 export const loadIntegrations = () => integrationsStore.load();
 export const saveIntegrations = () => integrationsStore.save();
 export const loadUsers = () => usersStore.load();

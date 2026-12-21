@@ -1132,6 +1132,50 @@ try {
     rmSync(dataDir2, { recursive: true, force: true });
   }
 
+
+  // Generic webhook + API token
+  const hookStatus0 = await call('GET', '/api/webhook', { token: tokenA });
+  check('webhook initially disabled', hookStatus0.json.webhook.enabled === false);
+  const hookCreate = await call('POST', '/api/webhook', { token: tokenA, body: {} });
+  const hookToken = hookCreate.json.token;
+  check('webhook create returns token+url once',
+    hookCreate.status === 200 && hookToken.startsWith('ydwh_') &&
+    hookCreate.json.url === `${API_PUBLIC_URL}/api/hooks/${hookToken}`);
+  const hookStatus1 = await call('GET', '/api/webhook', { token: tokenA });
+  check('webhook status hides raw token',
+    hookStatus1.json.webhook.enabled === true &&
+    !JSON.stringify(hookStatus1.json).includes(hookToken));
+  const hookJson = await call('POST', `/api/hooks/${hookToken}`, {
+    body: { title: 'From webhook', tags: 'work, urgent', source: 'github', externalId: 'gh-1' },
+  });
+  check('hook JSON creates task with source+tags',
+    hookJson.status === 201 && hookJson.json.task.title === 'From webhook' &&
+    hookJson.json.task.source === 'github' && hookJson.json.task.tags.includes('urgent'));
+  const hookDupe = await call('POST', `/api/hooks/${hookToken}`, {
+    body: { title: 'From webhook', source: 'github', externalId: 'gh-1' },
+  });
+  check('hook retry deduped by externalId', hookDupe.status === 200 && hookDupe.json.deduped === true);
+  const hookSlack = await call('POST', `/api/hooks/${hookToken}`, {
+    raw: new URLSearchParams({ command: '/yoloday', text: 'Buy milk tomorrow #home', trigger_id: 'trg-1', user_name: 'yash' }).toString(),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  });
+  check('hook Slack slash form adds task + ephemeral reply',
+    hookSlack.status === 200 && hookSlack.json.response_type === 'ephemeral' &&
+    hookSlack.json.text.includes('Buy milk'));
+  const hookText = await call('POST', `/api/hooks/${hookToken}`, {
+    raw: 'Plain text task', headers: { 'Content-Type': 'text/plain' },
+  });
+  check('hook text/plain creates task', hookText.status === 201 && hookText.json.task.title === 'Plain text task');
+  const hookBad = await call('POST', '/api/hooks/ydwh_invalidinvalidinvalidinvalidinvalid1', { body: { title: 'x' } });
+  check('hook invalid token 401', hookBad.status === 401);
+  const hookRotate = await call('POST', '/api/webhook', { token: tokenA, body: {} });
+  check('webhook rotate issues new token', hookRotate.json.rotated === true && hookRotate.json.token !== hookToken);
+  const hookOld = await call('POST', `/api/hooks/${hookToken}`, { body: { title: 'old' } });
+  check('rotated-out token rejected', hookOld.status === 401);
+  const hookRevoke = await call('DELETE', '/api/webhook', { token: tokenA });
+  const hookGone = await call('POST', `/api/hooks/${hookRotate.json.token}`, { body: { title: 'gone' } });
+  check('webhook revoke disables hook', hookRevoke.json.webhook.enabled === false && hookGone.status === 401);
+
   // Legacy profile API still works; entitlement not client-settable
   const prof = await call('POST', '/api/profile', { body: { name: 'Legacy', language: 'hi' } });
   check('legacy profile create 201 + deviceToken', prof.status === 201 && typeof prof.json.deviceToken === 'string');

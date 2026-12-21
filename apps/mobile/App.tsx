@@ -9,6 +9,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -208,6 +209,21 @@ const STRINGS = {
     moreTasks: '+{count} more',
     syncIntegrations: 'Sync integrations',
     integrationsNote: 'Connect a service to bring its items into your day.',
+    webhook: 'Webhook & API token',
+    webhookNote: 'One personal URL — any app can POST to it to add a task. Slack, GitHub, Zapier, shortcuts, curl.',
+    webhookCreate: 'Create webhook',
+    webhookRotate: 'Rotate token',
+    webhookRevoke: 'Revoke',
+    webhookActive: 'Active · token …{hint}',
+    webhookNotCreated: 'Not created yet.',
+    webhookCopyNow: "Copy it now — it won't be shown again.",
+    webhookCopyUrl: 'Copy / share URL',
+    webhookCopyCurl: 'Copy curl',
+    webhookCreated: 'Webhook created — copy the URL now.',
+    webhookRotated: 'Webhook rotated — old URL stopped working.',
+    webhookRevoked: 'Webhook revoked.',
+    webhookFailed: 'Webhook action failed. Try again.',
+    webhookPresets: 'Presets: Slack /yoloday buy milk tomorrow · GitHub Actions curl · phone shortcut plain text.',
     connect: 'Connect',
     disconnect: 'Disconnect',
     syncNow: 'Sync now',
@@ -371,6 +387,21 @@ const STRINGS = {
     moreTasks: '+{count} और',
     syncIntegrations: 'सिंक एकीकरण',
     integrationsNote: 'सेवा जोड़कर उसके आइटम अपने दिन में लाएँ।',
+    webhook: 'वेबहुक और API टोकन',
+    webhookNote: 'एक व्यक्तिगत URL — कोई भी ऐप कार्य जोड़ने के लिए POST कर सकता है। Slack, GitHub, Zapier, शॉर्टकट, curl।',
+    webhookCreate: 'वेबहुक बनाएँ',
+    webhookRotate: 'टोकन बदलें',
+    webhookRevoke: 'रद्द करें',
+    webhookActive: 'सक्रिय · टोकन …{hint}',
+    webhookNotCreated: 'अभी नहीं बना है।',
+    webhookCopyNow: 'अभी कॉपी करें — फिर नहीं दिखेगा।',
+    webhookCopyUrl: 'URL कॉपी / साझा करें',
+    webhookCopyCurl: 'curl कॉपी करें',
+    webhookCreated: 'वेबहुक बना — URL अभी कॉपी करें।',
+    webhookRotated: 'वेबहुक बदला — पुराना URL बंद हो गया।',
+    webhookRevoked: 'वेबहुक रद्द हो गया।',
+    webhookFailed: 'वेबहुक विफल रहा। फिर प्रयास करें।',
+    webhookPresets: 'प्रीसेट: Slack /yoloday buy milk tomorrow · GitHub Actions curl · फ़ोन शॉर्टकट सादा टेक्स्ट।',
     connect: 'जोड़ें',
     disconnect: 'हटाएँ',
     syncNow: 'अभी सिंक करें',
@@ -970,6 +1001,10 @@ export default function App() {
   const [integrationsBusy, setIntegrationsBusy] = useState<string | null>(null);
   const [integrationsError, setIntegrationsError] = useState<string | null>(null);
   const [integrationsUnavailable, setIntegrationsUnavailable] = useState(false);
+  // Generic webhook: full URL only in memory right after create/rotate.
+  const [webhook, setWebhook] = useState<{ enabled: boolean; tokenHint: string | null } | null>(null);
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [webhookBusy, setWebhookBusy] = useState(false);
   const integrationsRef = useRef<IntegrationState[]>(integrations);
   const connectPollRef = useRef(0);
   const loaded = useRef(false);
@@ -1577,7 +1612,7 @@ export default function App() {
 
   // Fresh integration status every time Settings opens.
   useEffect(() => {
-    if (page === 'settings' && authState === 'ready') void loadIntegrations();
+    if (page === 'settings' && authState === 'ready') { void loadIntegrations(); void loadWebhook(); }
     // loadIntegrations reads refs/state setters only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, authState]);
@@ -2117,6 +2152,71 @@ export default function App() {
     } catch {
       setIntegrationsError(networkError);
       return null;
+    }
+  };
+
+
+  const loadWebhook = async () => {
+    const token = tokenRef.current;
+    if (!token) return;
+    try {
+      const { status, data } = await apiFetch('/api/webhook', { token });
+      if (tokenRef.current !== token) return;
+      if (status >= 200 && status < 300 && data?.webhook) {
+        setWebhook({ enabled: data.webhook.enabled === true, tokenHint: data.webhook.tokenHint ?? null });
+      } else {
+        setWebhook({ enabled: false, tokenHint: null });
+      }
+    } catch {
+      setWebhook({ enabled: false, tokenHint: null });
+    }
+  };
+
+  const createWebhook = async () => {
+    const token = tokenRef.current;
+    if (!token || webhookBusy) return;
+    setWebhookBusy(true);
+    try {
+      const { status, data } = await apiFetch('/api/webhook', { method: 'POST', body: {}, token });
+      if (status < 200 || status >= 300 || typeof data?.url !== 'string') {
+        showToast(friendlyApiError(data, t.webhookFailed), 'error');
+        return;
+      }
+      setWebhookUrl(data.url);
+      setWebhook({ enabled: true, tokenHint: data.webhook?.tokenHint ?? null });
+      showToast(data.rotated ? t.webhookRotated : t.webhookCreated);
+    } catch {
+      showToast(networkError, 'error');
+    } finally {
+      setWebhookBusy(false);
+    }
+  };
+
+  const revokeWebhook = async () => {
+    const token = tokenRef.current;
+    if (!token || webhookBusy) return;
+    setWebhookBusy(true);
+    try {
+      const { status, data } = await apiFetch('/api/webhook', { method: 'DELETE', token });
+      if (status < 200 || status >= 300) {
+        showToast(friendlyApiError(data, t.webhookFailed), 'error');
+        return;
+      }
+      setWebhook({ enabled: false, tokenHint: null });
+      setWebhookUrl('');
+      showToast(t.webhookRevoked);
+    } catch {
+      showToast(networkError, 'error');
+    } finally {
+      setWebhookBusy(false);
+    }
+  };
+
+  const shareWebhookText = async (text: string) => {
+    try {
+      await Share.share({ message: text });
+    } catch {
+      // Share sheet dismissed — nothing to do.
     }
   };
 
@@ -3197,6 +3297,55 @@ export default function App() {
             <Text style={styles.integrationsError}>{integrationsError}</Text>
           ) : null}
 
+
+          <Section label={t.webhook} styles={styles}>
+            <View style={styles.webhookBox}>
+              <Text style={styles.integrationStatus}>{t.webhookNote}</Text>
+              <Text style={styles.integrationStatus}>
+                {webhook === null
+                  ? '…'
+                  : webhook.enabled
+                    ? t.webhookActive.replace('{hint}', webhook.tokenHint ?? '')
+                    : t.webhookNotCreated}
+              </Text>
+              {webhookUrl ? (
+                <>
+                  <Text style={styles.integrationStatus}>{t.webhookCopyNow}</Text>
+                  <Text selectable style={styles.webhookCode}>{webhookUrl}</Text>
+                  <Text selectable style={styles.webhookCode}>
+                    {`curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`}
+                  </Text>
+                  <View style={styles.integrationBtns}>
+                    <Pressable onPress={() => void shareWebhookText(webhookUrl)}
+                      style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, pressed && styles.pressed]}>
+                      <Text style={styles.smallBtnPrimaryText}>{t.webhookCopyUrl}</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void shareWebhookText(`curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`)}
+                      style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}>
+                      <Text style={styles.smallBtnText}>{t.webhookCopyCurl}</Text>
+                    </Pressable>
+                  </View>
+                </>
+              ) : null}
+              <View style={styles.integrationBtns}>
+                <Pressable onPress={() => void createWebhook()} disabled={webhookBusy || webhook === null}
+                  style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, (pressed || webhookBusy) && styles.pressed]}>
+                  <Text style={styles.smallBtnPrimaryText}>
+                    {webhookBusy ? '…' : webhook?.enabled ? t.webhookRotate : t.webhookCreate}
+                  </Text>
+                </Pressable>
+                {webhook?.enabled ? (
+                  <Pressable onPress={() => void revokeWebhook()} disabled={webhookBusy}
+                    style={({ pressed }) => [styles.smallBtn, (pressed || webhookBusy) && styles.pressed]}>
+                    <Text style={styles.smallBtnText}>{t.webhookRevoke}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Text style={styles.integrationStatus}>{t.webhookPresets}</Text>
+            </View>
+          </Section>
+
           <Section label={t.notifications} styles={styles}>
             <Row styles={styles} title={t.morning} right={<Toggle styles={styles} on={settings.morningSummary} onPress={() => flip('morningSummary')} />} />
             <Row styles={styles} title={t.reminders} last right={<Toggle styles={styles} on={settings.reminders} onPress={() => flip('reminders')} />} />
@@ -3785,6 +3934,12 @@ function makeStyles(c: Palette) {
     integrationText: { flex: 1, gap: 2 },
     integrationStatus: { fontSize: 13, color: c.muted },
     integrationBtns: { flexDirection: 'row', gap: 8 },
+    webhookBox: { paddingVertical: 14, gap: 10 },
+    webhookCode: {
+      fontSize: 12, lineHeight: 17, color: c.text, backgroundColor: c.bg,
+      borderWidth: 1, borderColor: c.border, borderRadius: 10,
+      paddingHorizontal: 12, paddingVertical: 10, overflow: 'hidden',
+    },
     integrationsError: {
       fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow, marginHorizontal: 4,
     },
