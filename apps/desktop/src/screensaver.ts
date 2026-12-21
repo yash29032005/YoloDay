@@ -76,8 +76,9 @@ export function saveScreensaverOverlayPrefs(prefs: ScreensaverOverlayPrefs): voi
 /**
  * Milliseconds since the last user input in this session, from the system
  * (GNOME Mutter IdleMonitor / freedesktop ScreenSaver via Rust). Returns
- * null when no system source answers — the caller falls back to an in-app
- * activity timer, which only sees input inside YoloDay.
+ * null when no system source answers — the caller must not auto-show the
+ * screensaver then, because an in-app timer cannot see activity in other
+ * apps and would fire while the user is actively working.
  */
 export async function getSystemIdleMs(): Promise<number | null> {
   if (!isTauri()) return null;

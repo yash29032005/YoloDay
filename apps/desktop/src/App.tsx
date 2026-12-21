@@ -595,6 +595,12 @@ export default function App() {
   // glitching, right after the user unlocks.
   const prevIdleMs = useRef<number | null>(null);
   const suppressOverlayUntil = useRef(0);
+  // After any dismiss, require a fresh full delay of continuous idle
+  // before showing again — never re-fire from the previous idle stretch.
+  const rearmAfterDismissAt = useRef(0);
+  const debugScreensaver =
+    typeof localStorage !== 'undefined' &&
+    localStorage.getItem('yoloday.debugScreensaver') === '1';
   const overlayPrefsRef = useRef(overlayPrefs);
   overlayPrefsRef.current = overlayPrefs;
 
@@ -648,6 +654,9 @@ export default function App() {
     overlayOpen.current = false;
     overlayByIdle.current = false;
     lastActivityAt.current = Date.now();
+    rearmAfterDismissAt.current =
+      Date.now() + overlayPrefsRef.current.minutes * 60_000;
+    prevIdleMs.current = null;
     setBrowserOverlayOpen(false);
     await hideScreensaverWindow();
   }, []);
@@ -672,6 +681,9 @@ export default function App() {
             overlayOpen.current = false;
             overlayByIdle.current = false;
             lastActivityAt.current = Date.now();
+            rearmAfterDismissAt.current =
+              Date.now() + overlayPrefsRef.current.minutes * 60_000;
+            prevIdleMs.current = null;
           }),
         ]);
         if (cancelled) offs.forEach((off) => off());
@@ -720,6 +732,19 @@ export default function App() {
       try {
         const systemIdle = await getSystemIdleMs();
         if (cancelled) return;
+        // In the desktop app, only system idle counts. An in-app timer
+        // cannot see activity in other apps, so falling back to it made
+        // the screensaver fire every delay while the user was actively
+        // working elsewhere. No system source = never auto-show (the
+        // Settings note explains); browser dev preview keeps the timer.
+        if (systemIdle == null && isTauri()) {
+          setIdleSource((prev) => (prev === 'app' ? prev : 'app'));
+          prevIdleMs.current = null;
+          if (debugScreensaver) {
+            console.debug('[screensaver] no system idle source; not showing');
+          }
+          return;
+        }
         const idleMs =
           systemIdle ?? Math.max(0, Date.now() - lastActivityAt.current);
         setIdleSource((prev) => {
@@ -729,6 +754,21 @@ export default function App() {
         const threshold = overlayPrefsRef.current.minutes * 60_000;
         const prevIdle = prevIdleMs.current;
         const now = Date.now();
+        if (debugScreensaver) {
+          console.debug(
+            `[screensaver] idle=${idleMs}ms prev=${prevIdle} threshold=${threshold} open=${overlayOpen.current}`,
+          );
+        }
+        // Any idle decrease means the user was active: the countdown
+        // restarts fully from the new idle value.
+        if (prevIdle != null && idleMs < prevIdle - 1_500) {
+          lastActivityAt.current = now - idleMs;
+          if (overlayOpen.current && overlayByIdle.current && idleMs < 2_000) {
+            void hideOverlay();
+          }
+          prevIdleMs.current = idleMs;
+          return;
+        }
 
         // Activity resumed after a long idle stretch — this is also what
         // unlocking looks like (idle collapses to near zero while the
@@ -761,7 +801,11 @@ export default function App() {
             prevIdle != null &&
             prevIdle < threshold &&
             idleMs < threshold + 15_000;
-          if (crossed && now >= suppressOverlayUntil.current) {
+          if (
+            crossed &&
+            now >= suppressOverlayUntil.current &&
+            now >= rearmAfterDismissAt.current
+          ) {
             void showOverlay(true);
           }
         }
@@ -1552,11 +1596,8 @@ export default function App() {
             <section className="card settings-card">
               <h2>YoloDay screensaver</h2>
               <p className="muted small">
-                A fullscreen YoloDay screen with the time and today's open
-                tasks, shown when this computer is idle. Move the mouse or
-                press a key to dismiss. GNOME's lock screen blurs the
-                wallpaper, so tasks there aren't readable — this is the
-                readable one. It does not lock your session.
+                Fullscreen tasks when this computer is idle. Move the mouse
+                or press a key to dismiss.
               </p>
               <label className="wallpaper-toggle">
                 <input
@@ -1601,20 +1642,12 @@ export default function App() {
                 </button>
               </div>
               <p className="muted small">
-                For this screensaver instead of a blank/locked screen, open
-                GNOME Screen Lock settings and set Blank Screen Delay to
-                Never (or longer than the YoloDay delay above) and turn
-                Automatic Screen Lock off. If you keep GNOME locking, set
-                the YoloDay delay shorter than GNOME's blank delay —
-                otherwise GNOME blanks/locks first and the screensaver
-                can't show until you unlock. Lock-when-idle and blank
-                timing stay in GNOME Settings — YoloDay doesn't duplicate
-                them.
+                Keep GNOME Blank Screen Delay longer than this, or off.
               </p>
               {idleSource === 'app' && overlayPrefs.on && (
                 <p className="muted small">
-                  System idle detection isn't available here, so YoloDay can
-                  only see inactivity inside its own window.
+                  System idle detection isn't available here, so the
+                  screensaver won't auto-show. Preview still works.
                 </p>
               )}
               {overlayStatus && (

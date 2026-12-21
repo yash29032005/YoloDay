@@ -12,8 +12,9 @@
 //!   `gdbus call org.gnome.Mutter.IdleMonitor.GetIdletime` returns ms.
 //! * KDE / other desktops exposing the freedesktop screensaver interface:
 //!   `org.freedesktop.ScreenSaver.GetSessionIdleTime` returns seconds.
-//! When neither answers, the command returns `None` and the frontend falls
-//! back to an in-app activity timer (only sees input inside YoloDay).
+//! When neither answers, the command returns `None` and the frontend does
+//! not auto-show the screensaver (an in-app timer cannot see activity in
+//! other apps, so it would fire while the user is actively working).
 //!
 //! The overlay is a normal (if fullscreen, always-on-top) window: it does
 //! not lock the session and cannot cover the GNOME lock screen, the login
@@ -100,7 +101,7 @@ fn linux_idle_time_ms() -> Option<u64> {
     // GNOME: Mutter IdleMonitor, returns milliseconds.
     if let Some(ms) = gdbus_idle_call(
         "org.gnome.Mutter.IdleMonitor",
-        "/org/gnome/Mutter/IdleMonitor",
+        "/org/gnome/Mutter/IdleMonitor/Core",
         "org.gnome.Mutter.IdleMonitor.GetIdletime",
     ) {
         return Some(ms);
