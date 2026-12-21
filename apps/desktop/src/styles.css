@@ -1142,3 +1142,90 @@ select:disabled { opacity: 0.55; cursor: default; }
   .main { padding: 32px 0 48px; }
   .head h1 { font-size: 28px; }
 }
+
+/* Task time: chip beside the title, detail-modal picker, lock surfaces */
+.task-time {
+  flex-shrink: 0; display: inline-flex; align-items: center;
+  padding: 2px 7px; border-radius: 4px; white-space: nowrap;
+  border: 1px solid rgba(247, 215, 116, 0.35);
+  background: rgba(247, 215, 116, 0.12); color: var(--yellow);
+  font-size: 11px; font-weight: 600; line-height: 1.5;
+  font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.task-time:hover { filter: brightness(1.25); }
+.task-time-done { opacity: 0.55; }
+.cal-task .task-time { font-size: 10px; padding: 1px 5px; }
+.modal-time { display: inline-flex; align-items: center; gap: 10px; }
+.modal-row input[type='time'] {
+  padding: 8px 11px; color: var(--white); background: var(--black);
+  border: 1px solid var(--border); border-radius: 6px; outline: none;
+  color-scheme: dark; font-variant-numeric: tabular-nums;
+}
+.modal-row input[type='time']:focus { border-color: var(--yellow); }
+.modal-clear {
+  background: none; border: 0; color: var(--muted); cursor: pointer;
+  font-size: 13px; font-weight: 500; padding: 4px 2px;
+}
+.modal-clear:hover { color: var(--white); text-decoration: underline; text-underline-offset: 3px; }
+.screensaver-task-time {
+  flex-shrink: 0; color: var(--yellow); font-weight: 700;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.screensaver-task-done .screensaver-task-time { color: var(--muted); opacity: 0.7; }
+
+/* Sidebar tree (VSCode-style experiment): Notes/Tags expand to children.
+   Chevron column is shared by every row (spacer on plain rows) so the
+   nav icons stay aligned; children sit behind a faint guide line. */
+.nav { padding-left: 2px; }
+/* 12px + the nav row's 8px gap = the 20px chevron column. */
+.nav-chevron-spacer { width: 12px; flex-shrink: 0; }
+.nav-row { display: flex; align-items: center; border-radius: 6px; }
+.nav-row:hover { background: var(--hover); }
+.nav-row-active { background: var(--active); }
+.nav-row .nav { flex: 1; min-width: 0; width: auto; }
+.nav-row .nav:hover, .nav-row .nav.active { background: transparent; }
+.nav-chevron {
+  width: 20px; min-height: 29px; flex-shrink: 0; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; border-radius: 6px;
+  color: var(--faint); cursor: pointer;
+}
+.nav-chevron:hover { color: var(--white); }
+.nav-chevron-icon {
+  display: inline-flex; line-height: 0;
+  transform: rotate(-90deg); transition: transform 0.15s ease;
+}
+.nav-chevron-icon svg { width: 12px; height: 12px; }
+.nav-chevron-open { transform: rotate(0deg); }
+@media (prefers-reduced-motion: reduce) { .nav-chevron-icon { transition: none; } }
+.side-children {
+  display: flex; flex-direction: column; gap: 1px;
+  margin: 1px 0 4px 17px; padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.side-child {
+  display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0;
+  min-height: 27px; padding: 3px 7px; border: 0; border-radius: 6px;
+  background: transparent; color: rgba(255, 255, 255, 0.78);
+  font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer;
+}
+.side-child:hover { background: var(--hover); color: var(--white); }
+.side-child-active { background: var(--active); color: var(--white); font-weight: 600; }
+.side-child-label {
+  flex: 1; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.side-note-avatar {
+  flex-shrink: 0; width: 20px; height: 20px; border-radius: 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(247, 215, 116, 0.14); color: var(--yellow);
+  font-size: 9.5px; font-weight: 700; letter-spacing: 0.02em;
+}
+.side-tag-dot { width: 8px; height: 8px; margin: 0 6px; }
+.side-child-spacer { width: 20px; flex-shrink: 0; }
+.side-child-count {
+  flex-shrink: 0; font-size: 11.5px; color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.side-child-more { color: var(--muted); }
+.side-child-muted { color: var(--faint); }

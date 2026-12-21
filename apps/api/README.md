@@ -118,7 +118,7 @@ Mobile flow: open
 | POST | `/api/devices` | Bearer | `{ id, platform: "mobile"\|"desktop", name, replace? }` → `201 { device, devices }`. A different device of the same platform → `409 { code: "DEVICE_LIMIT", existing }`; resend with `replace: true` to switch. Same `id` refreshes `lastSeenAt`. |
 | DELETE | `/api/devices/:id` | Bearer | → `{ devices }` |
 | GET | `/api/tasks` | Bearer | `{ tasks, updatedAt }` (`updatedAt: null` before first sync) |
-| PUT | `/api/tasks` | Bearer | `{ tasks, updatedAt, originDeviceId?, originConnectionId? }` last-write-wins: a write older than the stored `updatedAt` returns the stored copy with `conflict: true` (200, no realtime broadcast); otherwise stores, broadcasts `tasks-updated` to the account's other stream subscribers, and returns `conflict: false`. Tasks use the canonical model `{ id, title, done, date: "YYYY-MM-DD", tags: string[], createdAt: epoch-ms, source?, externalId? }` (max 5000): the API normalizes on read and write — legacy `box` migrates to `tags: [box]` (when tags is empty), missing/invalid `date` becomes today in the user's timezone, ISO `createdAt` becomes epoch ms, unknown fields are dropped, duplicates by `id` or `(source, externalId)` collapse (last wins), and a task without a title is `400 VALIDATION`. Origin ids may also be sent as `x-device-id` / `x-connection-id` headers (body wins); invalid/absent values are ignored, so older clients are unaffected. |
+| PUT | `/api/tasks` | Bearer | `{ tasks, updatedAt, originDeviceId?, originConnectionId? }` last-write-wins: a write older than the stored `updatedAt` returns the stored copy with `conflict: true` (200, no realtime broadcast); otherwise stores, broadcasts `tasks-updated` to the account's other stream subscribers, and returns `conflict: false`. Tasks use the canonical model `{ id, title, done, date: "YYYY-MM-DD", time: "HH:mm" | null, tags: string[], createdAt: epoch-ms, source?, externalId? }` (`time` is a 24h local start time; `null` = all-day; invalid values normalize to `null`) (max 5000): the API normalizes on read and write — legacy `box` migrates to `tags: [box]` (when tags is empty), missing/invalid `date` becomes today in the user's timezone, ISO `createdAt` becomes epoch ms, unknown fields are dropped, duplicates by `id` or `(source, externalId)` collapse (last wins), and a task without a title is `400 VALIDATION`. Origin ids may also be sent as `x-device-id` / `x-connection-id` headers (body wins); invalid/absent values are ignored, so older clients are unaffected. |
 | GET | `/api/notes` | Bearer | `{ notes, updatedAt }` (`updatedAt: null` before first sync) |
 | PUT | `/api/notes` | Bearer | `{ notes, updatedAt?, originDeviceId?, originConnectionId? }` — same last-write-wins contract as `PUT /api/tasks` (stale write → stored copy + `conflict: true`, 200, no broadcast; otherwise stores, broadcasts `notes-updated`, returns `conflict: false`). Note model `{ id, title, body, date: "YYYY-MM-DD" \| null, pinned, createdAt: epoch-ms, updatedAt: epoch-ms }` (max 1000): at least one of `title`/`body` must be non-empty (else `400 VALIDATION` naming the index), `title` is trimmed/truncated to 200 chars, `body` truncated to 10000 (otherwise preserved as-is), a missing/invalid `date` normalizes to `null` (never a 400), `pinned` is true only for boolean `true`, ISO timestamps become epoch ms, unknown fields are dropped, duplicates by `id` collapse (last wins). Origin ids/headers as for tasks. |
 | GET | `/api/countdowns` | Bearer | `{ countdowns, updatedAt }` (`updatedAt: null` before first sync) |
@@ -226,7 +226,7 @@ set.
 | PUT | `/api/integrations/:provider/options` | Bearer | `{ options: {...partial} }` → `{ ok, provider, options, integration }`. Partial merge; unknown keys dropped; bad boolean/enum/type → `400 INVALID_OPTIONS`. Works before connecting; connect-only providers accept a `{}` no-op; unknown provider → `404`. |
 | GET | `/api/integrations/notion/databases` | Bearer | Databases shared with the Notion connection → `{ databases: [{ id, name }], selectedDatabaseId, selectedDatabaseName }`. Not connected → `409 NOT_CONNECTED`. |
 | PUT | `/api/integrations/notion/database` | Bearer | `{ databaseId }` → stores the pick (verified against the live database list; name taken from Notion). Not shared → `409 NOTION_NOT_SHARED`. |
-| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/tags follow the source. → `{ ok, provider, imported, updated, skipped, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
+| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/time/tags follow the source. → `{ ok, provider, imported, updated, skipped, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
 
 **Per-user options.** Each status object carries `options`, always
 fully defaulted: Jira `{ assignedToMeOnly: true, orderBy:
@@ -334,7 +334,8 @@ calendar by default (`rangeDays: 7` reads today + the next 6 days,
 each event dated by its start day; `includeAllDay: false` skips
 all-day events; user's timezone day bounds, recurring events
 expanded, cancelled/declined skipped) → tasks `{ date: <event
-day>, tags: ["calendar"], source: "google-calendar", externalId:
+day>, time: <start HH:mm in the user's timezone, null for all-day
+events>, tags: ["calendar"], source: "google-calendar", externalId:
 <event id> }`.
 
 **Jira sync** runs JQL built from the user's options — by default
@@ -343,7 +344,7 @@ day>, tags: ["calendar"], source: "google-calendar", externalId:
 `projectFilter` adds `project IN (...)` with keys sanitized to
 `[A-Za-z0-9_-]`, `includeDone: true` drops the Done exclusion and
 imports done issues as done tasks, `orderBy: "updated"` orders by
-updated DESC; `"sla"`/`"due"` order by due ASC) (max 500 issues) → tasks `{ title: "<KEY>: <summary>", date: duedate or today, tags: ["jira", <priority lowercased>?], source: "jira", externalId: <issue key> }`.
+updated DESC; `"sla"`/`"due"` order by due ASC) (max 500 issues) → tasks `{ title: "<KEY>: <summary>", date: duedate or today, time: <due/SLA-breach HH:mm when it falls on that date, else null>, tags: ["jira", <priority lowercased>?], source: "jira", externalId: <issue key> }`.
 SLA (Jira Service Management): the SLA custom-field id differs per
 instance, so set `JIRA_SLA_FIELD_ID=customfield_xxxxx` to read it
 exactly; otherwise sync requests `*all` fields and scans
@@ -359,7 +360,8 @@ Manual sync before picking returns `409
 NOTION_DATABASE_NOT_SELECTED`; the hourly job skips unpicked
 accounts; disconnect deletes the record and stops the job. Pages
 need a title property and a due/deadline/date property → tasks
-`{ date: due date, tags: ["notion", <Tags multi-select>?], source:
+`{ date: due date, time: <HH:mm when the date property carries a
+time, else null>, tags: ["notion", <Tags multi-select>?], source:
 "notion", externalId: <page id> }` (max 1000 pages). Undated,
 archived, and done/completed (checkbox or status) pages are
 skipped — unless `includeUndated` (undated pages dated today)
@@ -417,7 +419,7 @@ your app:
 
 User flow: Settings → Integrations → Slack **Connect** installs
 YoloDay into their workspace and links the installer automatically.
-Any workspace member runs `/yoloday buy milk tomorrow #home`:
+Any workspace member runs `/yoloday buy milk tomorrow 6pm #home` (trailing `today`/`tomorrow`, a clock time like `6pm`/`18:30`, and `#tags` are parsed):
 linked members get an ephemeral "Added to YoloDay" reply and the
 task syncs realtime; unlinked members get a one-time link code
 (15 min, hashed at rest, single-use, attempt-capped) to enter in
@@ -441,14 +443,16 @@ is shown once (only its SHA-256 hash is stored); rotate/revoke anytime.
 
 ```
 POST /api/hooks/<token>
-{"title":"Buy milk","date":"2026-12-22","tags":["home"],"source":"github","externalId":"gh-1"}
+{"title":"Buy milk","date":"2026-12-22","time":"18:00","tags":["home"],"source":"github","externalId":"gh-1"}
 ```
 
 Also accepted: Slack slash-command form posts (`command` + `text`,
 replies in Slack's ephemeral format) as a single-user fallback —
 the proper multi-user path is the Slack app above with Request URL
 `/api/slack/command` — and `text/plain` bodies (body = title). Trailing
-`today`/`tomorrow` and `#tags` in free text are parsed. Retries are
+`today`/`tomorrow`, a clock time (`6pm`, `at 6:30pm`, `18:30`) and
+`#tags` in free text are parsed; an explicit JSON `time` (`"HH:mm"`)
+wins over a parsed one. Retries are
 safe: `(source, externalId)`, `Idempotency-Key` header, or Slack
 `trigger_id` dedupe instead of duplicating. Rate limit 60/min per
 token and per IP. New tasks broadcast realtime (SSE) like any edit.

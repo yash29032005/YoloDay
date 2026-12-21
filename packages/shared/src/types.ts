@@ -5,6 +5,8 @@ export interface Task {
   title: string;
   box: TaskBox;
   done: boolean;
+  /** Local start time, 24h HH:mm; null = all-day. */
+  time: string | null;
   createdAt: number;
 }
 

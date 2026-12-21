@@ -5,7 +5,14 @@ import {
   randomBytes,
   timingSafeEqual,
 } from 'crypto';
-import { Task, todayInTimezone, zonedDayRange, isDateKey } from './tasks';
+import {
+  Task,
+  todayInTimezone,
+  timeInTimezone,
+  zonedDayRange,
+  isDateKey,
+  isTimeKey,
+} from './tasks';
 import {
   GoogleCalendarIntegrationOptions,
   JiraIntegrationOptions,
@@ -838,6 +845,36 @@ export async function ensureFreshTokens(
   return { tokens: tokensFromResponse(data, tokens), changed: true };
 }
 
+// --- Imported date/time mapping ---
+
+/**
+ * Split a provider date/datetime string into the task { date, time }
+ * pair. Date-only -> time null (all-day). A datetime with an offset
+ * (or Z) is an instant: converted to `timezone` when given, else
+ * taken as written. A naive datetime (no offset) is a wall time and
+ * is taken as written. Null when unusable.
+ */
+function dateTimeParts(
+  raw: unknown,
+  timezone?: string,
+): { date: string; time: string | null } | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const value = raw.trim();
+  const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/);
+  if (!match) return isDateKey(value) ? { date: value, time: null } : null;
+  if (!isDateKey(match[1]) || !isTimeKey(match[2])) return null;
+  if (match[3] && timezone) {
+    const instant = new Date(value);
+    if (!Number.isNaN(instant.getTime())) {
+      return {
+        date: todayInTimezone(timezone, instant),
+        time: timeInTimezone(timezone, instant),
+      };
+    }
+  }
+  return { date: match[1], time: match[2] };
+}
+
 // --- Google Calendar sync ---
 
 function addDaysToDateKey(dateKey: string, days: number): string {
@@ -848,10 +885,13 @@ function addDaysToDateKey(dateKey: string, days: number): string {
 /**
  * Map one Calendar event to a task, dated by the event's start day
  * (in `timezone` for timed events; all-day events carry a plain
- * date). An event that started before `today` but is still running
- * (multi-day) is dated today, never in the past. All-day events
- * (start.date, no dateTime) are skipped when includeAllDay is
- * false. Exported for smoke tests.
+ * date). Timed events carry their start time as HH:mm in
+ * `timezone` (as written when no timezone is given); all-day
+ * events have time null. An event that started before `today` but
+ * is still running (multi-day) is dated today, never in the past,
+ * with time null — its start time belongs to the earlier day.
+ * All-day events (start.date, no dateTime) are skipped when
+ * includeAllDay is false. Exported for smoke tests.
  */
 export function googleEventToTask(
   event: any,
@@ -871,15 +911,18 @@ export function googleEventToTask(
     typeof event.start?.dateTime === 'string' ? event.start.dateTime : null;
   if (allDayDate && !startDateTime && opts.includeAllDay === false) return null;
   let date = today;
-  if (startDateTime && !Number.isNaN(Date.parse(startDateTime))) {
-    date = opts.timezone
-      ? todayInTimezone(opts.timezone, new Date(startDateTime))
-      : startDateTime.slice(0, 10);
-    if (!isDateKey(date)) date = today;
+  let time: string | null = null;
+  const startParts = startDateTime ? dateTimeParts(startDateTime, opts.timezone) : null;
+  if (startParts) {
+    date = startParts.date;
+    time = startParts.time;
   } else if (allDayDate) {
     date = allDayDate;
   }
-  if (date < today) date = today; // still-running multi-day event
+  if (date < today) {
+    date = today; // still-running multi-day event
+    time = null;
+  }
   const title =
     typeof event.summary === 'string' && event.summary.trim()
       ? event.summary.trim().slice(0, 500)
@@ -889,6 +932,7 @@ export function googleEventToTask(
     title,
     done: false,
     date,
+    time,
     tags: ['calendar'],
     createdAt: Date.now(),
     source: 'google-calendar',
@@ -1006,7 +1050,7 @@ export async function fetchGoogleCalendarTasks(
  * Returns 'sla-breached' | 'sla-at-risk' (≤4h left) | 'sla' | null.
  * Exported for smoke tests.
  */
-export function jiraSlaTag(fields: Record<string, any>): string | null {
+function jiraSlaCandidates(fields: Record<string, any>): any[] {
   const candidates: any[] = [];
   const configured = process.env.JIRA_SLA_FIELD_ID?.trim();
   if (configured && fields[configured] != null) candidates.push(fields[configured]);
@@ -1015,7 +1059,11 @@ export function jiraSlaTag(fields: Record<string, any>): string | null {
       candidates.push(value);
     }
   }
-  for (const value of candidates) {
+  return candidates;
+}
+
+export function jiraSlaTag(fields: Record<string, any>): string | null {
+  for (const value of jiraSlaCandidates(fields)) {
     const ongoing = value?.ongoingCycle;
     const completed = Array.isArray(value?.completedCycles) ? value.completedCycles : [];
     if (!ongoing && !completed.length) continue;
@@ -1033,8 +1081,35 @@ export function jiraSlaTag(fields: Record<string, any>): string | null {
   return null;
 }
 
-/** Map one Jira issue to a task. Exported for smoke tests. */
-export function jiraIssueToTask(issue: any, today: string): Task | null {
+/**
+ * The ongoing SLA cycle's breach datetime (ISO string), when the
+ * SLA field carries one. Exported for smoke tests.
+ */
+export function jiraSlaBreachTime(fields: Record<string, any>): string | null {
+  for (const value of jiraSlaCandidates(fields)) {
+    const breach = value?.ongoingCycle?.breachTime;
+    if (typeof breach === 'string' && breach.trim()) return breach.trim();
+    // A completed-only SLA has no upcoming deadline to surface.
+    if (value?.ongoingCycle || (Array.isArray(value?.completedCycles) && value.completedCycles.length)) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Map one Jira issue to a task. `duedate` is normally date-only
+ * (time null); when an instance returns a full datetime its time
+ * is used (converted to `timezone` when given). Otherwise the SLA
+ * breach time is used, but only when it falls on the task's date —
+ * a breach on another day must not invent a time for this one.
+ * Exported for smoke tests.
+ */
+export function jiraIssueToTask(
+  issue: any,
+  today: string,
+  opts: { timezone?: string } = {},
+): Task | null {
   if (!issue?.key) return null;
   const fields = issue.fields && typeof issue.fields === 'object' ? issue.fields : {};
   const summary =
@@ -1054,11 +1129,19 @@ export function jiraIssueToTask(issue: any, today: string): Task | null {
     statusCategory?.key === 'done' ||
     (typeof statusCategory?.name === 'string' &&
       statusCategory.name.trim().toLowerCase() === 'done');
+  const due = dateTimeParts(fields.duedate, opts.timezone);
+  const date = due?.date ?? today;
+  let time = due?.time ?? null;
+  if (!time) {
+    const breach = dateTimeParts(jiraSlaBreachTime(fields), opts.timezone);
+    if (breach?.time && breach.date === date) time = breach.time;
+  }
   return {
     id: `jira:${String(issue.key)}`,
     title: `${String(issue.key)}: ${summary}`.slice(0, 500),
     done,
-    date: isDateKey(fields.duedate) ? fields.duedate : today,
+    date,
+    time,
     tags,
     createdAt: Date.now(),
     source: 'jira',
@@ -1163,7 +1246,7 @@ export async function fetchJiraTasks(
       throw new IntegrationError(502, 'PROVIDER_ERROR', `Jira sync failed (${status}).`);
     }
     for (const issue of Array.isArray(data.issues) ? data.issues : []) {
-      const task = jiraIssueToTask(issue, today);
+      const task = jiraIssueToTask(issue, today, { timezone });
       if (task) tasks.push(task);
     }
     nextPageToken =
@@ -1277,7 +1360,11 @@ const NOTION_DONE = /^(done|completed|complete|finished|closed)$/i;
 /**
  * Map one Notion database page to a task. Title = the title
  * property; date = the due/deadline/date property (first date
- * property otherwise). Archived pages are always skipped. By
+ * property otherwise). A start with a time component becomes the
+ * task time: offset-bearing values are converted to `timezone`
+ * when given (date moves with it), naive values are taken as
+ * written; date-only starts have time null. Archived pages are
+ * always skipped. By
  * default undated pages and done/completed pages (checkbox or
  * status) are skipped too — an undated backlog page must not land
  * on today unasked; options.includeUndated imports undated pages
@@ -1290,6 +1377,8 @@ export function notionPageToTask(
     options?: Partial<NotionIntegrationOptions> | null;
     /** YYYY-MM-DD for undated pages (user's today); UTC if omitted. */
     today?: string;
+    /** User timezone for converting offset-bearing start times. */
+    timezone?: string;
   } = {},
 ): Task | null {
   if (!page?.id || page.archived === true || page.in_trash === true) return null;
@@ -1322,11 +1411,13 @@ export function notionPageToTask(
     dateEntries.find(([name]) => /due|deadline/i.test(name)) ??
     dateEntries.find(([name]) => /date/i.test(name)) ??
     dateEntries[0];
-  const start = dueEntry?.[1]?.date?.start;
-  let date = typeof start === 'string' ? start.slice(0, 10) : '';
+  const startParts = dateTimeParts(dueEntry?.[1]?.date?.start, opts.timezone);
+  let date = startParts?.date ?? '';
+  let time = startParts?.time ?? null;
   if (!isDateKey(date)) {
     if (!options.includeUndated) return null;
     date = isDateKey(opts.today) ? opts.today : todayInTimezone('UTC');
+    time = null;
   }
   const tags = ['notion'];
   const tagsEntry = entries.find(
@@ -1343,6 +1434,7 @@ export function notionPageToTask(
     title: title.slice(0, 500),
     done,
     date,
+    time,
     tags,
     createdAt: Date.now(),
     source: 'notion',
@@ -1365,6 +1457,8 @@ export async function fetchNotionTasks(
     options?: Partial<NotionIntegrationOptions> | null;
     /** User's today (YYYY-MM-DD) for options.includeUndated. */
     today?: string;
+    /** User timezone for converting offset-bearing start times. */
+    timezone?: string;
   } = {},
 ): Promise<Task[]> {
   const provider = resolveProvider('notion') as IntegrationProvider;
@@ -1393,7 +1487,11 @@ export async function fetchNotionTasks(
     );
     if (status < 200 || status >= 300) throw notionError(status, data, 'sync');
     for (const result of Array.isArray(data.results) ? data.results : []) {
-      const task = notionPageToTask(result, { options: opts.options, today: opts.today });
+      const task = notionPageToTask(result, {
+        options: opts.options,
+        today: opts.today,
+        timezone: opts.timezone,
+      });
       if (task) tasks.push(task);
     }
     cursor =

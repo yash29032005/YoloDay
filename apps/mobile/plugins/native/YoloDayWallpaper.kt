@@ -60,7 +60,8 @@ object YoloDayWallpaper {
 // ---------------------------------------------------------------------
 // Wallpaper rendering: black background, top ~35% left empty for the
 // lock-screen clock, then date + today's tasks (done included, ticked
-// and dimmed) as one flat list with coloured tag chips.
+// and dimmed) as one flat list, timed first, with a time chip and
+// coloured tag chips after the title.
 // ---------------------------------------------------------------------
 
 fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bitmap {
@@ -175,75 +176,90 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
             } else {
                 canvas.drawRoundRect(box, 4f * density, 4f * density, checkboxPaint)
             }
-            // Coloured tag chips like the app: tinted pill, colour dot,
-            // name (no '#'). Measure chips first so the title truncates
-            // around them; if chips would crowd out the title, drop to
-            // one chip, then none, rather than squeezing the title away.
-            // Done tasks' chips render dimmed with the title.
+            // Time chip (light-yellow, e.g. "6:00 PM") then coloured tag
+            // chips like the app: tinted pill, colour dot, name (no '#').
+            // Measure chips first so the title truncates around them; the
+            // time chip always stays, tag chips drop to one, then none,
+            // rather than squeezing the title away. Done tasks' chips
+            // render dimmed with the title.
+            val timeLabel = YoloDayTasks.formatTimeLabel(task.time)
             fun chipLabel(tag: YoloDayTasks.Tag): String =
                 ellipsize(tag.name, tagPaint, 72f * density)
             fun chipsFor(maxTags: Int): List<Pair<YoloDayTasks.Tag, String>> =
                 task.tags.take(maxTags).map { it to chipLabel(it) }
+            fun pillWidth(label: String, withDot: Boolean): Float =
+                chipPadX * 2 + tagPaint.measureText(label) +
+                    if (withDot) dotRadius * 2 + dotGap else 0f
             fun chipsWidth(chips: List<Pair<YoloDayTasks.Tag, String>>): Float =
-                chips.sumOf {
-                    (chipPadX * 2 + dotRadius * 2 + dotGap +
-                        tagPaint.measureText(it.second)).toDouble()
-                }.toFloat() +
+                chips.sumOf { pillWidth(it.second, withDot = true).toDouble() }
+                    .toFloat() +
                     if (chips.isEmpty()) 0f else chipGap * chips.size
+            val timeChipWidth =
+                if (timeLabel == null) 0f else pillWidth(timeLabel, withDot = false) + chipGap
             var chips = chipsFor(2)
-            if (chipsWidth(chips) > taskTextWidth * 0.45f) chips = chipsFor(1)
-            if (chipsWidth(chips) > taskTextWidth * 0.45f) chips = emptyList()
+            if (timeChipWidth + chipsWidth(chips) > taskTextWidth * 0.45f) chips = chipsFor(1)
+            if (timeChipWidth + chipsWidth(chips) > taskTextWidth * 0.45f) chips = emptyList()
             val titlePaint = if (task.done) doneTaskPaint else taskPaint
-            val titleWidth = taskTextWidth - chipsWidth(chips)
+            val titleWidth = taskTextWidth - timeChipWidth - chipsWidth(chips)
             val titleText = ellipsize(task.title, titlePaint, titleWidth)
             canvas.drawText(titleText, taskTextX, y, titlePaint)
             var chipX = taskTextX + titlePaint.measureText(titleText) + chipGap
             val chipTop = y - chipHeight + 4f * density
-            for ((tag, label) in chips) {
-                val hex = YoloDayTasks.tagColorHex(tag)
-                val base = Color.parseColor(hex)
-                val width = chipPadX * 2 + dotRadius * 2 + dotGap +
-                    tagPaint.measureText(label)
-                val pill = RectF(chipX, chipTop, chipX + width, chipTop + chipHeight)
-                val alphaScale = if (task.done) 0.55f else 1f
+            val alphaScale = if (task.done) 0.55f else 1f
+            // One tinted pill; returns its width. Text is white for tag
+            // chips, the chip colour itself for the time chip.
+            fun drawPill(label: String, base: Int, withDot: Boolean, coloredText: Boolean): Float {
+                val pillW = pillWidth(label, withDot)
+                val pill = RectF(chipX, chipTop, chipX + pillW, chipTop + chipHeight)
+                fun tint(alpha: Int): Int = Color.argb(
+                    (alpha * alphaScale).toInt(),
+                    Color.red(base), Color.green(base), Color.blue(base),
+                )
                 canvas.drawRoundRect(pill, chipHeight / 2f, chipHeight / 2f,
                     Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         style = Paint.Style.FILL
-                        color = Color.argb(
-                            (0x26 * alphaScale).toInt(),
-                            Color.red(base), Color.green(base), Color.blue(base),
-                        )
+                        color = tint(0x26)
                     })
                 canvas.drawRoundRect(pill, chipHeight / 2f, chipHeight / 2f,
                     Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         style = Paint.Style.STROKE
                         strokeWidth = 1f * density
-                        color = Color.argb(
-                            (0x59 * alphaScale).toInt(),
-                            Color.red(base), Color.green(base), Color.blue(base),
-                        )
+                        color = tint(0x59)
                     })
-                canvas.drawCircle(
-                    chipX + chipPadX + dotRadius, chipTop + chipHeight / 2f,
-                    dotRadius,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.FILL
-                        color = Color.argb(
-                            (255 * alphaScale).toInt(),
-                            Color.red(base), Color.green(base), Color.blue(base),
-                        )
-                    },
-                )
-                tagPaint.color = Color.argb(
-                    (255 * alphaScale).toInt(), 255, 255, 255,
-                )
+                if (withDot) {
+                    canvas.drawCircle(
+                        chipX + chipPadX + dotRadius, chipTop + chipHeight / 2f,
+                        dotRadius,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            style = Paint.Style.FILL
+                            color = tint(255)
+                        },
+                    )
+                }
+                tagPaint.color = if (coloredText) {
+                    tint(255)
+                } else {
+                    Color.argb((255 * alphaScale).toInt(), 255, 255, 255)
+                }
                 canvas.drawText(
                     label,
-                    chipX + chipPadX + dotRadius * 2 + dotGap,
+                    chipX + chipPadX + if (withDot) dotRadius * 2 + dotGap else 0f,
                     chipTop + chipHeight - 6f * density,
                     tagPaint,
                 )
-                chipX += width + chipGap
+                return pillW
+            }
+            if (timeLabel != null) {
+                chipX += drawPill(
+                    timeLabel, Color.parseColor("#F7D774"),
+                    withDot = false, coloredText = true,
+                ) + chipGap
+            }
+            for ((tag, label) in chips) {
+                chipX += drawPill(
+                    label, Color.parseColor(YoloDayTasks.tagColorHex(tag)),
+                    withDot = true, coloredText = false,
+                ) + chipGap
             }
             tagPaint.color = Color.WHITE
         }

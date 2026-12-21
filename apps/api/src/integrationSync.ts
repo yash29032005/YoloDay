@@ -246,6 +246,7 @@ export async function syncIntegration(input: {
               counter,
               options: options as NotionIntegrationOptions,
               today: todayInTimezone(user.timezone),
+              timezone: user.timezone,
             })
           : fetchJiraTasks(accessToken, cloudId, user.timezone, {
               counter,

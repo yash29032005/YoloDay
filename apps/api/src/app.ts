@@ -754,7 +754,7 @@ app.post(
       ) as SlackIntegrationOptions;
       const input = parseHookPayload(form, user.timezone, null, slackOptions);
       if (!input) {
-        return ephemeral('Usage: /yoloday <task> [today|tomorrow] [#tag] — e.g. /yoloday buy milk tomorrow #home');
+        return ephemeral('Usage: /yoloday <task> [today|tomorrow] [6pm] [#tag] — e.g. /yoloday buy milk tomorrow 6pm #home');
       }
       const all = await loadTasks();
       const stored = all[user.id];
@@ -789,8 +789,8 @@ app.post(
       await saveSlackLinks();
       return ephemeral(
         deduped
-          ? `Already in YoloDay: ${task.title} (${task.date})`
-          : `Added to YoloDay: ${task.title} (${task.date})`,
+          ? `Already in YoloDay: ${task.title} (${task.date}${task.time ? ` ${task.time}` : ''})`
+          : `Added to YoloDay: ${task.title} (${task.date}${task.time ? ` ${task.time}` : ''})`,
       );
     } catch (err) {
       return next(err);
@@ -2052,7 +2052,7 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
     if (body.tasks.length > 5000 || !body.tasks.every((t) => isPlainObject(t))) {
       return fail(res, 400, 'VALIDATION', 'tasks must be an array of task objects (max 5000).');
     }
-    // Canonical model {id,title,done,date,tags,createdAt,source?,
+    // Canonical model {id,title,done,date,time,tags,createdAt,source?,
     // externalId?}; legacy box migrates to tags:[box], missing date
     // becomes today (user timezone), unknown fields are dropped.
     const { tasks: normalizedTasks, invalidIndex } = normalizeTasks(
@@ -3195,8 +3195,10 @@ app.delete('/api/webhook', requireAuth, async (req: AuthedRequest, res, next) =>
 
 /**
  * POST /api/hooks/:token — add a task. Accepts JSON
- * {title,date?,tags?,source?,externalId?}, Slack slash-command form
- * (text field; replies in Slack's ephemeral format), or text/plain.
+ * {title,date?,time?,tags?,source?,externalId?}, Slack slash-command
+ * form (text field; replies in Slack's ephemeral format), or
+ * text/plain. Free text may end in today/tomorrow and a clock time
+ * ("gym tomorrow 6pm #home").
  * Dedupe: (source, externalId / Idempotency-Key / Slack trigger_id)
  * merges instead of duplicating, so retries are safe.
  */
@@ -3261,8 +3263,8 @@ app.post('/api/hooks/:token', async (req, res, next) => {
       return res.json({
         response_type: 'ephemeral',
         text: deduped
-          ? `Already in YoloDay: ${task.title} (${task.date})`
-          : `Added to YoloDay: ${task.title} (${task.date})`,
+          ? `Already in YoloDay: ${task.title} (${task.date}${task.time ? ` ${task.time}` : ''})`
+          : `Added to YoloDay: ${task.title} (${task.date}${task.time ? ` ${task.time}` : ''})`,
       });
     }
     return res.status(deduped ? 200 : 201).json({ ok: true, task, deduped });

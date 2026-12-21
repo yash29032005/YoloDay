@@ -140,9 +140,9 @@ class YoloDaySyncWorker(
             if (tagsExtra.fetched) tagsExtra.value ?: emptyMap() else storedTagColors
 
         // Rebuild the exact payload JS would write (today's tasks, done
-        // included, as {title, done, tags:[{name,color}]}, incl. today's
-        // date label, so midnight rollover re-renders even with no task
-        // change). Server tasks dated other days — or undated/malformed
+        // included, as {title, done, time, tags:[{name,color}]}, incl.
+        // today's date label, so midnight rollover re-renders even with
+        // no task change). Server tasks dated other days — or undated/malformed
         // ones — are excluded by buildPayloadJson/todayTasks, never
         // promoted to today.
         val payload = YoloDayTasks.buildPayloadJson(

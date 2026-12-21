@@ -9,7 +9,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
   TAG_COLORS,
+  compareTasksByTime,
   countdownLabel,
+  formatTaskTime,
   defaultTagColor,
   nearestCountdown,
   normalizeTagName,
@@ -196,9 +198,10 @@ async function renderWallpaperPng(
     ctx.drawImage(duck, width - padX - duckWidth, padTop - Math.round(10 * u), duckWidth, duckHeight);
   }
 
-  // Today's tasks in one card, two columns, creation order so ticking
-  // a task doesn't move it. Tags show as small coloured chips inline
-  // after each title (no grouping).
+  // Today's tasks in one card, two columns: timed tasks first by time
+  // (shown before the title), then all-day; creation order within each
+  // group so ticking a task doesn't move it (done stay ticked/dimmed).
+  // Tags show as small coloured chips inline after each title.
   const gridTop = y + Math.round(36 * u);
   const cardX = padX;
   const cardY = gridTop;
@@ -219,7 +222,8 @@ async function renderWallpaperPng(
   const maxLines = Math.max(1, Math.floor((cardHeight - cardPad * 2) / lineHeight));
   const capacity = maxLines * 2;
   const listed = [...todays].sort(
-    (a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title),
+    (a, b) => compareTasksByTime(a, b)
+      || a.createdAt - b.createdAt || a.title.localeCompare(b.title),
   );
   const overflow = listed.length > capacity;
   const shown = overflow ? listed.slice(0, capacity - 1) : listed;
@@ -273,10 +277,23 @@ async function renderWallpaperPng(
       ? chips.reduce((sum, chip) => sum + chip.width, 0) + chipGap * chips.length
       : 0;
 
+    // Time before the title for timed tasks (yellow, dimmed when done);
+    // its width is reserved so the title truncates around it.
+    const timeLabel = formatTaskTime(task.time);
+    ctx.font = `600 ${Math.round(15 * u)}px ${FONT}`;
+    const timeWidth = timeLabel
+      ? Math.ceil(ctx.measureText(timeLabel).width) + Math.round(10 * u)
+      : 0;
+    if (timeLabel) {
+      ctx.fillStyle = task.done ? 'rgba(255, 255, 255, 0.45)' : YELLOW;
+      ctx.fillText(timeLabel, textX + Math.round(28 * u), baseline);
+    }
+
     ctx.fillStyle = task.done ? 'rgba(255, 255, 255, 0.45)' : WHITE;
     ctx.font = `500 ${Math.round(20 * u)}px ${FONT}`;
-    const titleX = textX + Math.round(28 * u);
-    const title = truncate(ctx, task.title, colWidth - Math.round(28 * u) - chipsWidth);
+    const titleX = textX + Math.round(28 * u) + timeWidth;
+    const title = truncate(
+      ctx, task.title, colWidth - Math.round(28 * u) - timeWidth - chipsWidth);
     ctx.fillText(title, titleX, baseline);
     if (task.done) {
       // Strikethrough, matching the app's done style.

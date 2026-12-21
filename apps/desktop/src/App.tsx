@@ -20,13 +20,16 @@ import {
   WebhookStatus,
   addDaysKey,
   api,
+  compareTasksByTime,
   countdownLabel,
   dateKey,
   defaultTagColor,
+  formatTaskTime,
   getConnectionId,
   isLifetime,
   normalizeTagName,
   normalizeTags,
+  normalizeTaskTime,
   parseCountdownsSnapshot,
   parseDateKey,
   parseNotesSnapshot,
@@ -222,7 +225,8 @@ function tagChipStyle(hex: string, strong = false): React.CSSProperties {
 }
 
 /**
- * Task detail: title/date/done plus tags. Chips are coloured from the
+ * Task detail: title/date/time/done plus tags. The add-task box stays
+ * title-only; time and tags are set here by clicking the task. Chips are coloured from the
  * registry (deterministic default for unregistered names); suggestions
  * offer existing registry tags, and a brand-new typed tag is registered
  * by the parent on save.
@@ -236,6 +240,8 @@ function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
 }) {
   const [title, setTitle] = useState(task.title);
   const [date, setDate] = useState(task.date);
+  // '' = all-day (saved as time: null); otherwise native "HH:mm".
+  const [time, setTime] = useState(task.time ?? '');
   const [done, setDone] = useState(task.done);
   const [tags, setTags] = useState<string[]>(task.tags);
   const [tagDraft, setTagDraft] = useState('');
@@ -262,6 +268,18 @@ function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
           <span>Date</span>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
+        <div className="modal-row">
+          <span>Time</span>
+          <span className="modal-time">
+            {!time && <span className="muted small">All day</span>}
+            <input type="time" value={time} aria-label="Task time"
+              onChange={(e) => setTime(e.target.value)} />
+            {time && (
+              <button type="button" className="modal-clear"
+                onClick={() => setTime('')}>Clear</button>
+            )}
+          </span>
+        </div>
         <label className="modal-row modal-check">
           <span>Done</span>
           <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} />
@@ -308,6 +326,7 @@ function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
             <button className="add-btn" disabled={!title.trim() || !date}
               onClick={() => onSave({
                 title: title.trim(), date, done,
+                time: normalizeTaskTime(time),
                 tags: normalizeTags([...tags, ...draftTags()]),
               })}>Save</button>
           </span>
@@ -400,6 +419,13 @@ function newId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** 1-2 letter tile initials for a note in the expanded sidebar. */
+function noteInitials(note: Note): string {
+  const text = (note.title || note.body || 'Untitled').trim();
+  return text.split(/\s+/).slice(0, 2)
+    .map((w) => w[0]?.toUpperCase()).join('') || 'N';
 }
 
 function shortDate(key: string): string {
@@ -815,6 +841,25 @@ export default function App() {
   const [user, setUser] = useState<User | null>(() => storage.getUser());
   const [token, setToken] = useState<string | null>(() => storage.getToken());
   const [view, setView] = useState<View>('today');
+  // VSCode-style sidebar tree: Notes/Tags expand to child rows.
+  // Collapsed by default; the choice is remembered per install.
+  const [sideExpanded, setSideExpanded] = useState<{ notes: boolean; tags: boolean }>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('yoloday.sidebarExpanded') || '{}');
+      return { notes: raw?.notes === true, tags: raw?.tags === true };
+    } catch {
+      return { notes: false, tags: false };
+    }
+  });
+  const toggleSideExpanded = (key: 'notes' | 'tags') => {
+    const next = { ...sideExpanded, [key]: !sideExpanded[key] };
+    setSideExpanded(next);
+    try {
+      localStorage.setItem('yoloday.sidebarExpanded', JSON.stringify(next));
+    } catch {
+      // Expansion just won't be remembered on this install.
+    }
+  };
   const [tasks, setTasks] = useState<Task[]>(() => storage.getTasks());
   const [draft, setDraft] = useState('');
   // Bottom-right toasts for manual actions only (Sync now, profile save,
@@ -2086,7 +2131,8 @@ export default function App() {
     (key: string) =>
       tasks
         .filter((t) => t.date === key && (!tagFilter || t.tags.includes(tagFilter)))
-        .sort((a, b) => Number(a.done) - Number(b.done) || a.createdAt - b.createdAt),
+        .sort((a, b) => compareTasksByTime(a, b)
+          || Number(a.done) - Number(b.done) || a.createdAt - b.createdAt),
     [tasks, tagFilter],
   );
 
@@ -2100,6 +2146,7 @@ export default function App() {
         title: trimmed,
         done: false,
         date,
+        time: null,
         tags: [],
         createdAt: Date.now(),
       },
@@ -2299,6 +2346,27 @@ export default function App() {
     setSelectedIntegration(null);
     setProfileOpen(false);
     setView('calendar');
+  };
+  const openNotes = () => {
+    setSelectedIntegration(null);
+    setProfileOpen(false);
+    setView('notes');
+  };
+  const openTags = () => {
+    setSelectedIntegration(null);
+    setProfileOpen(false);
+    setView('tags');
+  };
+  // Sidebar child rows: a note opens Notes with that note in the editor;
+  // a tag opens the Tags page filtered to it (its existing pattern:
+  // selected tag row + that tag's tasks below).
+  const openNoteFromSidebar = (note: Note) => {
+    openNotes();
+    setNoteEditor({ note });
+  };
+  const openTagFromSidebar = (name: string) => {
+    setTagFilter(name);
+    openTags();
   };
   const openToday = () => {
     setAnchor(todayKey());
@@ -3562,6 +3630,14 @@ export default function App() {
             onClick={() => setDetailId(t.id)} title={t.title}>
             {t.title}
           </button>
+          {t.time && (
+            <button type="button"
+              className={t.done ? 'task-time task-time-done' : 'task-time'}
+              title="Edit time" aria-label={`Time ${formatTaskTime(t.time)}. Edit task`}
+              onClick={() => setDetailId(t.id)}>
+              {formatTaskTime(t.time)}
+            </button>
+          )}
           {t.tags.length > 0 && (
             <span className={t.done ? 'task-tags task-tags-done' : 'task-tags'}>
               {shownTags.map((name) => (
@@ -3637,7 +3713,8 @@ export default function App() {
   const tagFilterTasks = tagFilter
     ? tasks
       .filter((t) => t.tags.includes(tagFilter))
-      .sort((a, b) => a.date.localeCompare(b.date) || Number(a.done) - Number(b.done))
+      .sort((a, b) => a.date.localeCompare(b.date) || compareTasksByTime(a, b)
+        || Number(a.done) - Number(b.done) || a.createdAt - b.createdAt)
     : [];
 
   const renderCalendar = () => (
@@ -3792,26 +3869,124 @@ export default function App() {
           <p className="side-section">Workspace</p>
           <button type="button" aria-current={view === 'today' ? 'page' : undefined}
             className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>
+            <span className="nav-chevron-spacer" aria-hidden="true" />
             <NavIcon view="today" /><span className="nav-label">Today</span>
           </button>
           <button type="button" aria-current={view === 'calendar' ? 'page' : undefined}
             className={view === 'calendar' ? 'nav active' : 'nav'} onClick={openCalendar}>
+            <span className="nav-chevron-spacer" aria-hidden="true" />
             <NavIcon view="calendar" /><span className="nav-label">Calendar</span>
           </button>
-          <button type="button" aria-current={view === 'notes' ? 'page' : undefined}
-            className={view === 'notes' ? 'nav active' : 'nav'}
-            onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('notes'); }}>
-            <NavIcon view="notes" /><span className="nav-label">Notes</span>
-          </button>
-          <button type="button" aria-current={view === 'tags' ? 'page' : undefined}
-            className={view === 'tags' ? 'nav active' : 'nav'}
-            onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('tags'); }}>
-            <NavIcon view="tags" /><span className="nav-label">Tags</span>
-          </button>
+          <div className="nav-group">
+            <div className={view === 'notes' ? 'nav-row nav-row-active' : 'nav-row'}>
+              <button type="button" className="nav-chevron"
+                aria-expanded={sideExpanded.notes}
+                aria-label={sideExpanded.notes ? 'Collapse notes' : 'Expand notes'}
+                onClick={() => toggleSideExpanded('notes')}>
+                <span className={sideExpanded.notes
+                  ? 'nav-chevron-icon nav-chevron-open' : 'nav-chevron-icon'}
+                  aria-hidden="true">
+                  <ChevronIcon />
+                </span>
+              </button>
+              <button type="button" aria-current={view === 'notes' ? 'page' : undefined}
+                className={view === 'notes' ? 'nav active' : 'nav'} onClick={openNotes}>
+                <NavIcon view="notes" /><span className="nav-label">Notes</span>
+              </button>
+            </div>
+            {sideExpanded.notes && (
+              <div className="side-children">
+                {notes.length === 0 ? (
+                  <button type="button" className="side-child side-child-muted"
+                    onClick={openNotes}>
+                    <span className="side-child-spacer" aria-hidden="true" />
+                    <span className="side-child-label">No notes yet</span>
+                  </button>
+                ) : (
+                  <>
+                    {sortNotes(notes).slice(0, 8).map((note) => (
+                      <button key={note.id} type="button"
+                        className={noteEditor?.note?.id === note.id
+                          ? 'side-child side-child-active' : 'side-child'}
+                        title={note.title || 'Untitled'}
+                        onClick={() => openNoteFromSidebar(note)}>
+                        <span className="side-note-avatar" aria-hidden="true">
+                          {noteInitials(note)}
+                        </span>
+                        <span className="side-child-label">{note.title || 'Untitled'}</span>
+                      </button>
+                    ))}
+                    {notes.length > 8 && (
+                      <button type="button" className="side-child side-child-more"
+                        onClick={openNotes}>
+                        <span className="side-child-spacer" aria-hidden="true" />
+                        <span className="side-child-label">View all</span>
+                        <span className="side-child-count">{notes.length}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="nav-group">
+            <div className={view === 'tags' ? 'nav-row nav-row-active' : 'nav-row'}>
+              <button type="button" className="nav-chevron"
+                aria-expanded={sideExpanded.tags}
+                aria-label={sideExpanded.tags ? 'Collapse tags' : 'Expand tags'}
+                onClick={() => toggleSideExpanded('tags')}>
+                <span className={sideExpanded.tags
+                  ? 'nav-chevron-icon nav-chevron-open' : 'nav-chevron-icon'}
+                  aria-hidden="true">
+                  <ChevronIcon />
+                </span>
+              </button>
+              <button type="button" aria-current={view === 'tags' ? 'page' : undefined}
+                className={view === 'tags' ? 'nav active' : 'nav'} onClick={openTags}>
+                <NavIcon view="tags" /><span className="nav-label">Tags</span>
+              </button>
+            </div>
+            {sideExpanded.tags && (
+              <div className="side-children">
+                {allTagNames.length === 0 ? (
+                  <button type="button" className="side-child side-child-muted"
+                    onClick={openTags}>
+                    <span className="side-child-spacer" aria-hidden="true" />
+                    <span className="side-child-label">No tags yet</span>
+                  </button>
+                ) : (
+                  <>
+                    {allTagNames.slice(0, 8).map((name) => (
+                      <button key={name} type="button"
+                        className={tagFilter === name
+                          ? 'side-child side-child-active' : 'side-child'}
+                        title={`Show tasks tagged ${name}`}
+                        onClick={() => openTagFromSidebar(name)}>
+                        <span className="tag-dot side-tag-dot"
+                          style={{ background: tagHex(name, tagByName) }}
+                          aria-hidden="true" />
+                        <span className="side-child-label">{name}</span>
+                        <span className="side-child-count">{tagCounts.get(name) ?? 0}</span>
+                      </button>
+                    ))}
+                    {allTagNames.length > 8 && (
+                      <button type="button" className="side-child side-child-more"
+                        onClick={() => { setTagFilter(null); openTags(); }}>
+                        <span className="side-child-spacer" aria-hidden="true" />
+                        <span className="side-child-label">View all</span>
+                        <span className="side-child-count">{allTagNames.length}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
           <p className="side-section">General</p>
           <button type="button" aria-current={view === 'settings' ? 'page' : undefined}
             className={view === 'settings' ? 'nav active' : 'nav'}
             onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('settings'); }}>
+            <span className="nav-chevron-spacer" aria-hidden="true" />
             <NavIcon view="settings" /><span className="nav-label">Settings</span>
           </button>
         </nav>

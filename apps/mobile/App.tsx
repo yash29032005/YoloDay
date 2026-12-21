@@ -220,6 +220,11 @@ const STRINGS = {
     editTask: 'Edit task',
     title: 'Title',
     date: 'Date',
+    time: 'Time',
+    allDay: 'All day',
+    timePlaceholder: 'e.g. 6:00 PM',
+    enterValidTime: 'Enter a valid time (e.g. 6:00 PM), or leave blank for all day.',
+    viewAll: 'View all',
     tags: 'Tags',
     addTag: 'Add a tag…',
     allTags: 'All',
@@ -376,7 +381,7 @@ const STRINGS = {
     ],
     helpSections: [
       { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. Sign in, unlock Lifetime once (₹99), and your day syncs across 1 mobile + 1 laptop.' },
-      { h: 'Adding tasks', b: 'Type in the Add a task field and tap Add — the task lands on the day you are viewing. Tap the circle to tick a task off; tap the task itself to edit its title, date, or tags. Your tasks are saved automatically on this device and synced to your account.' },
+      { h: 'Adding tasks', b: 'Type in the Add a task field and tap Add — the task lands on the day you are viewing. Tap the circle to tick a task off; tap the task itself to edit its title, date, time, or tags. Your tasks are saved automatically on this device and synced to your account.' },
       { h: 'Day, Week, Calendar', b: 'Use the day and week icons at the top to switch views. Calendar, next to Notes, shows the whole month with dots on busy days. Tap any day in Week or Calendar to open it. Long-press a task to move it to tomorrow or another day.' },
       { h: 'Tags', b: 'Tags are colored labels like work or home. Tap a tag on a task to filter by it, and create, rename or recolor tags from Tags, next to Notes. Tasks from Jira, Slack, Notion and Calendar are tagged automatically.' },
       { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app — tapping the widget or screensaver opens YoloDay. The wallpaper refreshes automatically when your tasks change.' },
@@ -512,6 +517,11 @@ const STRINGS = {
     editTask: 'कार्य बदलें',
     title: 'शीर्षक',
     date: 'तारीख़',
+    time: 'समय',
+    allDay: 'पूरा दिन',
+    timePlaceholder: 'उदाहरण: 6:00 PM',
+    enterValidTime: 'सही समय डालें (उदाहरण: 6:00 PM), या पूरे दिन के लिए खाली छोड़ें।',
+    viewAll: 'सभी देखें',
     tags: 'टैग',
     addTag: 'टैग जोड़ें…',
     allTags: 'सभी',
@@ -668,7 +678,7 @@ const STRINGS = {
     ],
     helpSections: [
       { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। साइन इन करें, एक बार Lifetime (₹99) अनलॉक करें, और आपका दिन 1 मोबाइल + 1 लैपटॉप पर सिंक रहेगा।' },
-      { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें और जोड़ें पर टैप करें — कार्य उसी दिन में जुड़ेगा जो आप देख रहे हैं। टिक करने के लिए गोले पर टैप करें; शीर्षक, तारीख़ या टैग बदलने के लिए कार्य पर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
+      { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें और जोड़ें पर टैप करें — कार्य उसी दिन में जुड़ेगा जो आप देख रहे हैं। टिक करने के लिए गोले पर टैप करें; शीर्षक, तारीख़, समय या टैग बदलने के लिए कार्य पर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
       { h: 'दिन, सप्ताह, कैलेंडर', b: 'ऊपर दिए दिन और सप्ताह आइकन से दृश्य बदलें। नोट्स के पास कैलेंडर पूरा महीना दिखाता है। सप्ताह या कैलेंडर में किसी दिन पर टैप करके उसे खोलें। कार्य को कल या दूसरे दिन ले जाने के लिए उसे देर तक दबाएँ।' },
       { h: 'टैग', b: 'टैग work या home जैसे रंगीन लेबल हैं। फ़िल्टर करने के लिए कार्य पर टैग टैप करें, और नोट्स के पास टैग में टैग बनाएँ, नाम या रंग बदलें। Jira, Slack, Notion और Calendar के कार्य अपने आप टैग होते हैं।' },
       { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप में टिक करें — विजेट या स्क्रीनसेवर पर टैप करने से YoloDay खुलेगा। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
@@ -685,7 +695,8 @@ type Strings = (typeof STRINGS)['en'];
 
 /**
  * Shared task model (mobile / desktop / website / API):
- * {id, title, done, date:'YYYY-MM-DD', tags, createdAt, source?, externalId?}
+ * {id, title, done, date:'YYYY-MM-DD', time:'HH:mm'|null, tags, createdAt,
+ *  source?, externalId?}
  * `updatedAt` is the sync last-write-wins stamp kept alongside it.
  * Legacy tasks with a `box` (now/important/later/someday) migrate on read:
  * tags:[lowercase box], date=today when missing (see normalizeTask).
@@ -696,6 +707,8 @@ interface Task {
   done: boolean;
   /** Local calendar day the task belongs to, 'YYYY-MM-DD'. */
   date: string;
+  /** Local time of day 'HH:mm' (24h), or null = all-day. */
+  time: string | null;
   tags: string[];
   createdAt: number;
   source?: string;
@@ -789,13 +802,61 @@ function normalizeTags(raw: unknown): string[] {
   return tags;
 }
 
-/** One day's list order: open first, then oldest first. */
+/** Task time contract: 'HH:mm' 24h local, or null = all-day. */
+function isTaskTime(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+/** Valid 'HH:mm' passes through; anything else (incl. missing) is all-day. */
+function normalizeTaskTime(raw: unknown): string | null {
+  return isTaskTime(raw) ? raw : null;
+}
+
+/** '18:00' -> '6:00 PM', '00:05' -> '12:05 AM'. */
+function formatTaskTime(time: string): string {
+  const [hour, minute] = time.split(':').map(Number);
+  const period = hour >= 12 ? 'PM' : 'AM';
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
+}
+
+/**
+ * Detail-editor time entry: accepts '6', '6:30', '6:30 PM', '18:00'
+ * (blank = all-day). Returns the canonical 'HH:mm', null for blank, or
+ * undefined when the text is not a time.
+ */
+function parseTimeInput(raw: string): string | null | undefined {
+  const value = raw.trim().toUpperCase();
+  if (!value) return null;
+  const match = /^(\d{1,2})(?::(\d{1,2}))?\s*([AP]M)?$/.exec(value);
+  if (!match) return undefined;
+  let hour = Number(match[1]);
+  const minute = match[2] ? Number(match[2]) : 0;
+  if (minute > 59) return undefined;
+  if (match[3]) {
+    if (hour < 1 || hour > 12) return undefined;
+    if (match[3] === 'PM' && hour !== 12) hour += 12;
+    if (match[3] === 'AM' && hour === 12) hour = 0;
+  } else if (hour > 23) {
+    return undefined;
+  }
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+/** Within a day: timed tasks first, ascending, then all-day tasks. */
+function compareTaskTime(a: Task, b: Task): number {
+  return (
+    Number(a.time === null) - Number(b.time === null) ||
+    (a.time ?? '').localeCompare(b.time ?? '') ||
+    a.createdAt - b.createdAt ||
+    a.title.localeCompare(b.title)
+  );
+}
+
+/** One day's list order: open first, then timed ascending, then all-day. */
 function sortDayTasks(tasks: Task[]): Task[] {
   return [...tasks].sort(
-    (a, b) =>
-      Number(a.done) - Number(b.done) ||
-      a.createdAt - b.createdAt ||
-      a.title.localeCompare(b.title),
+    (a, b) => Number(a.done) - Number(b.done) || compareTaskTime(a, b),
   );
 }
 
@@ -805,16 +866,15 @@ function sortAllTasks(tasks: Task[]): Task[] {
     (a, b) =>
       a.date.localeCompare(b.date) ||
       Number(a.done) - Number(b.done) ||
-      a.createdAt - b.createdAt ||
-      a.title.localeCompare(b.title),
+      compareTaskTime(a, b),
   );
 }
 
 const seed: Task[] = [
-  { id: '1', title: 'Review pull requests', done: false, date: dateKey(), tags: ['now'], createdAt: 1, updatedAt: 0 },
-  { id: '2', title: 'Team standup — 11:00', done: false, date: dateKey(), tags: ['important'], createdAt: 2, updatedAt: 0 },
-  { id: '3', title: 'Update project docs', done: false, date: dateKey(), tags: ['later'], createdAt: 3, updatedAt: 0 },
-  { id: '4', title: 'Learn a new framework', done: true, date: dateKey(), tags: ['someday'], createdAt: 4, updatedAt: 0 },
+  { id: '1', title: 'Review pull requests', done: false, date: dateKey(), time: null, tags: ['now'], createdAt: 1, updatedAt: 0 },
+  { id: '2', title: 'Team standup — 11:00', done: false, date: dateKey(), time: null, tags: ['important'], createdAt: 2, updatedAt: 0 },
+  { id: '3', title: 'Update project docs', done: false, date: dateKey(), time: null, tags: ['later'], createdAt: 3, updatedAt: 0 },
+  { id: '4', title: 'Learn a new framework', done: true, date: dateKey(), time: null, tags: ['someday'], createdAt: 4, updatedAt: 0 },
 ];
 
 const STORAGE_KEY = 'yoloday-state-v1';
@@ -1002,6 +1062,7 @@ function normalizeTask(raw: unknown): Task | null {
     title: obj.title,
     done: Boolean(obj.done),
     date: isDateKey(obj.date) ? obj.date : dateKey(),
+    time: normalizeTaskTime(obj.time),
     tags,
     createdAt: createdAt || updatedAt,
     ...(typeof obj.source === 'string' && obj.source ? { source: obj.source } : {}),
@@ -1043,7 +1104,8 @@ function tasksSignature(tasks: Task[]): string {
     tasks
       .filter((task) => task.updatedAt > 0)
       .map((task) => [
-        task.id, task.title, task.done, task.date, task.tags, task.createdAt,
+        task.id, task.title, task.done, task.date, task.time ?? '',
+        task.tags, task.createdAt,
         task.source ?? '', task.externalId ?? '', task.updatedAt,
       ])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
@@ -1126,6 +1188,16 @@ function sortNotes(notes: Note[]): Note[] {
       b.createdAt - a.createdAt ||
       a.title.localeCompare(b.title),
   );
+}
+
+/** Initials tile text for a note: first letters of its first two words. */
+function noteInitials(note: Note): string {
+  const words = (note.title.trim() || note.body.trim()).split(/\s+/).filter(Boolean);
+  const initials = words
+    .slice(0, 2)
+    .map((word) => [...word][0]?.toUpperCase() ?? '')
+    .join('');
+  return initials || 'N';
 }
 
 /** Whole days from `fromKey` to `toKey` (negative = `toKey` is past). */
@@ -1796,6 +1868,11 @@ export default function App() {
   const [tagDefs, setTagDefs] = useState<TagDef[]>([]);
   /** Active tag filter for the Day/Week/Calendar list; null = All. */
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  // VSCode-style explorer sections under the header (mobile equivalent of
+  // the desktop sidebar): Notes/Tags expand in place, collapsed by default
+  // so the day list stays the focus. Full pages stay in the header.
+  const [notesSectionOpen, setNotesSectionOpen] = useState(false);
+  const [tagsSectionOpen, setTagsSectionOpen] = useState(false);
   // Tag editor (Tags screen): null id = creating, string id = editing that one.
   const [tagEditor, setTagEditor] = useState<{ id: string | null } | null>(null);
   const [tagNameDraft, setTagNameDraft] = useState('');
@@ -1828,6 +1905,8 @@ export default function App() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailTitle, setDetailTitle] = useState('');
   const [detailDate, setDetailDate] = useState<string>(dateKey());
+  /** Time entry text, e.g. '6:00 PM'; blank = all-day. */
+  const [detailTimeDraft, setDetailTimeDraft] = useState('');
   const [detailTags, setDetailTags] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState('');
   const [moveId, setMoveId] = useState<string | null>(null);
@@ -3561,6 +3640,7 @@ export default function App() {
         title,
         done: false,
         date: selectedDate,
+        time: null,
         tags: [],
         createdAt: now,
         updatedAt: now,
@@ -3591,6 +3671,7 @@ export default function App() {
     setDetailId(task.id);
     setDetailTitle(task.title);
     setDetailDate(task.date);
+    setDetailTimeDraft(task.time ? formatTaskTime(task.time) : '');
     setDetailTags(task.tags);
     setTagDraft('');
   };
@@ -3605,6 +3686,11 @@ export default function App() {
     if (!detailId) return;
     const title = detailTitle.trim();
     if (!title) return;
+    const time = parseTimeInput(detailTimeDraft);
+    if (time === undefined) {
+      showToast(t.enterValidTime, 'error');
+      return;
+    }
     // A tag typed but not yet added with the Add button still counts.
     const pending = normalizeTagName(tagDraft);
     const finalTags =
@@ -3614,7 +3700,7 @@ export default function App() {
     // New typed tags join the registry (deterministic default color);
     // removing a chip above only ever removes it from this task.
     const registered = ensureTagDefs(finalTags);
-    updateTask(detailId, { title, date: detailDate, tags: finalTags });
+    updateTask(detailId, { title, date: detailDate, time, tags: finalTags });
     // Registry first, task list behind it (see pushTagsThenTasks).
     if (registered) pushTagsThenTasks();
     setDetailId(null);
@@ -4518,9 +4604,7 @@ export default function App() {
   // Lock preview mirrors the wallpaper: today's tasks, done included
   // (ticked stay visible, dimmed), capped so the card fits the lock
   // screen; the "+N more" line counts only today's hidden tasks.
-  const lockPreviewTasks = [...todayTasks]
-    .sort((a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title))
-    .slice(0, 8);
+  const lockPreviewTasks = [...todayTasks].sort(compareTaskTime).slice(0, 8);
   const lockPreviewHidden = todayTasks.length - lockPreviewTasks.length;
   const done = selectedTasks.filter((task) => task.done).length;
   const pct = selectedTasks.length ? Math.round((done / selectedTasks.length) * 100) : 0;
@@ -4533,6 +4617,8 @@ export default function App() {
     ? integrations.find((i) => i.key === integrationDetailKey)
     : undefined;
   const detailTask = detailId ? tasks.find((task) => task.id === detailId) : undefined;
+  /** Parsed detail time entry: 'HH:mm', null = all-day, undefined = invalid. */
+  const parsedDetailTime = parseTimeInput(detailTimeDraft);
   const moveTaskItem = moveId ? tasks.find((task) => task.id === moveId) : undefined;
   const sortedTagDefs = sortTagDefs(tagDefs);
   // Task count per tag name, across all tasks (filter row + Tags screen).
@@ -4575,9 +4661,9 @@ export default function App() {
   };
 
   /** One task row: checkbox ticks, row tap edits, long-press moves.
-   *  Up to 2 tag chips inline beside the title on the same line (+N
-   *  opens the detail); the title truncates first, then chip labels.
-   *  Tapping a chip filters the list by that tag. */
+   *  A time chip (when timed) and up to 2 tag chips sit inline beside
+   *  the title on the same line (+N opens the detail); the title
+   *  truncates first, then chip labels. Tapping a tag chip filters. */
   const renderTaskRow = (task: Task, i: number) => (
     <Pressable
       key={task.id}
@@ -4612,6 +4698,11 @@ export default function App() {
               {task.title}
             </Text>
           </View>
+          {task.time ? (
+            <View style={[styles.timeChip, task.done && styles.timeChipDone]}>
+              <Text style={styles.timeChipText}>{formatTaskTime(task.time)}</Text>
+            </View>
+          ) : null}
           {task.tags.length > 0 ? (
             <View style={styles.tagChipsRow}>
               {task.tags.slice(0, 2).map((tag) => {
@@ -5654,6 +5745,131 @@ export default function App() {
     );
   };
 
+  /**
+   * VSCode-style explorer under the header: Notes and Tags as expandable
+   * sections (the desktop sidebar's mobile equivalent). Notes show an
+   * initials tile + title, tap opens the note; tags show colour dot +
+   * name, tap filters the day list (tap again clears). The full Notes /
+   * Tags pages stay in the header for managing (pin, rename, recolor).
+   */
+  const renderExplorerSections = () => (
+    <View style={styles.explorerCard}>
+      <Pressable
+        onPress={() => setNotesSectionOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityLabel={t.notes}
+        accessibilityState={{ expanded: notesSectionOpen }}
+        style={({ pressed }) => [styles.explorerHeader, pressed && styles.ghostPressed]}
+      >
+        <Text
+          style={[styles.explorerChevron, notesSectionOpen && styles.explorerChevronOpen]}
+        >
+          ›
+        </Text>
+        <Text style={styles.explorerLabel}>{t.notes}</Text>
+        <Text style={styles.explorerCount}>{sortedNotes.length}</Text>
+      </Pressable>
+      {notesSectionOpen ? (
+        <View style={styles.explorerBody}>
+          {sortedNotes.length === 0 ? (
+            <Text style={styles.explorerEmpty}>{t.noNotes}</Text>
+          ) : (
+            sortedNotes.slice(0, 5).map((note) => (
+              <Pressable
+                key={note.id}
+                onPress={() => openNoteEditor(note)}
+                accessibilityRole="button"
+                accessibilityLabel={note.title.trim() || note.body.trim()}
+                style={({ pressed }) => [
+                  styles.explorerRow,
+                  pressed && styles.rowPressed,
+                ]}
+              >
+                <View style={styles.noteTile}>
+                  <Text style={styles.noteTileText}>{noteInitials(note)}</Text>
+                </View>
+                <Text numberOfLines={1} ellipsizeMode="tail" style={styles.explorerRowText}>
+                  {note.title.trim() || note.body.trim()}
+                </Text>
+                {note.pinned ? (
+                  <Text style={styles.explorerMeta}>{t.pinned}</Text>
+                ) : null}
+              </Pressable>
+            ))
+          )}
+          {sortedNotes.length > 5 ? (
+            <Pressable
+              onPress={() => setPage('notes')}
+              style={({ pressed }) => [styles.explorerRow, pressed && styles.rowPressed]}
+            >
+              <Text style={styles.explorerViewAll}>{t.viewAll} ›</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      <View style={styles.explorerDivider} />
+      <Pressable
+        onPress={() => setTagsSectionOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityLabel={t.tags}
+        accessibilityState={{ expanded: tagsSectionOpen }}
+        style={({ pressed }) => [styles.explorerHeader, pressed && styles.ghostPressed]}
+      >
+        <Text
+          style={[styles.explorerChevron, tagsSectionOpen && styles.explorerChevronOpen]}
+        >
+          ›
+        </Text>
+        <Text style={styles.explorerLabel}>{t.tags}</Text>
+        <Text style={styles.explorerCount}>{filterTagNames.length}</Text>
+      </Pressable>
+      {tagsSectionOpen ? (
+        <View style={styles.explorerBody}>
+          {filterTagNames.length === 0 ? (
+            <Text style={styles.explorerEmpty}>{t.noTags}</Text>
+          ) : (
+            filterTagNames.slice(0, 8).map((name) => {
+              const selected = tagFilter === name;
+              return (
+                <Pressable
+                  key={name}
+                  onPress={() => (selected ? setTagFilter(null) : openTagTasks(name))}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={t.filterByTag.replace('{name}', name)}
+                  style={({ pressed }) => [
+                    styles.explorerRow,
+                    selected && styles.explorerRowSelected,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.tagRowDot,
+                      { backgroundColor: tagColorHex(name, tagDefs) },
+                    ]}
+                  />
+                  <Text numberOfLines={1} ellipsizeMode="tail" style={styles.explorerRowText}>
+                    {name}
+                  </Text>
+                  <Text style={styles.explorerMeta}>{tagCounts.get(name) ?? 0}</Text>
+                </Pressable>
+              );
+            })
+          )}
+          {filterTagNames.length > 8 ? (
+            <Pressable
+              onPress={() => setPage('tags')}
+              style={({ pressed }) => [styles.explorerRow, pressed && styles.rowPressed]}
+            >
+              <Text style={styles.explorerViewAll}>{t.viewAll} ›</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
@@ -5723,6 +5939,8 @@ export default function App() {
               </View>
             ) : null}
           </View>
+
+          {renderExplorerSections()}
 
           <View style={styles.segmented}>
             {(['day', 'week'] as ViewMode[]).map((mode) => (
@@ -6606,6 +6824,11 @@ export default function App() {
                 >
                   {task.done ? '✓' : '○'}&nbsp;&nbsp;{task.title}
                 </Text>
+                {task.time ? (
+                  <View style={[styles.timeChip, task.done && styles.timeChipDone]}>
+                    <Text style={styles.timeChipText}>{formatTaskTime(task.time)}</Text>
+                  </View>
+                ) : null}
                 {task.tags.length > 0 ? (
                   <View style={styles.tagChipsRow}>
                     {task.tags.slice(0, 2).map((tag) => {
@@ -6657,7 +6880,7 @@ export default function App() {
         </View>
       )}
 
-      {/* Task detail: title, date, colored tags + suggestions. */}
+      {/* Task detail: title, date, time, colored tags + suggestions. */}
       <Modal
         visible={detailTask !== undefined}
         transparent
@@ -6672,7 +6895,11 @@ export default function App() {
             onPress={() => setDetailId(null)}
             accessibilityLabel={t.cancel}
           />
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, styles.detailModalCard]}>
+            <ScrollView
+              contentContainerStyle={styles.detailModalContent}
+              keyboardShouldPersistTaps="handled"
+            >
             <Text style={styles.modalTitle}>{t.editTask}</Text>
             <Text style={styles.modalLabel}>{t.title}</Text>
             <TextInput
@@ -6709,6 +6936,53 @@ export default function App() {
                   ))
                 : null}
             </View>
+            <Text style={styles.modalLabel}>
+              {t.time}
+              {parsedDetailTime
+                ? ` · ${formatTaskTime(parsedDetailTime)}`
+                : parsedDetailTime === null
+                  ? ` · ${t.allDay}`
+                  : ''}
+            </Text>
+            <View style={styles.addRow}>
+              <TextInput
+                keyboardAppearance="dark"
+                selectionColor={c.yellow}
+                cursorColor={c.yellow}
+                value={detailTimeDraft}
+                onChangeText={setDetailTimeDraft}
+                placeholder={t.timePlaceholder}
+                placeholderTextColor={c.faint}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                returnKeyType="done"
+                style={styles.modalInputFlex}
+              />
+              <Pressable
+                onPress={() => setDetailTimeDraft('')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: parsedDetailTime === null }}
+                accessibilityLabel={t.allDay}
+                style={({ pressed }) => [
+                  styles.chip,
+                  styles.timeAllDayBtn,
+                  parsedDetailTime === null && styles.chipOn,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    parsedDetailTime === null && styles.chipTextOn,
+                  ]}
+                >
+                  {t.allDay}
+                </Text>
+              </Pressable>
+            </View>
+            {parsedDetailTime === undefined ? (
+              <Text style={styles.timeError}>{t.enterValidTime}</Text>
+            ) : null}
             <Text style={styles.modalLabel}>{t.tags}</Text>
             {detailTags.length > 0 ? (
               <View style={styles.chips}>
@@ -6825,6 +7099,7 @@ export default function App() {
                 <Text style={styles.primaryBtnText}>{t.save}</Text>
               </Pressable>
             </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -7326,6 +7601,50 @@ function makeStyles(c: Palette) {
     },
     notesBtnText: { fontSize: 14, fontWeight: '500', color: c.muted },
 
+    // VSCode-style explorer: Notes/Tags expandable sections under the header.
+    explorerCard: {
+      backgroundColor: c.card, borderRadius: 10, borderWidth: 1,
+      borderColor: c.border, paddingVertical: 4,
+    },
+    explorerHeader: {
+      flexDirection: 'row', alignItems: 'center', gap: 8,
+      paddingHorizontal: 14, paddingVertical: 9, borderRadius: 6,
+      marginHorizontal: 4,
+    },
+    explorerChevron: {
+      width: 14, textAlign: 'center', fontSize: 16, lineHeight: 18, color: c.faint,
+    },
+    explorerChevronOpen: { transform: [{ rotate: '90deg' }] },
+    explorerLabel: {
+      flex: 1, fontSize: 11, fontWeight: '600', letterSpacing: 0.8,
+      textTransform: 'uppercase', color: c.muted,
+    },
+    explorerCount: { fontSize: 12, fontWeight: '500', color: c.faint },
+    explorerDivider: {
+      borderTopWidth: 1, borderTopColor: c.border, marginHorizontal: 14,
+    },
+    explorerBody: { paddingBottom: 6 },
+    explorerRow: {
+      flexDirection: 'row', alignItems: 'center', gap: 10,
+      paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6,
+      marginHorizontal: 6,
+    },
+    explorerRowSelected: { backgroundColor: c.chipOnBg },
+    explorerRowText: { flex: 1, minWidth: 0, fontSize: 14, color: c.text },
+    explorerMeta: { fontSize: 12, fontWeight: '500', color: c.faint },
+    explorerEmpty: {
+      fontSize: 13, color: c.faint, paddingHorizontal: 16, paddingVertical: 6,
+    },
+    explorerViewAll: { fontSize: 13, fontWeight: '500', color: c.muted },
+    noteTile: {
+      width: 28, height: 28, borderRadius: 6, backgroundColor: c.raised,
+      borderWidth: 1, borderColor: c.border,
+      alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+    },
+    noteTileText: {
+      fontSize: 11, fontWeight: '700', letterSpacing: 0.5, color: c.yellow,
+    },
+
     notesSectionHeader: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
       marginTop: 6,
@@ -7514,6 +7833,19 @@ function makeStyles(c: Palette) {
       paddingHorizontal: 7, paddingVertical: 2, flexShrink: 0,
     },
     tagChipMoreText: { fontSize: 11, fontWeight: '500', color: c.muted },
+    // Time chip: light-yellow wash, beside the title before tag chips.
+    timeChip: {
+      borderRadius: 4, borderWidth: 1, borderColor: 'rgba(247,215,116,0.35)',
+      backgroundColor: c.chipOnBg,
+      paddingHorizontal: 7, paddingVertical: 2, flexShrink: 0,
+    },
+    timeChipDone: { opacity: 0.55 },
+    timeChipText: { fontSize: 11, fontWeight: '600', color: c.chipOnText },
+    timeAllDayBtn: { justifyContent: 'center' },
+    timeError: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: c.yellow },
+    // Detail modal scrolls on small screens / with the keyboard up.
+    detailModalCard: { maxHeight: '94%', padding: 0 },
+    detailModalContent: { padding: 18, gap: 12 },
     tagChipDetail: { paddingHorizontal: 9, paddingVertical: 5 },
     tagChipDetailText: { fontSize: 13, fontWeight: '500', color: c.text },
     suggestionRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },

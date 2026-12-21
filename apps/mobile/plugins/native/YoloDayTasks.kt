@@ -16,15 +16,17 @@ import java.util.Locale
  * widget and the screensaver (DreamService).
  *
  * Task model (shared with JS/backend): {id, title, done, date:'YYYY-MM-DD',
- * tags:[...], createdAt, source?, externalId?}. The lock surfaces show one
- * flat list — today's tasks (open AND done; ticked tasks stay visible,
- * dimmed with a tick), oldest first, coloured tag chips after the
- * title — with no box/tag headings.
+ * time:'HH:mm'|null, tags:[...], createdAt, source?, externalId?}; a
+ * missing/invalid time is all-day, so legacy payloads without time parse
+ * unchanged. The lock surfaces show one flat list — today's tasks (open
+ * AND done; ticked tasks stay visible, dimmed with a tick), timed tasks
+ * first ascending then all-day, a time chip (e.g. "6:00 PM") and coloured
+ * tag chips after the title — with no box/tag headings.
  *
  * Payloads accepted:
  *   Primary (src/native.ts, and buildPayloadJson below):
  *     {"dateLabel":"Monday, 21 December","date":"2026-12-21",
- *      "tasks":[{"title":"Review PRs","done":false,
+ *      "tasks":[{"title":"Review PRs","done":false,"time":"18:00",
  *                "tags":[{"name":"work","color":"blue"}]}, ...],
  *      "countdownLabel":"Exam · 12 days left", // optional lock extras;
  *      "pinnedNote":"Call the bank"}           // absent = no extra lines
@@ -73,6 +75,11 @@ object YoloDayTasks {
         val createdAt: Long,
         /** Tags with resolved colour keys, in payload order. */
         val tags: List<Tag> = emptyList(),
+        /**
+         * Local time of day 'HH:mm' (24h), or null = all-day. Legacy
+         * payloads carry no time and read as all-day.
+         */
+        val time: String? = null,
     )
 
     const val PREFS_NAME = "yoloday_native"
@@ -257,6 +264,10 @@ object YoloDayTasks {
                             // instead of falling back to title sort.
                             createdAt = if (createdAt != 0L) createdAt else i.toLong(),
                             tags = parseTags(entry),
+                            // 'HH:mm' or null (all-day); JSON null and
+                            // legacy payloads without time land here too.
+                            time = entry.optString("time").trim()
+                                .takeIf { isTimeKey(it) },
                         )
                     )
                 }
@@ -363,6 +374,20 @@ object YoloDayTasks {
         }
     }
 
+    /** 'HH:mm' 24h naming a real time of day (24:00 / 6:60 are not). */
+    private fun isTimeKey(value: String): Boolean =
+        Regex("([01]\\d|2[0-3]):[0-5]\\d").matches(value)
+
+    /** '18:00' -> "6:00 PM", '00:05' -> "12:05 AM"; null when all-day. */
+    fun formatTimeLabel(time: String?): String? {
+        if (time == null || !isTimeKey(time)) return null
+        val hour = time.substring(0, 2).toInt()
+        val minute = time.substring(3, 5)
+        val period = if (hour >= 12) "PM" else "AM"
+        val hour12 = if (hour % 12 == 0) 12 else hour % 12
+        return "$hour12:$minute $period"
+    }
+
     /** Epoch ms from a number or ISO-8601 string; 0 when absent/unparseable. */
     fun parseStampMs(raw: Any?): Long = when (raw) {
         is Number -> raw.toLong()
@@ -419,26 +444,36 @@ object YoloDayTasks {
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date)
 
     /**
-     * Today's open tasks, oldest first — the one flat list every lock
-     * surface renders, and the only list any "+N more" may count hidden
-     * items from. Strictly date == today (local): undated tasks and
-     * tasks dated any other day are excluded, never treated as today.
+     * Day-list order: timed tasks first, ascending, then all-day tasks;
+     * creation time (then title) breaks ties. Done tasks keep their
+     * place in this order on the lock surfaces (ticked, not sunk).
+     */
+    private val dayOrder: Comparator<Task> =
+        compareBy<Task> { if (it.time == null) 1 else 0 }
+            .thenBy { it.time ?: "" }
+            .thenBy { it.createdAt }
+            .thenBy { it.title.lowercase() }
+
+    /**
+     * Today's open tasks in day-list order — and the only list any
+     * "+N more" may count hidden items from. Strictly date == today
+     * (local): undated tasks and tasks dated any other day are
+     * excluded, never treated as today.
      */
     fun openToday(tasks: List<Task>, today: String = todayKey()): List<Task> =
-        tasks.filter { !it.done && it.date == today }
-            .sortedWith(compareBy<Task> { it.createdAt }.thenBy { it.title.lowercase() })
+        tasks.filter { !it.done && it.date == today }.sortedWith(dayOrder)
 
     fun openCount(tasks: List<Task>): Int = openToday(tasks).size
 
     /**
-     * Today's tasks, open and done, oldest first — the list every lock
-     * surface renders. Ticked tasks stay in place (dimmed, ticked)
-     * instead of disappearing; "+N more" counts hidden items from this
-     * list. Same strict date == today rule as [openToday].
+     * Today's tasks, open and done, in day-list order (timed first
+     * ascending, then all-day) — the list every lock surface renders.
+     * Ticked tasks stay in place (dimmed, ticked) instead of
+     * disappearing; "+N more" counts hidden items from this list.
+     * Same strict date == today rule as [openToday].
      */
     fun todayTasks(tasks: List<Task>, today: String = todayKey()): List<Task> =
-        tasks.filter { it.date == today }
-            .sortedWith(compareBy<Task> { it.createdAt }.thenBy { it.title.lowercase() })
+        tasks.filter { it.date == today }.sortedWith(dayOrder)
 
     /**
      * True when today has (or had) any task in [day], so surfaces can
@@ -555,8 +590,8 @@ object YoloDayTasks {
 
     /**
      * Builds the same payload JS sends (today's tasks — done included —
-     * as {title, done, tags:[{name,color}]} objects, flat, dated) from a
-     * server task list, so worker-written prefs are indistinguishable
+     * as {title, done, time, tags:[{name,color}]} objects, flat, dated)
+     * from a server task list, so worker-written prefs are indistinguishable
      * from JS-written ones. Only tasks dated today (local) are emitted
      * or counted; undated server tasks are dropped, never promoted to
      * today. [tagColorKeys] is the user's registry (name -> colour key,
@@ -585,6 +620,10 @@ object YoloDayTasks {
                 JSONObject()
                     .put("title", task.title.trim())
                     .put("done", task.done)
+                    // 'HH:mm' or JSON null (all-day), matching the JS
+                    // payload. JSONObject.NULL, not Kotlin null: put()
+                    // with a null value would drop the key instead.
+                    .put("time", task.time ?: JSONObject.NULL)
                     .put("tags", tags)
             )
         }

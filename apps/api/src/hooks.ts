@@ -1,5 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
-import { isDateKey, normalizeTags, Task, todayInTimezone } from './tasks';
+import {
+  isDateKey,
+  normalizeTags,
+  normalizeTime,
+  Task,
+  todayInTimezone,
+} from './tasks';
 import {
   normalizeIntegrationOptions,
   SlackIntegrationOptions,
@@ -62,6 +68,8 @@ export function consumeHookRateLimit(key: string, now: number = Date.now()): boo
 export interface HookTaskInput {
   title: string;
   date: string;
+  /** 24h HH:mm local start time; null = all-day. */
+  time: string | null;
   tags: string[];
   source: string;
   externalId?: string;
@@ -81,30 +89,88 @@ function addDays(dateKey: string, days: number): string {
 }
 
 /**
- * Pull `#tag` words and a trailing today/tomorrow out of free text
- * (Slack `/yoloday buy milk tomorrow #home`). Only a trailing
- * today/tomorrow counts, so "call tomorrow's client" stays intact.
+ * Trailing clock time: "6pm", "6:30pm", "6:30 pm", "at 6pm",
+ * "18:30", "6:30" (24h). A bare hour ("gym 6") is not a time —
+ * too easily a count — and out-of-range values ("25:00", "13pm",
+ * "6:99pm") are rejected so the title is left untouched.
+ * Returns the HH:mm time and the text with the phrase removed.
+ */
+function stripTrailingTime(
+  text: string,
+): { text: string; time: string } | null {
+  const match = text.match(
+    /(?:^|\s)(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$/i,
+  );
+  if (!match || match.index === undefined) return null;
+  const [, hourRaw, minuteRaw, meridiemRaw] = match;
+  // Require minutes or am/pm; a bare trailing number stays in the title.
+  if (!minuteRaw && !meridiemRaw) return null;
+  let hour = Number(hourRaw);
+  const minute = minuteRaw ? Number(minuteRaw) : 0;
+  if (minute > 59) return null;
+  if (meridiemRaw) {
+    if (hour < 1 || hour > 12) return null;
+    if (meridiemRaw.toLowerCase() === 'pm' && hour !== 12) hour += 12;
+    if (meridiemRaw.toLowerCase() === 'am' && hour === 12) hour = 0;
+  } else if (hour > 23) {
+    return null;
+  }
+  const time =
+    `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return { text: text.slice(0, match.index), time };
+}
+
+/**
+ * Pull `#tag` words, a trailing today/tomorrow and a trailing
+ * clock time out of free text (Slack `/yoloday gym tomorrow 6pm
+ * #home`). The date word and time may appear in either order
+ * ("gym 6pm tomorrow" works too); at most one of each is taken.
+ * Only trailing today/tomorrow/time count, so "call tomorrow's
+ * client" and "flight 6:30am departure" stay intact.
  */
 function parseFreeText(
   raw: string,
   today: string,
-): { title: string; date: string; tags: string[]; explicitDate: boolean } {
+): {
+  title: string;
+  date: string;
+  time: string | null;
+  tags: string[];
+  explicitDate: boolean;
+} {
   const tags: string[] = [];
   let text = raw.replace(/#([A-Za-z0-9_-]+)/g, (_m, tag: string) => {
     tags.push(tag);
     return ' ';
   });
   let date = today;
+  let time: string | null = null;
   let explicitDate = false;
-  const trailing = text.match(/\b(today|tomorrow)\s*$/i);
-  if (trailing) {
-    explicitDate = true;
-    if (trailing[1].toLowerCase() === 'tomorrow') date = addDays(today, 1);
-    text = text.slice(0, trailing.index);
+  // Strip one trailing date word and one trailing time, any order.
+  for (let i = 0; i < 2; i++) {
+    if (!explicitDate) {
+      const trailing = text.match(/\b(today|tomorrow)\s*$/i);
+      if (trailing) {
+        explicitDate = true;
+        if (trailing[1].toLowerCase() === 'tomorrow') date = addDays(today, 1);
+        text = text.slice(0, trailing.index);
+        continue;
+      }
+    }
+    if (!time) {
+      const stripped = stripTrailingTime(text);
+      if (stripped) {
+        time = stripped.time;
+        text = stripped.text;
+        continue;
+      }
+    }
+    break;
   }
   return {
     title: text.replace(/\s+/g, ' ').trim().slice(0, 500),
     date,
+    time,
     tags: normalizeTags(tags),
     explicitDate,
   };
@@ -112,9 +178,14 @@ function parseFreeText(
 
 /**
  * Accept the three shapes callers actually send:
- *  - JSON { title, date?, tags? (array or "a,b"), source?, externalId? }
+ *  - JSON { title, date?, time? (HH:mm), tags? (array or "a,b"),
+ *    source?, externalId? }
  *  - Slack slash-command form { command, text, trigger_id, user_name }
  *  - text/plain body = the task title
+ * Free text (all shapes' title/text) may carry #tags plus a
+ * trailing today/tomorrow and clock time ("gym tomorrow 6pm");
+ * an explicit JSON date/time field wins over the parsed one, and
+ * an invalid JSON time falls back to the parsed time, else null.
  * Returns null when there is no usable title. `slackOptions` is
  * the account's Slack integration options (default tag/date),
  * applied only to the Slack slash-command shape.
@@ -133,6 +204,7 @@ export function parseHookPayload(
     return {
       title: parsed.title,
       date: parsed.date,
+      time: parsed.time,
       tags: [...new Set(['webhook', ...parsed.tags])],
       source: 'webhook',
       ...(idempotencyKey ? { externalId: idempotencyKey.slice(0, 256) } : {}),
@@ -166,6 +238,7 @@ export function parseHookPayload(
         : options.defaultDate === 'tomorrow'
           ? addDays(today, 1)
           : today,
+      time: parsed.time,
       tags: [...new Set([options.defaultTag, ...parsed.tags])],
       source: 'slack',
       ...(externalId ? { externalId: String(externalId).slice(0, 256) } : {}),
@@ -192,6 +265,7 @@ export function parseHookPayload(
   return {
     title: parsed.title,
     date: isDateKey(b.date) ? b.date : parsed.date,
+    time: normalizeTime(b.time) ?? parsed.time,
     tags,
     source,
     ...(externalId ? { externalId } : {}),
@@ -205,6 +279,7 @@ export function hookInputToTask(input: HookTaskInput, id: string): Task {
     title: input.title,
     done: false,
     date: input.date,
+    time: input.time ?? null,
     tags: input.tags,
     createdAt: Date.now(),
     source: input.source,

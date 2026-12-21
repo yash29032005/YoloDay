@@ -13,6 +13,7 @@ import { NativeModules, Platform } from 'react-native';
  * where target is 'lock' | 'home' | 'both' and tasksJson is
  *   JSON.stringify({ dateLabel, date: 'YYYY-MM-DD',
  *                    tasks: [{ title: string, done: boolean,
+ *                              time: 'HH:mm' | null,
  *                              tags: [{ name: string, color: string }] }],
  *                    doneToday: number,
  *                    countdownLabel?: string, pinnedNote?: string })
@@ -24,7 +25,10 @@ import { NativeModules, Platform } from 'react-native';
  * countdown, pinned note); absent or blank means the surfaces render
  * exactly as before, with no extra lines.
  * with today's tasks, done included (ticked tasks stay visible on the
- * lock surfaces, dimmed with a tick), sorted by creation time;
+ * lock surfaces, dimmed with a tick), timed tasks first ascending then
+ * all-day (creation time breaks ties); time is 'HH:mm' 24h local or
+ * null = all-day, and the Kotlin side renders it as e.g. '6:00 PM'.
+ * Legacy payloads without time still parse there (read as all-day);
  * doneToday is the summary count of today's done tasks.
  * There are no box headings: the lock surfaces show one flat day list.
  * (The Kotlin side still parses the legacy boxes payload so a stored
@@ -43,6 +47,8 @@ export interface NativeTask {
   done: boolean;
   /** 'YYYY-MM-DD' the task belongs to. */
   date: string;
+  /** 'HH:mm' 24h local, or null/absent = all-day. */
+  time?: string | null;
   createdAt: number;
   /** Tag names shown inline beside the title; absent = no tags. */
   tags?: string[];
@@ -58,6 +64,8 @@ export interface NativePayloadTag {
 export interface NativePayloadTask {
   title: string;
   done: boolean;
+  /** 'HH:mm' 24h local, or null = all-day. Always present. */
+  time: string | null;
   tags: NativePayloadTag[];
 }
 
@@ -88,6 +96,11 @@ export interface NativeResult {
 
 export const NATIVE_UNAVAILABLE_MESSAGE =
   'Needs YoloDay dev/production build — not available in Expo Go';
+
+/** Task time contract: 'HH:mm' 24h local (null/absent = all-day). */
+function isTaskTime(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
 
 /** Local 'YYYY-MM-DD' for a Date (never UTC: the day is the user's day). */
 export function localDateKey(d: Date = new Date()): string {
@@ -141,7 +154,8 @@ export function isNativeAvailable(): boolean {
 
 /**
  * Build the contract payload: one flat list of the given day's tasks
- * (done included, so ticked tasks stay visible), oldest first. The
+ * (done included, so ticked tasks stay visible), timed tasks first
+ * ascending, then all-day (oldest first within each). The
  * `date` stamp lets the native side tell a stale stored
  * payload (yesterday's, read after midnight before the worker runs) from
  * today's, instead of showing yesterday's tasks as today's.
@@ -177,10 +191,21 @@ export function buildTasksPayload(
     doneToday: tasks.filter((task) => task.date === date && task.done).length,
     tasks: tasks
       .filter((task) => task.date === date && task.title.trim().length > 0)
-      .sort((a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title))
+      .sort(
+        (a, b) =>
+          Number(!isTaskTime(a.time)) - Number(!isTaskTime(b.time)) ||
+          (isTaskTime(a.time) ? a.time : '').localeCompare(
+            isTaskTime(b.time) ? b.time : '',
+          ) ||
+          a.createdAt - b.createdAt ||
+          a.title.localeCompare(b.title),
+      )
       .map((task) => ({
         title: task.title.trim(),
         done: task.done,
+        // Canonical 'HH:mm' or null (all-day); anything malformed from a
+        // caller reads as all-day rather than reaching the lock screen.
+        time: isTaskTime(task.time) ? task.time : null,
         // Trimmed, deduped, order preserved, with registry colour keys
         // ('' = native deterministic default); always present (possibly
         // empty) so the native side has one shape to read.

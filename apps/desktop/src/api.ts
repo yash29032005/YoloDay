@@ -10,12 +10,16 @@ export const WEB_URL = (import.meta.env.VITE_WEB_URL || 'https://yoloday.onrende
 
 export type Provider = 'google' | 'github';
 
-/** Shared task model (all surfaces). `date` is a local YYYY-MM-DD day. */
+/**
+ * Shared task model (all surfaces). `date` is a local YYYY-MM-DD day;
+ * `time` is a local 24h "HH:mm" start time, or null for all-day.
+ */
 export interface Task {
   id: string;
   title: string;
   done: boolean;
   date: string;
+  time: string | null;
   tags: string[];
   createdAt: number;
   source?: string;
@@ -39,6 +43,47 @@ export function addDaysKey(key: string, days: number): string {
   const d = parseDateKey(key);
   d.setDate(d.getDate() + days);
   return dateKey(d);
+}
+
+// --- Task time ("HH:mm" 24h local, null = all-day) --------------------------
+/**
+ * Canonical task time, or null (all-day) for anything unusable. Accepts
+ * "H:mm" / "HH:mm" and a trailing ":ss" (dropped) so payloads from other
+ * surfaces/integrations survive; always returns zero-padded "HH:mm".
+ */
+export function normalizeTaskTime(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const match = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/.exec(raw.trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  if (hour > 23) return null;
+  return `${String(hour).padStart(2, '0')}:${match[2]}`;
+}
+
+/** "18:00" -> "6:00 PM"; all-day/invalid -> ''. */
+export function formatTaskTime(time: string | null | undefined): string {
+  const normalized = normalizeTaskTime(time);
+  if (!normalized) return '';
+  const hour = Number(normalized.slice(0, 2));
+  const suffix = hour < 12 ? 'AM' : 'PM';
+  return `${hour % 12 || 12}:${normalized.slice(3)} ${suffix}`;
+}
+
+/**
+ * Within-day time order only: timed tasks first, ascending by time, then
+ * all-day tasks. Callers chain their existing secondary order (done /
+ * creation) after this.
+ */
+export function compareTasksByTime(
+  a: Pick<Task, 'time'>,
+  b: Pick<Task, 'time'>,
+): number {
+  const aTime = normalizeTaskTime(a.time);
+  const bTime = normalizeTaskTime(b.time);
+  if (aTime && bTime) return aTime.localeCompare(bTime);
+  if (aTime) return -1;
+  if (bTime) return 1;
+  return 0;
 }
 
 /** Note (all surfaces). `date` is an optional local YYYY-MM-DD day. */
@@ -448,6 +493,9 @@ export function normalizeTask(raw: unknown): Task | null {
     title,
     done: Boolean(t.done ?? t.completed ?? false),
     date: isDateKey(t.date) ? t.date : todayKey(),
+    // Missing/invalid (older payloads, all-day) -> null; a valid time is
+    // kept verbatim-canonical so it survives cache, sync and realtime.
+    time: normalizeTaskTime(t.time),
     tags,
     createdAt,
     ...(typeof t.source === 'string' && t.source ? { source: t.source } : {}),

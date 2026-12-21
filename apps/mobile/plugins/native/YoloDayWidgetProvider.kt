@@ -15,9 +15,11 @@ import android.widget.RemoteViews
 
 /**
  * Home-screen widget: YoloDay title, open count and today's tasks as one
- * flat list of rows. Done tasks stay visible — filled checkbox with a
- * tick, dimmed struck-through title — instead of disappearing. Tags show
- * as coloured chips (tinted pill + dot + name) like the app, never as
+ * flat list of rows, timed tasks first. Done tasks stay visible — filled
+ * checkbox with a tick, dimmed struck-through title — instead of
+ * disappearing. A light-yellow time chip (e.g. "6:00 PM") shows when
+ * timed; tags show as coloured chips (tinted pill + dot + name) like
+ * the app, never as
  * "#tag" text. Tapping anywhere opens the app. Tasks are read from the
  * SharedPreferences copy stored by YoloDayNative.updateWidget /
  * setWallpaper.
@@ -161,6 +163,17 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
                 row.setTextViewText(R.id.yoloday_row_title, task.title)
                 row.setTextColor(R.id.yoloday_row_title, Color.WHITE)
             }
+            val timeLabel = YoloDayTasks.formatTimeLabel(task.time)
+            row.setTextViewText(R.id.yoloday_row_time, timeLabel ?: "")
+            row.setViewVisibility(
+                R.id.yoloday_row_time,
+                if (timeLabel == null) View.GONE else View.VISIBLE,
+            )
+            row.setTextColor(
+                R.id.yoloday_row_time,
+                if (task.done) Color.parseColor("#B8B8B8")
+                else Color.parseColor("#F7D774"),
+            )
             val chipIds = listOf(
                 Triple(
                     R.id.yoloday_row_chip1,

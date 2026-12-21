@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One widget task row: checkbox, title, up to 2 tag chips + "+k".
-     Chips are tinted pills with a colour dot, like the in-app chip;
-     the provider picks the per-colour drawable and hides unused chips. -->
+<!-- One widget task row: checkbox, title, time chip (when timed), up to
+     2 tag chips + "+k". Chips are tinted pills like the in-app chip
+     (tag chips carry a colour dot); the provider picks the per-colour
+     drawable and hides unused chips. Chip text is width-capped so a
+     long tag name cannot squeeze the title out of a narrow widget. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -31,6 +33,22 @@
         android:textColor="#FFFFFF"
         android:textSize="14sp" />
 
+    <TextView
+        android:id="@+id/yoloday_row_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/yoloday_chip_yellow"
+        android:maxLines="1"
+        android:paddingStart="7dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="7dp"
+        android:paddingBottom="2dp"
+        android:textColor="#F7D774"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/yoloday_row_chip1"
         android:layout_width="wrap_content"
@@ -58,6 +76,7 @@
             android:layout_marginStart="5dp"
             android:ellipsize="end"
             android:maxLines="1"
+            android:maxWidth="72dp"
             android:textColor="#FFFFFF"
             android:textSize="11sp" />
     </LinearLayout>
@@ -89,6 +108,7 @@
             android:layout_marginStart="5dp"
             android:ellipsize="end"
             android:maxLines="1"
+            android:maxWidth="72dp"
             android:textColor="#FFFFFF"
             android:textSize="11sp" />
     </LinearLayout>

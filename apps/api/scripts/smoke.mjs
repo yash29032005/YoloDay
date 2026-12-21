@@ -229,6 +229,115 @@ try {
     merged.counts.imported === 1 && merged.counts.updated === 1 && merged.counts.total === 2 &&
     merged.tasks.length === 2 && merged.tasks[0].done === true &&
     merged.tasks[0].createdAt === 111 && merged.tasks[0].title === 'ABC-1: New');
+  // Task time contract: HH:mm 24h local, null = all-day.
+  {
+    check('isTimeKey/normalizeTime: HH:mm kept, invalid -> null',
+      tasksMod.isTimeKey('00:00') && tasksMod.isTimeKey('23:59') &&
+      !tasksMod.isTimeKey('24:00') && !tasksMod.isTimeKey('6:30') &&
+      !tasksMod.isTimeKey('18:60') && !tasksMod.isTimeKey(null) &&
+      tasksMod.normalizeTime(' 18:30 ') === '18:30' &&
+      tasksMod.normalizeTime('6pm') === null &&
+      tasksMod.normalizeTime(undefined) === null &&
+      tasksMod.normalizeTime(1830) === null);
+    check('normalizeTask: time kept, invalid/absent -> null',
+      tasksMod.normalizeTask({ title: 'Gym', date: '2026-12-21', time: '18:30' }, '2026-12-21').time === '18:30' &&
+      tasksMod.normalizeTask({ title: 'Gym', time: '25:00' }, '2026-12-21').time === null &&
+      tasksMod.normalizeTask({ title: 'Gym' }, '2026-12-21').time === null &&
+      legacy.time === null);
+    const base = { id: 'jira:ABC-1', title: 'ABC-1: Same', done: true, date: '2026-12-21', time: '09:00', tags: ['jira'], createdAt: 111, source: 'jira', externalId: 'ABC-1' };
+    const timeOnly = tasksMod.mergeImportedTasks([base], [{ ...base, done: false, time: '10:30', createdAt: 222 }]);
+    const timeCleared = tasksMod.mergeImportedTasks(timeOnly.tasks, [{ ...base, time: null }]);
+    const unchanged = tasksMod.mergeImportedTasks(timeCleared.tasks, [{ ...base, time: null }]);
+    check('merge: time follows source, time-only change updates, identical skips',
+      timeOnly.counts.updated === 1 && timeOnly.tasks[0].time === '10:30' &&
+      timeOnly.tasks[0].done === true && timeOnly.tasks[0].createdAt === 111 &&
+      timeCleared.counts.updated === 1 && timeCleared.tasks[0].time === null &&
+      unchanged.counts.skipped === 1 && unchanged.counts.updated === 0);
+    const gTimed = integrationsMod.googleEventToTask(
+      { id: 'gt1', summary: 'Call', start: { dateTime: '2026-12-23T04:30:00Z' } },
+      '2026-12-21', { timezone: 'Asia/Kolkata' });
+    const gAsWritten = integrationsMod.googleEventToTask(
+      { id: 'gt2', summary: 'Call', start: { dateTime: '2026-12-23T10:00:00+05:30' } },
+      '2026-12-21');
+    check('google timed event -> time in user timezone (as written without one)',
+      gTimed.date === '2026-12-23' && gTimed.time === '10:00' &&
+      gAsWritten.date === '2026-12-23' && gAsWritten.time === '10:00');
+    check('google all-day / no-start / ongoing multi-day -> time null',
+      integrationsMod.googleEventToTask(
+        { id: 'gt3', summary: 'Holiday', start: { date: '2026-12-25' } }, '2026-12-21',
+      ).time === null &&
+      integrationsMod.googleEventToTask({ id: 'gt4', summary: 'No start' }, '2026-12-21').time === null &&
+      integrationsMod.googleEventToTask(
+        { id: 'gt5', summary: 'Long', start: { dateTime: '2026-12-20T10:00:00+05:30' } },
+        '2026-12-21', { timezone: 'Asia/Kolkata' },
+      ).time === null);
+    const jiraDueTime = integrationsMod.jiraIssueToTask(
+      { key: 'ABC-20', fields: { summary: 'Due', duedate: '2026-12-25T09:30:00.000Z' } },
+      '2026-12-21', { timezone: 'Asia/Kolkata' });
+    const jiraSla = (breachTime, duedate = '2026-12-25') => integrationsMod.jiraIssueToTask(
+      { key: 'ABC-21', fields: { summary: 'SLA', duedate,
+        customfield_10010: { ongoingCycle: { breachTime, remainingTime: { millis: 1000 } } } } },
+      '2026-12-21', { timezone: 'Asia/Kolkata' });
+    check('jira: datetime duedate converted, date-only null, SLA breach same-day only',
+      jiraDueTime.date === '2026-12-25' && jiraDueTime.time === '15:00' &&
+      integrationsMod.jiraIssueToTask(
+        { key: 'ABC-22', fields: { summary: 'Date only', duedate: '2026-12-25' } },
+        '2026-12-21', { timezone: 'Asia/Kolkata' }).time === null &&
+      jiraSla('2026-12-25T15:00:00.000+05:30').time === '15:00' &&
+      jiraSla('2026-12-26T15:00:00.000+05:30').time === null &&
+      jiraSla('2026-12-21T15:00:00.000+05:30', null).time === '15:00');
+    const notionPage = (start) => ({ id: 'np-time', properties: {
+      Name: { type: 'title', title: [{ plain_text: 'Timed' }] },
+      Due: { type: 'date', date: start === null ? null : { start } },
+    } });
+    const notionConverted = integrationsMod.notionPageToTask(
+      notionPage('2026-12-25T20:00:00.000Z'), { timezone: 'Asia/Kolkata' });
+    check('notion: offset start converted (date rolls), naive as written, date-only null',
+      notionConverted.date === '2026-12-26' && notionConverted.time === '01:30' &&
+      integrationsMod.notionPageToTask(
+        notionPage('2026-12-25T15:00:00'), { timezone: 'Asia/Kolkata' }).time === '15:00' &&
+      integrationsMod.notionPageToTask(notionPage('2026-12-25')).time === null &&
+      integrationsMod.notionPageToTask(notionPage(null),
+        { options: { includeUndated: true }, today: '2026-12-21' }).time === null);
+    const hookToday = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+    const [hy, hm, hd] = hookToday.split('-').map(Number);
+    const hookTomorrow = new Date(Date.UTC(hy, hm - 1, hd + 1)).toISOString().slice(0, 10);
+    const hook = (body) => hooksMod.parseHookPayload(body, 'Asia/Kolkata');
+    check('hook free text: 6pm / at 6:30pm / 18:30 / 12am / 12pm stripped to time',
+      hook('gym 6pm').title === 'gym' && hook('gym 6pm').time === '18:00' &&
+      hook('gym at 6:30pm').title === 'gym' && hook('gym at 6:30pm').time === '18:30' &&
+      hook('gym 18:30').time === '18:30' && hook('gym 6:30').time === '06:30' &&
+      hook('gym 12am').time === '00:00' && hook('gym 12pm').time === '12:00' &&
+      hook('gym').time === null);
+    check('hook free text: tomorrow/#tags combine with time in any order',
+      hook('gym tomorrow 6pm #home').date === hookTomorrow &&
+      hook('gym tomorrow 6pm #home').time === '18:00' &&
+      hook('gym tomorrow 6pm #home').title === 'gym' &&
+      hook('gym tomorrow 6pm #home').tags.includes('home') &&
+      hook('gym 6pm tomorrow').date === hookTomorrow &&
+      hook('gym 6pm tomorrow').time === '18:00' &&
+      hook('gym #home at 6:30 pm tomorrow').time === '18:30' &&
+      hook('gym #home at 6:30 pm tomorrow').date === hookTomorrow &&
+      hook({ command: '/yoloday', text: 'gym tomorrow 6pm', trigger_id: 'tr-time' }).time === '18:00');
+    check('hook free text: titles with numbers / invalid times not mangled',
+      hook('read chapter 6').title === 'read chapter 6' && hook('read chapter 6').time === null &&
+      hook('buy 2 tickets').title === 'buy 2 tickets' && hook('buy 2 tickets').time === null &&
+      hook('meet at 6').title === 'meet at 6' && hook('meet at 6').time === null &&
+      hook('gym 25:00').title === 'gym 25:00' && hook('gym 25:00').time === null &&
+      hook('gym 13pm').title === 'gym 13pm' && hook('gym 13pm').time === null &&
+      hook('flight 6:30am departure').title === 'flight 6:30am departure' &&
+      hook('flight 6:30am departure').time === null &&
+      hook("call tomorrow's client").time === null);
+    check('hook JSON time: valid wins, invalid falls back to parsed/null; task carries it',
+      hook({ title: 'gym', time: '07:15' }).time === '07:15' &&
+      hook({ title: 'gym 6pm', time: '07:15' }).time === '07:15' &&
+      hook({ title: 'gym 6pm', time: 'bad' }).time === '18:00' &&
+      hook({ title: 'gym', time: '6pm' }).time === null &&
+      hooksMod.hookInputToTask(hook('gym 6pm'), 'hook-1').time === '18:00' &&
+      hooksMod.hookInputToTask(hook('gym'), 'hook-2').time === null);
+  }
   const normNotes = notesMod.normalizeNotes([
     { id: 'n1', title: '  Trip  ', body: 'Pack', date: '2026-12-25', pinned: true, createdAt: 1766000000000, updatedAt: 1766000001000, extra: 'drop' },
     { id: 'n2', title: '', body: 'Body only', date: '2026-02-30', pinned: 'yes' },
@@ -917,11 +1026,11 @@ try {
   check('same device refresh no conflict', refresh.status === 201 && refresh.json.devices.length === 2);
 
   // Tasks sync LWW
-  const t1 = [{ id: 't1', title: 'Ship YoloDay', done: false }];
+  const t1 = [{ id: 't1', title: 'Ship YoloDay', done: false, time: '18:30' }];
   const put1 = await call('PUT', '/api/tasks', { token: tokenA, body: { tasks: t1, updatedAt: '2026-12-20T10:00:00.000Z' } });
   check('tasks PUT accepted', put1.status === 200 && put1.json.conflict === false);
   const get1 = await call('GET', '/api/tasks', { token: tokenA });
-  check('tasks GET returns stored', get1.json.tasks.length === 1 && get1.json.updatedAt === '2026-12-20T10:00:00.000Z');
+  check('tasks GET returns stored (time round-trips)', get1.json.tasks.length === 1 && get1.json.tasks[0].time === '18:30' && get1.json.updatedAt === '2026-12-20T10:00:00.000Z');
   const stale = await call('PUT', '/api/tasks', { token: tokenA, body: { tasks: [], updatedAt: '2026-12-20T09:00:00.000Z' } });
   check('stale tasks PUT conflict:true keeps stored', stale.json.conflict === true && stale.json.tasks.length === 1);
 
@@ -2063,22 +2172,22 @@ try {
     hookStatus1.json.webhook.enabled === true &&
     !JSON.stringify(hookStatus1.json).includes(hookToken));
   const hookJson = await call('POST', `/api/hooks/${hookToken}`, {
-    body: { title: 'From webhook', tags: 'work, urgent', source: 'github', externalId: 'gh-1' },
+    body: { title: 'From webhook', time: '09:15', tags: 'work, urgent', source: 'github', externalId: 'gh-1' },
   });
   check('hook JSON creates task with source+tags',
     hookJson.status === 201 && hookJson.json.task.title === 'From webhook' &&
-    hookJson.json.task.source === 'github' && hookJson.json.task.tags.includes('urgent'));
+    hookJson.json.task.source === 'github' && hookJson.json.task.time === '09:15' && hookJson.json.task.tags.includes('urgent'));
   const hookDupe = await call('POST', `/api/hooks/${hookToken}`, {
     body: { title: 'From webhook', source: 'github', externalId: 'gh-1' },
   });
   check('hook retry deduped by externalId', hookDupe.status === 200 && hookDupe.json.deduped === true);
   const hookSlack = await call('POST', `/api/hooks/${hookToken}`, {
-    raw: new URLSearchParams({ command: '/yoloday', text: 'Buy milk tomorrow #home', trigger_id: 'trg-1', user_name: 'yash' }).toString(),
+    raw: new URLSearchParams({ command: '/yoloday', text: 'Buy milk tomorrow 6pm #home', trigger_id: 'trg-1', user_name: 'yash' }).toString(),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
   });
   check('hook Slack slash form adds task + ephemeral reply',
     hookSlack.status === 200 && hookSlack.json.response_type === 'ephemeral' &&
-    hookSlack.json.text.includes('Buy milk'));
+    hookSlack.json.text.includes('Buy milk') && hookSlack.json.text.includes('18:00'));
   const hookText = await call('POST', `/api/hooks/${hookToken}`, {
     raw: 'Plain text task', headers: { 'Content-Type': 'text/plain' },
   });

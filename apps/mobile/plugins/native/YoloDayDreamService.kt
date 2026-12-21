@@ -20,7 +20,8 @@ import android.widget.TextView
 
 /**
  * Screensaver (Android Daydream): shows today's tasks (done included,
- * ticked and dimmed, with coloured tag chips) full-screen while
+ * ticked and dimmed, timed first, with a time chip and coloured tag
+ * chips) full-screen while
  * charging / docked, read from the SharedPreferences copy stored by
  * YoloDayNative.updateWidget / setWallpaper and by the background
  * YoloDaySyncWorker. A prefs-change listener re-renders immediately when
@@ -178,8 +179,9 @@ class YoloDayDreamService : DreamService() {
 
     /**
      * One task row: checkbox (filled + tick when done), title (dimmed +
-     * struck through when done), then coloured tag chips like the app —
-     * tinted pill, colour dot, name, no '#'. At most 2 chips + "+k".
+     * struck through when done), a light-yellow time chip when timed,
+     * then coloured tag chips like the app — tinted pill, colour dot,
+     * name, no '#'. At most 2 tag chips + "+k".
      */
     private fun taskRow(task: YoloDayTasks.Task, topMarginPx: Int): View {
         val density = resources.displayMetrics.density
@@ -233,6 +235,9 @@ class YoloDayDreamService : DreamService() {
                 width = 0
             }
         })
+        YoloDayTasks.formatTimeLabel(task.time)?.let { label ->
+            row.addView(timeChip(label, task.done))
+        }
         for (tag in task.tags.take(2)) {
             row.addView(tagChip(tag, task.done))
         }
@@ -248,6 +253,36 @@ class YoloDayDreamService : DreamService() {
             })
         }
         return row
+    }
+
+    /** Light-yellow time pill (e.g. "6:00 PM"), matching the in-app chip. */
+    private fun timeChip(label: String, dimmed: Boolean): View {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
+        val base = Color.parseColor("#F7D774")
+        val alphaScale = if (dimmed) 0.55f else 1f
+        fun withAlpha(alpha: Int): Int = Color.argb(
+            (alpha * alphaScale).toInt(),
+            Color.red(base), Color.green(base), Color.blue(base),
+        )
+        return TextView(this).apply {
+            text = label
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            setTextColor(withAlpha(255))
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(withAlpha(0x26))
+                setStroke(dp(1).coerceAtLeast(1), withAlpha(0x59))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(6) }
+        }
     }
 
     /** Tinted pill with colour dot + name, matching the in-app chip. */

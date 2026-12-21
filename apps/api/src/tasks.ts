@@ -3,8 +3,12 @@ import { normalizeTagName } from './tags';
 
 /**
  * Canonical task model shared by every surface:
- *   { id, title, done, date: 'YYYY-MM-DD', tags: string[],
- *     createdAt: epoch-ms number, source?, externalId? }
+ *   { id, title, done, date: 'YYYY-MM-DD', time: 'HH:mm'|null,
+ *     tags: string[], createdAt: epoch-ms number, source?,
+ *     externalId? }
+ *
+ * `time` is an optional local wall-clock start time (24h HH:mm)
+ * on `date`; null means all-day / no specific time.
  *
  * `createdAt` is epoch milliseconds (the desktop client's model);
  * ISO strings are accepted on input and normalized to epoch ms.
@@ -21,6 +25,8 @@ export interface Task {
   done: boolean;
   /** Local day key, YYYY-MM-DD. */
   date: string;
+  /** Local start time, 24h HH:mm; null = all-day. */
+  time: string | null;
   tags: string[];
   /** Epoch milliseconds. */
   createdAt: number;
@@ -37,6 +43,22 @@ export function isDateKey(value: unknown): value is string {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
+/** True for a 24h HH:mm wall-clock time (00:00–23:59). */
+export function isTimeKey(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+/**
+ * Normalize a raw time to HH:mm, or null (all-day) when absent or
+ * invalid. Only the canonical HH:mm shape is accepted — free-text
+ * forms like "6pm" are parsed by hooks.ts, not here.
+ */
+export function normalizeTime(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return isTimeKey(trimmed) ? trimmed : null;
+}
+
 /** Today's YYYY-MM-DD in an IANA timezone (falls back to UTC). */
 export function todayInTimezone(timezone: string, now: Date = new Date()): string {
   try {
@@ -49,6 +71,20 @@ export function todayInTimezone(timezone: string, now: Date = new Date()): strin
     }).format(now);
   } catch {
     return now.toISOString().slice(0, 10);
+  }
+}
+
+/** An instant's HH:mm wall time in an IANA timezone (falls back to UTC). */
+export function timeInTimezone(timezone: string, instant: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: timezone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(instant);
+  } catch {
+    return instant.toISOString().slice(11, 16);
   }
 }
 
@@ -154,6 +190,7 @@ export function normalizeTask(raw: unknown, today: string): Task | null {
     title,
     done: Boolean(t.done ?? t.completed ?? false),
     date: isDateKey(t.date) ? t.date : today,
+    time: normalizeTime(t.time),
     tags,
     createdAt: normalizeCreatedAt(t.createdAt ?? t.created_at),
     ...(source ? { source } : {}),
@@ -212,7 +249,7 @@ export interface MergeCounts {
 /**
  * Merge imported tasks into the existing list, deduped by
  * (source, externalId). Existing tasks keep their id, done state and
- * createdAt; title/date/tags follow the source system. Unchanged
+ * createdAt; title/date/time/tags follow the source system. Unchanged
  * imports count as skipped. Pure — exported for smoke tests.
  */
 export function mergeImportedTasks(
@@ -243,6 +280,8 @@ export function mergeImportedTasks(
     const changed =
       current.title !== incoming.title ||
       current.date !== incoming.date ||
+      // ?? null: stored tasks from before `time` existed.
+      (current.time ?? null) !== (incoming.time ?? null) ||
       current.tags.join('\n') !== incoming.tags.join('\n');
     if (!changed) {
       skipped += 1;
@@ -252,6 +291,7 @@ export function mergeImportedTasks(
       ...current,
       title: incoming.title,
       date: incoming.date,
+      time: incoming.time ?? null,
       tags: incoming.tags,
     };
     updated += 1;

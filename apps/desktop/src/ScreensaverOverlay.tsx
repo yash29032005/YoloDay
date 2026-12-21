@@ -5,7 +5,9 @@ import {
   NOTES_KEY,
   TAG_COLORS,
   TAGS_KEY,
+  compareTasksByTime,
   countdownLabel,
+  formatTaskTime,
   defaultTagColor,
   nearestCountdown,
   normalizeCountdown,
@@ -252,9 +254,12 @@ export default function ScreensaverOverlay({
   // happens upstream). Recomputed every render; the 1s clock tick rolls
   // the list over at midnight.
   const today = todayKey();
+  // Timed first by time, then all-day; creation order within each group
+  // so ticking a task doesn't move it (done stay ticked/dimmed).
   const todays = tasks
     .filter((t) => t.date === today)
-    .sort((a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title));
+    .sort((a, b) => compareTasksByTime(a, b)
+      || a.createdAt - b.createdAt || a.title.localeCompare(b.title));
   const open = todays.filter((t) => !t.done);
   const tagByName = new Map(tagDefs.map((def) => [def.name, def]));
   const doneCount = todays.length - open.length;
@@ -309,6 +314,11 @@ export default function ScreensaverOverlay({
                   >
                     {task.done ? '✓' : ''}
                   </span>
+                  {task.time && (
+                    <span className="screensaver-task-time">
+                      {formatTaskTime(task.time)}
+                    </span>
+                  )}
                   <span className="screensaver-task-title">{task.title}</span>
                   {tags.length > 0 && (
                     <span className="screensaver-tags">
