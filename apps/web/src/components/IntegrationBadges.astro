@@ -31,11 +31,12 @@ const comingSoon = integrations.filter((i) => i.status === 'coming-soon');
 <div class:list={['space-y-4', className]}>
   <div>
     <p class:list={['font-semibold uppercase tracking-[0.14em] text-white/50', compact ? 'text-[11px]' : 'text-xs']}>
-      Working now
+      Syncing
     </p>
     <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Integrations that sync today">
       {working.map((item) => (
         <li
+          title={`${item.name} — syncs today. Connect in Settings.`}
           class:list={[
             'inline-flex items-center rounded-md border border-white/10 bg-white/[0.04] font-medium text-white',
             compact ? 'gap-1.5 py-1 pl-1 pr-2.5 text-xs' : 'gap-2 py-1.5 pl-1.5 pr-3 text-sm',
@@ -65,6 +66,7 @@ const comingSoon = integrations.filter((i) => i.status === 'coming-soon');
     <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Integrations coming soon — sync not available yet">
       {comingSoon.map((item) => (
         <li
+          title={`${item.name} — coming soon, no sync yet.`}
           class:list={[
             'inline-flex items-center rounded-md border border-dashed border-white/15 font-medium text-white/55',
             compact ? 'gap-1.5 py-1 pl-1 pr-2.5 text-xs' : 'gap-2 py-1.5 pl-1.5 pr-3 text-sm',
@@ -86,7 +88,7 @@ const comingSoon = integrations.filter((i) => i.status === 'coming-soon');
       ))}
     </ul>
     <p class="mt-2 text-xs leading-relaxed text-white/45">
-      Connect-only or not yet configured — sync isn’t available for these yet.
+      <span title="Connect-only or not yet configured">No sync yet.</span>
     </p>
   </div>
 </div>

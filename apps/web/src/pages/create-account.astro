@@ -12,23 +12,21 @@ import OAuthButtons from '../components/OAuthButtons.astro';
         id="name"
         type="text"
         autocomplete="name"
-        placeholder="Name"
-        class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+          class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
       />
       <label class="mt-4 block text-sm font-medium" for="email">Email</label>
       <input
         id="email"
         type="email"
         autocomplete="email"
-        placeholder="Email"
-        class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
+          class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
       />
       <label class="mt-4 block text-sm font-medium" for="password">Password</label>
       <input
         id="password"
         type="password"
         autocomplete="new-password"
-        placeholder="Password (8+ characters)"
+        placeholder="8+ characters"
         class="mt-2 w-full rounded-lg border border-white/10 bg-black px-3.5 py-2.5 text-white outline-none ring-yellow placeholder:opacity-40 focus:ring-2"
       />
       <button
@@ -38,7 +36,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
       >
         Create account
       </button>
-      <p class="mt-3 text-center text-sm opacity-60">We'll email you a 6-digit code to verify.</p>
+      <p class="mt-3 text-center text-sm opacity-60">We’ll email a 6-digit code.</p>
     </form>
 
     <OAuthButtons />
@@ -47,10 +45,10 @@ import OAuthButtons from '../components/OAuthButtons.astro';
   <!-- Step 2: verification code -->
   <div id="step-code" class="hidden">
     <p class="text-center text-sm opacity-70">
-      Enter the 6-digit code sent to <span id="code-email" class="text-white"></span>.
+      Code sent to <span id="code-email" class="text-white"></span>.
     </p>
     <form id="verify-form" novalidate>
-      <label class="mt-5 block text-sm font-medium" for="code">6-digit code</label>
+      <label class="mt-5 block text-sm font-medium" for="code">Code</label>
       <input
         id="code"
         type="text"
@@ -65,7 +63,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
         type="submit"
         class="mt-5 w-full btn btn-primary disabled:cursor-not-allowed disabled:opacity-60"
       >
-        Verify &amp; continue
+        Verify
       </button>
     </form>
     <p class="mt-4 text-center text-sm opacity-60">
@@ -78,7 +76,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
   <p id="auth-status" role="status" aria-live="polite" class="mt-5 hidden rounded-lg border border-white/10 bg-black p-4 text-sm leading-relaxed"></p>
 
   <p class="mt-6 text-center text-sm opacity-70">
-    Already have an account? <a href="/signin" data-preserve-next class="font-semibold text-yellow underline underline-offset-4">Sign in</a>
+    Have an account? <a href="/signin" data-preserve-next class="font-semibold text-yellow underline underline-offset-4">Sign in</a>
   </p>
 </AuthShell>
 
@@ -122,15 +120,15 @@ import OAuthButtons from '../components/OAuthButtons.astro';
       return;
     }
     if (!isValidEmail(signup.email)) {
-      setStatus('Enter a valid email address.');
+      setStatus('Enter a valid email.');
       return;
     }
     if (signup.password.length < 8) {
-      setStatus('Password must be at least 8 characters.');
+      setStatus('Password: 8+ characters.');
       return;
     }
     setStatus('');
-    setBusy(button, true, 'Creating account…');
+    setBusy(button, true, 'Creating…');
     try {
       await requestCode();
       $('code-email').textContent = signup.email;
@@ -139,7 +137,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
     } catch (err) {
       setStatus(
         err.code === 'EMAIL_TAKEN'
-          ? 'An account with this email already exists. Sign in instead.'
+          ? 'Email already registered. Sign in.'
           : err.message,
       );
     } finally {
@@ -152,7 +150,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
     const button = $('verify-button');
     const code = $('code').value.trim();
     if (!/^\d{6}$/.test(code)) {
-      setStatus('Enter the 6-digit code from your email.');
+      setStatus('Enter the 6-digit code.');
       return;
     }
     setStatus('');
@@ -162,7 +160,7 @@ import OAuthButtons from '../components/OAuthButtons.astro';
       finishAuth(data);
     } catch (err) {
       setStatus(err.message);
-      setBusy(button, false, 'Verify & continue');
+      setBusy(button, false, 'Verify');
     }
   });
 

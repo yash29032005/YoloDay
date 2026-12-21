@@ -25,14 +25,14 @@ function nativeError(err: unknown, fallback: string): Error {
 /** Open GNOME Privacy > Screen Lock / KDE Screen Locking settings. */
 export async function openScreensaverSettings(): Promise<OpenScreensaverSettingsResult> {
   if (!isTauri()) {
-    throw new Error('Opening screen-lock settings needs the YoloDay desktop app.');
+    throw new Error('Screen-lock settings need the desktop app.');
   }
   try {
     return await invoke<OpenScreensaverSettingsResult>(
       'open_screensaver_settings',
     );
   } catch (err) {
-    throw nativeError(err, 'Could not open the system screen-lock settings.');
+    throw nativeError(err, 'Could not open screen-lock settings.');
   }
 }
 
@@ -93,7 +93,7 @@ export async function getSystemIdleMs(): Promise<number | null> {
 /** Show the fullscreen overlay window (created on first use). */
 export async function showScreensaverWindow(): Promise<void> {
   if (!isTauri()) {
-    throw new Error('The screensaver overlay needs the YoloDay desktop app.');
+    throw new Error('Screensaver needs the desktop app.');
   }
   try {
     await invoke('show_screensaver_window');

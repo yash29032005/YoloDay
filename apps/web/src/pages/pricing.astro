@@ -14,11 +14,11 @@ const razorpayKeyId = import.meta.env.PUBLIC_RAZORPAY_KEY_ID ?? '';
 
 const features = [
   'Lock screen wallpaper, widget & screensaver',
-  'Day / Week / Month calendar — custom colored tags, filter by tag, auto-tags from connected tools',
-  'Notes & countdowns synced — pinned note on lock screen',
+  'Calendar (Day / Week / Month) + colored tags, filter, auto-tags',
+  'Notes & countdowns — pinned note on lock screen',
   'Realtime sync — 1 mobile + 1 laptop',
   'Linux desktop wallpaper & screensaver',
-  'Google Calendar, Jira, Slack & Notion sync via Settings',
+  'Google Calendar, Jira, Slack & Notion sync',
 ];
 ---
 
@@ -30,7 +30,7 @@ const features = [
       <p class="eyebrow">Pricing</p>
       <h1 class="mt-3 text-4xl font-semibold sm:text-5xl">₹99 <span class="text-xl font-normal text-white/55">once, lifetime</span></h1>
       <p class="mt-3 max-w-xl leading-relaxed text-white/60">
-        On your account — 1 mobile + 1 laptop. Pay first, no trial, no subscription.
+        1 mobile + 1 laptop · Pay first · No trial
       </p>
     </section>
 
@@ -47,7 +47,7 @@ const features = [
         </ul>
         <div class="mt-6 border-t border-white/[0.08] pt-5">
           <p class="text-[15px] font-semibold">Integrations</p>
-          <p class="mt-1 text-sm text-white/55">Connect in app Settings after you unlock.</p>
+          <p class="mt-1 text-sm text-white/55">Connect in Settings.</p>
           <IntegrationBadges compact class="mt-3" />
         </div>
       </div>
@@ -57,7 +57,7 @@ const features = [
         <div id="step-auth">
           <h2 class="text-[15px] font-semibold">Unlock lifetime</h2>
           <p class="mt-2 text-sm opacity-70">
-            Sign in, then pay ₹99 once. Use the same account in the app.
+            Sign in, pay ₹99, use same account in app.
           </p>
           <a
             href="/signin?next=/pricing"
@@ -76,31 +76,30 @@ const features = [
         <!-- Checking a stored session -->
         <div id="step-loading" class="hidden">
           <h2 class="text-[15px] font-semibold">Unlock lifetime</h2>
-          <p class="mt-2 text-sm opacity-70">Checking your sign-in…</p>
+          <p class="mt-2 text-sm opacity-70">Checking sign-in…</p>
         </div>
 
         <!-- Signed in: pay -->
         <div id="step-pay" class="hidden">
-          <h2 class="text-[15px] font-semibold">One payment. Yours for life.</h2>
+          <h2 class="text-[15px] font-semibold">Pay ₹99</h2>
           <p class="mt-2 text-sm opacity-70">
             Signed in as <span id="pay-email" class="text-white"></span>.
-            ₹99 unlocks 1 mobile + 1 laptop on this account.
+            Unlocks 1 mobile + 1 laptop.
           </p>
-          <button id="pay" class="btn btn-primary mt-5 w-full disabled:cursor-not-allowed disabled:opacity-60">
-            Pay ₹99 with Razorpay
+          <button id="pay" title="UPI, cards & netbanking via Razorpay" class="btn btn-primary mt-5 w-full disabled:cursor-not-allowed disabled:opacity-60">
+            Pay ₹99
           </button>
-          <p class="mt-3 text-center text-xs opacity-50">UPI, cards &amp; netbanking via Razorpay.</p>
-          <p class="mt-4 text-center text-sm opacity-60">
-            <button id="sign-out" class="underline underline-offset-4">Use another account</button>
+                    <p class="mt-4 text-center text-sm opacity-60">
+            <button id="sign-out" class="underline underline-offset-4">Switch account</button>
           </p>
         </div>
 
         <!-- Success / already lifetime -->
         <div id="step-done" class="hidden text-center">
           <img src="/duck.webp" alt="" class="mx-auto h-16 w-16 rounded-xl object-cover" />
-          <h2 class="mt-5 text-xl font-semibold">Lifetime unlocked — open app</h2>
+          <h2 class="mt-5 text-xl font-semibold">Lifetime unlocked</h2>
           <p class="mt-2 text-sm opacity-70">
-            Sign in with the same account. 1 mobile + 1 laptop included.
+            Sign in in the app with this account.
           </p>
         </div>
 
@@ -175,7 +174,7 @@ const features = [
       const script = document.createElement('script');
       script.src = 'https://checkout.razorpay.com/v1/checkout.js';
       script.onload = resolve;
-      script.onerror = () => reject(new Error('Could not load Razorpay checkout. Check your connection and retry.'));
+      script.onerror = () => reject(new Error('Couldn’t load Razorpay. Check connection, retry.'));
       document.head.appendChild(script);
     });
     return razorpayScript;
@@ -185,7 +184,7 @@ const features = [
     const button = $('pay');
     if (!token) {
       showStep('step-auth');
-      setStatus('Sign in first, then pay.');
+      setStatus('Sign in first.');
       return;
     }
     setStatus('');
@@ -195,9 +194,9 @@ const features = [
       const order = data?.order ?? data;
       const orderId = order?.id || order?.orderId || data?.orderId;
       const keyId = envKeyId || data?.keyId || data?.key_id || order?.keyId || '';
-      if (!orderId) throw new Error('Could not create a payment order. Please try again.');
+      if (!orderId) throw new Error('Couldn’t create order. Retry.');
       if (!keyId) {
-        setStatus('Checkout isn’t configured yet (missing Razorpay key). No payment was taken.');
+        setStatus('Checkout not configured yet. No payment taken.');
         return;
       }
       await loadRazorpay();
@@ -212,8 +211,8 @@ const features = [
         theme: { color: '#F7D774' },
         modal: {
           ondismiss: () => {
-            setBusy(button, false, 'Pay ₹99 with Razorpay');
-            setStatus('Payment cancelled. Nothing was charged.', false);
+            setBusy(button, false, 'Pay ₹99');
+            setStatus('Cancelled. Nothing charged.', false);
           },
         },
         handler: async (response) => {
@@ -231,17 +230,17 @@ const features = [
             showStep('step-done');
           } catch (err) {
             setStatus(
-              `Payment received but verification failed: ${err.message} ` +
-              'Keep your payment id and contact support — do not pay again.',
+              `Paid, but verification failed: ${err.message} ` +
+              'Keep payment id, contact support — don’t pay again.',
             );
           } finally {
-            setBusy(button, false, 'Pay ₹99 with Razorpay');
+            setBusy(button, false, 'Pay ₹99');
           }
         },
       });
       checkout.on('payment.failed', (response) => {
-        setBusy(button, false, 'Pay ₹99 with Razorpay');
-        setStatus(response?.error?.description || 'Payment failed. Nothing was charged — please retry.');
+        setBusy(button, false, 'Pay ₹99');
+        setStatus(response?.error?.description || 'Payment failed. Nothing charged — retry.');
       });
       checkout.open();
     } catch (err) {
@@ -257,7 +256,7 @@ const features = [
         setStatus(err.message);
       }
     } finally {
-      if (button.textContent === 'Creating order…') setBusy(button, false, 'Pay ₹99 with Razorpay');
+      if (button.textContent === 'Creating order…') setBusy(button, false, 'Pay ₹99');
     }
   }
 

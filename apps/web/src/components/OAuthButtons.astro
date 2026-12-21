@@ -13,6 +13,7 @@
   <button
     type="button"
     data-oauth-provider="google"
+    title="Opens in a new tab"
     class="w-full btn btn-secondary bg-black disabled:cursor-not-allowed disabled:opacity-60"
   >
     Continue with Google
@@ -20,6 +21,7 @@
   <button
     type="button"
     data-oauth-provider="github"
+    title="Opens in a new tab"
     class="w-full btn btn-secondary bg-black disabled:cursor-not-allowed disabled:opacity-60"
   >
     Continue with GitHub
@@ -29,12 +31,11 @@
 <div data-oauth-waiting class="mt-5 hidden rounded-lg border border-white/10 bg-black p-5 text-center">
   <p data-oauth-waiting-title class="font-semibold">Waiting for sign-in…</p>
   <p class="mt-2 text-sm opacity-70">
-    Finish in the browser tab that opened, then come back here. This updates
-    automatically — you can close that tab when it says so.
+    Finish in the opened tab, then return here. Updates automatically.
   </p>
   <p class="mt-4 text-sm">
     <a data-oauth-reopen href="#" target="_blank" rel="noopener" class="hidden font-semibold text-yellow underline underline-offset-4">
-      Open browser again
+      Reopen tab
     </a>
     <span aria-hidden="true" class="opacity-40"> · </span>
     <button type="button" data-oauth-cancel class="underline underline-offset-4 opacity-70">Cancel</button>

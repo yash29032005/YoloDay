@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  Easing,
   AppState,
   BackHandler,
   Image,
@@ -100,49 +101,43 @@ const STRINGS = {
     addTask: 'Add a task…',
     add: 'Add',
     done: 'done',
-    open: 'open',
-    nothing: 'Nothing here yet.',
-    previewLock: 'Preview lock screen',
-    allDone: 'All done. Enjoy your day.',
-    lockNote: 'Preview of your lock-screen wallpaper. Tap the widget or open the app to tick tasks.',
+    nothing: 'Nothing yet.',
+    previewLock: 'Preview',
     settings: 'Settings',
     profile: 'Profile',
     localProfile: 'Local profile',
     yourName: 'Your name',
-    loginTagline: 'Your day, on every screen.',
     continueGoogle: 'Continue with Google',
     continueGitHub: 'Continue with GitHub',
     or: 'or',
-    newHereCreate: 'New here? Create account',
-    alreadyHaveSignIn: 'Already have an account? Sign in',
-    createCodeHint: "We'll email you a 6-digit code to verify.",
-    priceNote: '₹99 once, lifetime. 1 mobile + 1 laptop.',
+    priceNote: '₹99 once · Lifetime',
     name: 'Name',
     email: 'Email',
     password: 'Password',
-    passwordHint: 'At least 8 characters.',
+    passwordCreate: 'Password (8+ characters)',
     signIn: 'Sign in',
     createAccount: 'Create account',
     forgotPassword: 'Forgot password?',
     backToSignIn: 'Back to sign in',
     back: 'Back',
+    ok: 'OK',
+    moreInfo: 'More info',
     resendCode: 'Resend code',
     checkEmail: 'Check your email',
     resetTitle: 'Forgot password',
-    forgotBody: "Enter your email and we'll send you a reset link.",
     sendResetLink: 'Send reset link',
-    resetLinkSent: 'Reset link sent. Check your email.',
+    resetLinkSent: 'Reset link sent.',
     codeSentTo: 'Enter the 6-digit code sent to {email}.',
     code: '123456',
-    verify: 'Verify & continue',
-    codeSent: 'Code sent. Check your email.',
+    verify: 'Verify',
+    codeSent: 'Code sent.',
     devCode: 'Dev code',
     signInFailed: 'Sign-in failed. Try again.',
     invalidCredentials: 'Wrong email or password.',
     passwordNotSet:
-      'This account has no password yet. Tap “Forgot password?” to set one, or continue with Google/GitHub.',
+      'No password set. Use “Forgot password?” or Google/GitHub.',
     oauthCancelled: 'Sign-in cancelled.',
-    networkError: 'Could not reach the YoloDay server ({url}). Check your connection.',
+    networkError: 'Could not reach the server ({url}).',
     couldNotOpen: 'Could not open {url}.',
     enterName: 'Enter your name.',
     enterEmail: 'Enter a valid email.',
@@ -155,17 +150,16 @@ const STRINGS = {
     paywallBenefits: [
       'Lock-screen day',
       'Widget & screensaver',
-      'Sync mobile + laptop',
-      '1 mobile + 1 laptop included',
+      'Sync: 1 mobile + 1 laptop',
     ],
-    paywallBody: 'No trial. No subscription. Yours forever.',
-    getLifetime: 'Get Lifetime — ₹99',
-    paidRefresh: "I've paid — refresh",
-    stillUnpaid: 'No payment found yet for this account.',
+    paywallBody: 'No subscription.',
+    getLifetime: 'Get Lifetime',
+    paidRefresh: "I've paid",
+    stillUnpaid: 'No payment found yet.',
     logout: 'Log out',
     lifetime: 'Lifetime',
     deviceLimitTitle: 'Another mobile is linked',
-    deviceLimitBody: 'Your account allows 1 mobile. Replace the other mobile with this one?',
+    deviceLimitBody: '1 mobile allowed. Replace the other mobile?',
     replaceDevice: 'Replace other mobile',
     connectedDevices: 'Connected devices',
     thisDevice: 'This device',
@@ -174,30 +168,31 @@ const STRINGS = {
     lastSeen: 'Last seen {date}',
     disconnectDevice: 'Disconnect',
     disconnectDeviceTitle: 'Disconnect {name}?',
-    disconnectDeviceBody: 'It will need to sign in again to sync your day.',
-    disconnectCurrentBody: 'This is this phone. Disconnecting it will log you out here.',
+    disconnectDeviceBody: 'It must sign in again to sync.',
+    disconnectCurrentBody: 'This logs you out on this phone.',
     deviceDisconnected: 'Device disconnected.',
     deviceDisconnectFailed: 'Could not disconnect the device. Try again.',
     devicesLoadFailed: 'Could not load connected devices.',
     noDevices: 'No connected devices.',
     retry: 'Retry',
     lockScreen: 'Lock screen',
-    wallpaper: 'Auto-update wallpaper',
+    wallpaper: 'Wallpaper',
     widget: 'Widget',
-    screensaver: 'Screensaver while charging',
-    lockNoteSettings: 'Wallpaper shows your day. Tap the widget or screensaver to open YoloDay and tick tasks.',
-    setLockNow: 'Set lock screen wallpaper now',
-    setHomeLock: 'Set home + lock wallpaper',
+    screensaver: 'Screensaver',
+    screensaverInfo: 'Shows your day while charging.',
+    lockNoteSettings: 'Wallpaper updates automatically. Tap the widget or screensaver to tick tasks in YoloDay.',
+    setLockNow: 'Set lock wallpaper',
+    setHomeLock: 'Set home + lock',
     wallpaperUpdated: 'Wallpaper set.',
     wallpaperFailed: 'Could not set wallpaper.',
-    nativeUnavailable: 'Needs YoloDay dev/production build — not available in Expo Go',
-    widgetGuide: 'Widget: long-press home screen > Widgets > YoloDay',
+    nativeUnavailable: 'Needs the YoloDay app build — not Expo Go.',
+    widgetGuide: 'Widget: long-press home screen → Widgets → YoloDay.',
     selectScreensaver: 'Select YoloDay as screen saver',
     deselectScreensaver: 'Turn off the screen saver, or select None',
     screensaverSettingsFailed: 'Could not open screen saver settings.',
     notifications: 'Notifications',
-    morning: 'Daily morning summary',
-    reminders: 'Task reminders',
+    morning: 'Morning summary',
+    reminders: 'Reminders',
     appearance: 'Appearance',
     language: 'Language',
     english: 'English',
@@ -210,46 +205,39 @@ const STRINGS = {
     previous: 'Previous',
     next: 'Next',
     week: 'Week',
-    month: 'Month',
     calendar: 'Calendar',
-    calendarHint: 'Tap a day to open it. Dots show open tasks.',
     addTaskFor: 'Add a task for {date}…',
     moveTask: 'Move task',
     moveToTomorrow: 'Tomorrow',
-    moveHint: 'Tap a task to edit it. Long-press to move it to another day.',
+    moveHint: 'Tap a task to edit. Long-press to move it.',
     editTask: 'Edit task',
     title: 'Title',
     date: 'Date',
     time: 'Time',
     allDay: 'All day',
     timePlaceholder: 'e.g. 6:00 PM',
-    enterValidTime: 'Enter a valid time (e.g. 6:00 PM), or leave blank for all day.',
+    enterValidTime: 'Enter a valid time, e.g. 6:00 PM.',
     viewAll: 'View all',
     tags: 'Tags',
     addTag: 'Add a tag…',
     allTags: 'All',
     newTag: 'New tag',
     editTag: 'Edit tag',
-    tagName: 'Tag name',
     tagNamePlaceholder: 'work, home, gym…',
-    tagNameHint: 'Lowercase, no spaces.',
     tagColor: 'Color',
     noTags: 'No tags yet.',
     deleteTag: 'Delete tag',
     deleteTagTitle: 'Delete “{name}”?',
     deleteTagBody: 'It will be removed from {count} tasks.',
     deleteTagBodyOne: 'It will be removed from 1 task.',
-    deleteTagBodyNone: 'No tasks use this tag.',
+    deleteTagBodyNone: 'No tasks use it.',
     tagSaved: 'Tag saved.',
     tagDeleted: 'Tag deleted.',
     tagExists: 'That tag already exists.',
     enterTagName: 'Enter a tag name.',
-    tagTaskCount: '{count} tasks',
-    tagTaskCountOne: '1 task',
     noTasksWithTag: 'No tasks with this tag.',
-    tagsConflict: 'Tags changed on another device — showing the latest.',
+    tagsConflict: 'Tags updated on another device.',
     filterByTag: 'Filter by {name}',
-    tagsScreenNote: 'Tap a tag to see its tasks. Use Edit to rename or recolor it.',
     edit: 'Edit',
     save: 'Save',
     cancel: 'Cancel',
@@ -269,11 +257,10 @@ const STRINGS = {
     addNote: 'Add note',
     editNote: 'Edit note',
     deleteNote: 'Delete note',
-    noteTitlePlaceholder: 'Note title',
+    noteTitlePlaceholder: 'Title',
     noteBodyPlaceholder: 'Write something…',
-    noteDateOptional: 'Date (optional)',
+    noteDateOptional: 'Date',
     noDate: 'No date',
-    pinNote: 'Pin note',
     pinned: 'Pinned',
     pin: 'Pin',
     unpin: 'Unpin',
@@ -290,27 +277,26 @@ const STRINGS = {
     dayAgo: '1 day ago',
     tomorrow: 'Tomorrow',
     countdownLabel: '{title} · {when}',
-    syncIntegrations: 'Sync integrations',
+    syncIntegrations: 'Integrations',
     slackLinkPlaceholder: 'Slack link code',
     slackLink: 'Link Slack',
-    slackLinked: 'Slack linked — /yoloday now adds to your day.',
+    slackLinked: 'Slack linked.',
     slackLinkFailed: 'Could not link Slack. Check the code.',
     notionChooseDatabase: 'Notion database',
-    notionChooseHint: 'Choose the database to sync. Pages need a title and a due date.',
-    notionNoDatabases: 'No databases shared yet. Disconnect, reconnect Notion and select your database page.',
+    notionChooseHint: 'Pages need a title + due date.',
+    notionNoDatabases: 'No databases shared. Reconnect Notion and select yours.',
     notionDatabaseSet: 'Notion database set.',
     notionDatabaseFailed: 'Could not set the Notion database. Try again.',
-    integrationsGridNote: 'Tap an app to connect it and set its options.',
     reconnect: 'Reconnect',
     needsReconnect: 'Needs reconnect',
     integrationOptions: 'Options',
     optionsSaved: 'Options saved.',
     optionsSaveFailed: 'Could not save options. Try again.',
-    connectOnlyNote: '{label} is connect-only for now — items do not sync yet.',
-    slackDetailNote: 'Connect installs YoloDay in your workspace. Teammates run /yoloday and enter the link code below. Slack does not sync — /yoloday adds tasks directly.',
-    missingEnv: 'Missing on the server: {vars}',
-    lastSyncError: 'Last error: {error}',
-    jiraAssignedToMeOnly: 'Assigned to me only',
+    connectOnlyNote: 'Connect-only — no sync yet.',
+    slackDetailNote: 'Teammates: /yoloday, then enter the link code.',
+    missingEnv: 'Missing: {vars}',
+    lastSyncError: 'Error: {error}',
+    jiraAssignedToMeOnly: 'Assigned to me',
     jiraOrderBy: 'Order by',
     jiraOrderSla: 'SLA',
     jiraOrderDue: 'Due',
@@ -318,17 +304,17 @@ const STRINGS = {
     includeDone: 'Include done',
     jiraProjectFilter: 'Project filter',
     jiraProjectFilterPlaceholder: 'ENG, OPS',
-    jiraProjectFilterHint: 'Project keys, comma separated. Leave blank for all projects.',
-    notionIncludeUndated: 'Include undated',
-    calendarRange: 'Events from',
+    jiraProjectFilterHint: 'Project keys, comma-separated. Blank = all.',
+    notionIncludeUndated: 'Undated pages',
+    calendarRange: 'Range',
     calendarTodayOnly: 'Today only',
     calendarNext7Days: 'Next 7 days',
-    calendarIncludeAllDay: 'Include all-day events',
+    calendarIncludeAllDay: 'All-day events',
     slackDefaultTag: 'Default tag',
     slackDefaultTagPlaceholder: 'slack',
     slackDefaultDate: 'Default date',
     advanced: 'Advanced',
-    webhook: 'Webhook & API',
+    webhook: 'Webhook',
     webhookNote: 'Add tasks from other apps with a private URL.',
     webhookCreate: 'Create URL',
     webhookRotate: 'Rotate',
@@ -337,7 +323,7 @@ const STRINGS = {
     webhookActivePlain: 'Active',
     webhookNotCreated: 'Not set up',
     webhookLastUsed: 'Last used {date}',
-    webhookUrlLabel: 'Your webhook URL',
+    webhookUrlLabel: 'Webhook URL',
     webhookCopyNow: "Save this URL now. It won't be shown again.",
     webhookCopyUrl: 'Copy / share',
     webhookCopyCurl: 'Copy example',
@@ -349,47 +335,45 @@ const STRINGS = {
     webhookRotateBody: 'The current URL will stop working immediately.',
     webhookRevokeTitle: 'Revoke URL?',
     webhookRevokeBody: 'Other apps will no longer be able to add tasks with this URL.',
-    webhookDeveloper: 'Developer details',
+    webhookDeveloper: 'Developer',
     webhookPresets: 'Slack: /yoloday buy milk tomorrow\nGitHub Actions: POST with curl\nShortcuts: send plain text',
     connect: 'Connect',
     disconnect: 'Disconnect',
     syncNow: 'Sync now',
     connected: 'Connected',
     notConnected: 'Not connected',
-    notConfigured: 'Not configured on the server yet',
-    integrationsUnavailable: 'Sync integrations are not available on the server yet.',
+    notConfigured: 'Not configured',
+    integrationsUnavailable: 'Integrations unavailable.',
     connectingHint: 'Finish sign-in in the browser, then come back here.',
     lastSynced: 'Last synced {date}',
-    synced: 'Synced.',
     syncedTasks: '{label} synced — {count} tasks',
     syncedLabel: '{label} synced.',
     disconnected: 'Disconnected.',
     syncFailed: 'Sync failed. Try again.',
     connectFailed: 'Could not connect. Try again.',
     disconnectFailed: 'Could not disconnect. Try again.',
-    editName: 'Edit name',
     nameSaved: 'Name saved.',
     nameSaveFailed: 'Could not save your name. Try again.',
     lastUpdated: 'Last updated: 20 December 2026',
     privacySections: [
-      { h: 'What we store', b: 'Your tasks, profile, language, and settings are stored on this device and synced to your YoloDay account so your mobile and laptop stay in step. YoloDay also works offline; changes sync when you are back online.' },
-      { h: "What we don't collect", b: 'We do not collect analytics, advertising identifiers, location, contacts, or usage tracking. There are no ads and no third-party trackers in the app.' },
-      { h: 'Sync and integrations', b: 'If you connect services such as Google Calendar, Slack, Confluence, or Jira in Settings > Sync integrations, access is granted through official OAuth sign-in — we never see or store your password. Only the events and items needed to build your day are read, and you can disconnect a service at any time.' },
-      { h: 'Permissions', b: 'Notifications are used only for your morning summary and task reminders. Wallpaper access is used only to set your lock-screen day when auto-update is on. Each permission can be turned off in Settings or in your phone settings.' },
-      { h: 'Your control', b: 'You can edit or delete any task at any time. Deleting the app permanently deletes all data stored on this device. If you use sync, disconnecting a service stops all further access to it.' },
-      { h: 'Contact', b: 'Questions about privacy? Reach us from the YoloDay website. We will update this page whenever our practices change.' },
+      { h: 'What we store', b: 'Tasks, profile, language and settings stay on this device and sync to your account. Works offline; changes sync when back online.' },
+      { h: "What we don't collect", b: 'No analytics, ads, location, contacts or trackers.' },
+      { h: 'Sync and integrations', b: 'Connected services (Google Calendar, Slack, Confluence, Jira) use official OAuth — we never see your password. Only items needed for your day are read. Disconnect anytime in Settings.' },
+      { h: 'Permissions', b: 'Notifications: morning summary and reminders only. Wallpaper: only to set your lock-screen day when on. Turn either off in Settings or phone settings.' },
+      { h: 'Your control', b: 'Edit or delete tasks anytime. Deleting the app deletes on-device data. Disconnecting a service stops its access.' },
+      { h: 'Contact', b: 'Questions? Reach us from the YoloDay website. This page updates when practices change.' },
     ],
     helpSections: [
-      { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. Sign in, unlock Lifetime once (₹99), and your day syncs across 1 mobile + 1 laptop.' },
-      { h: 'Adding tasks', b: 'Type in the Add a task field and tap Add — the task lands on the day you are viewing. Tap the circle to tick a task off; tap the task itself to edit its title, date, time, or tags. Your tasks are saved automatically on this device and synced to your account.' },
-      { h: 'Day, Week, Calendar', b: 'Use the day and week icons at the top to switch views. Calendar, next to Notes, shows the whole month with dots on busy days. Tap any day in Week or Calendar to open it. Long-press a task to move it to tomorrow or another day.' },
-      { h: 'Tags', b: 'Tags are colored labels like work or home. Tap a tag on a task to filter by it, and create, rename or recolor tags from Tags, next to Notes. Tasks from Jira, Slack, Notion and Calendar are tagged automatically.' },
-      { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app — tapping the widget or screensaver opens YoloDay. The wallpaper refreshes automatically when your tasks change.' },
-      { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance. Tap it to open YoloDay and tick tasks. Long-press your home screen, choose Widgets, and select YoloDay.' },
-      { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. Tap it to open YoloDay and tick tasks. Turn on the Screensaver toggle in Settings and select YoloDay in the Android screen saver settings it opens.' },
-      { h: 'Language', b: 'Open Settings, then Appearance. Choose English or Hindi language. Changes apply immediately and are remembered.' },
-      { h: 'Troubleshooting', b: 'Wallpaper not updating? Check that Auto-update wallpaper is on in Settings and that YoloDay is allowed to set wallpaper in your phone settings. Widget not refreshing? Remove and re-add the widget, and make sure battery optimisation is not restricting YoloDay.' },
-      { h: 'Contact', b: 'Still stuck? Reach us from the YoloDay website with your phone model and Android version, and we will help.' },
+      { h: 'Getting started', b: 'One day at a time. Add tasks, keep them on your lock screen, tick them off. ₹99 once syncs 1 mobile + 1 laptop.' },
+      { h: 'Adding tasks', b: 'Type a task and tap Add. Tap the circle to tick off, tap the task to edit, long-press to move it.' },
+      { h: 'Day, Week, Calendar', b: 'Switch Day/Week at the top. Calendar shows the month — tap a day to open it.' },
+      { h: 'Tags', b: 'Colored labels like work or home. Tap a tag to filter. Manage tags from Tags.' },
+      { h: 'Lock screen', b: 'Your day as wallpaper, refreshed automatically. Tick tasks in the app — tap the widget or screensaver to open it.' },
+      { h: 'Widget', b: 'Long-press home screen → Widgets → YoloDay. Tap it to open YoloDay.' },
+      { h: 'Screensaver', b: 'Shows your day while charging. Turn it on in Settings, then select YoloDay.' },
+      { h: 'Language', b: 'Settings → Appearance → Language.' },
+      { h: 'Troubleshooting', b: 'Wallpaper not updating? Check Wallpaper is on in Settings and allowed in phone settings. Widget stale? Re-add it and exempt YoloDay from battery optimisation.' },
+      { h: 'Contact', b: 'Still stuck? Contact us from the YoloDay website with your phone model and Android version.' },
     ],
   },
   hi: {
@@ -397,49 +381,43 @@ const STRINGS = {
     addTask: 'कार्य जोड़ें…',
     add: 'जोड़ें',
     done: 'पूर्ण',
-    open: 'बाकी',
-    nothing: 'यहाँ अभी कुछ नहीं है।',
-    previewLock: 'लॉक स्क्रीन देखें',
-    allDone: 'सब हो गया। दिन का आनंद लें।',
-    lockNote: 'आपके लॉक-स्क्रीन वॉलपेपर का पूर्वावलोकन। कार्य ऐप या विजेट में टिक करें।',
+    nothing: 'अभी कुछ नहीं।',
+    previewLock: 'पूर्वावलोकन',
     settings: 'सेटिंग्स',
     profile: 'प्रोफ़ाइल',
     localProfile: 'स्थानीय प्रोफ़ाइल',
     yourName: 'आपका नाम',
-    loginTagline: 'आपका दिन, हर स्क्रीन पर।',
     continueGoogle: 'Google से जारी रखें',
     continueGitHub: 'GitHub से जारी रखें',
     or: 'या',
-    newHereCreate: 'नए हैं? खाता बनाएँ',
-    alreadyHaveSignIn: 'पहले से खाता है? साइन इन करें',
-    createCodeHint: 'सत्यापन के लिए हम आपको 6-अंकों का कोड ईमेल करेंगे।',
-    priceNote: '₹99 एक बार, लाइफ़टाइम। 1 मोबाइल + 1 लैपटॉप।',
+    priceNote: '₹99 एक बार · Lifetime',
     name: 'नाम',
     email: 'ईमेल',
     password: 'पासवर्ड',
-    passwordHint: 'कम से कम 8 अक्षर।',
+    passwordCreate: 'पासवर्ड (8+ अक्षर)',
     signIn: 'साइन इन करें',
     createAccount: 'खाता बनाएँ',
     forgotPassword: 'पासवर्ड भूल गए?',
     backToSignIn: 'साइन इन पर वापस',
     back: 'वापस',
+    ok: 'ठीक है',
+    moreInfo: 'और जानकारी',
     resendCode: 'कोड फिर भेजें',
     checkEmail: 'अपना ईमेल देखें',
     resetTitle: 'पासवर्ड भूल गए',
-    forgotBody: 'अपना ईमेल डालें, हम आपको रीसेट लिंक भेजेंगे।',
     sendResetLink: 'रीसेट लिंक भेजें',
-    resetLinkSent: 'रीसेट लिंक भेजा गया। अपना ईमेल देखें।',
+    resetLinkSent: 'रीसेट लिंक भेजा गया।',
     codeSentTo: '{email} पर भेजा गया 6-अंकों का कोड डालें।',
     code: '123456',
-    verify: 'सत्यापित करें और जारी रखें',
-    codeSent: 'कोड भेजा गया। अपना ईमेल देखें।',
+    verify: 'सत्यापित करें',
+    codeSent: 'कोड भेजा गया।',
     devCode: 'Dev कोड',
     signInFailed: 'साइन-इन विफल रहा। फिर प्रयास करें।',
     invalidCredentials: 'ईमेल या पासवर्ड गलत है।',
     passwordNotSet:
-      'इस खाते का अभी पासवर्ड नहीं है। पासवर्ड सेट करने के लिए “पासवर्ड भूल गए?” पर टैप करें, या Google/GitHub से जारी रखें।',
+      'पासवर्ड सेट नहीं है। “पासवर्ड भूल गए?” या Google/GitHub उपयोग करें।',
     oauthCancelled: 'साइन-इन रद्द किया गया।',
-    networkError: 'YoloDay सर्वर ({url}) तक नहीं पहुँच सके। अपना कनेक्शन जाँचें।',
+    networkError: 'सर्वर ({url}) तक नहीं पहुँच सके।',
     couldNotOpen: '{url} नहीं खुल सका।',
     enterName: 'अपना नाम डालें।',
     enterEmail: 'सही ईमेल डालें।',
@@ -452,17 +430,16 @@ const STRINGS = {
     paywallBenefits: [
       'लॉक-स्क्रीन पर आपका दिन',
       'विजेट और स्क्रीनसेवर',
-      'मोबाइल + लैपटॉप सिंक',
-      '1 मोबाइल + 1 लैपटॉप शामिल',
+      'सिंक: 1 मोबाइल + 1 लैपटॉप',
     ],
-    paywallBody: 'कोई ट्रायल नहीं। कोई सब्सक्रिप्शन नहीं। हमेशा आपका।',
-    getLifetime: 'Lifetime लें — ₹99',
-    paidRefresh: 'भुगतान कर दिया — रिफ़्रेश करें',
-    stillUnpaid: 'इस खाते के लिए अभी भुगतान नहीं मिला।',
+    paywallBody: 'कोई सब्सक्रिप्शन नहीं।',
+    getLifetime: 'Lifetime लें',
+    paidRefresh: 'भुगतान कर दिया',
+    stillUnpaid: 'अभी भुगतान नहीं मिला।',
     logout: 'लॉग आउट',
     lifetime: 'Lifetime',
     deviceLimitTitle: 'एक अन्य मोबाइल जुड़ा है',
-    deviceLimitBody: 'आपके खाते में 1 मोबाइल अनुमत है। अन्य मोबाइल को इससे बदलें?',
+    deviceLimitBody: '1 मोबाइल अनुमत है। अन्य मोबाइल बदलें?',
     replaceDevice: 'अन्य मोबाइल बदलें',
     connectedDevices: 'जुड़े डिवाइस',
     thisDevice: 'यह डिवाइस',
@@ -471,30 +448,31 @@ const STRINGS = {
     lastSeen: 'अंतिम बार {date}',
     disconnectDevice: 'डिस्कनेक्ट करें',
     disconnectDeviceTitle: '{name} डिस्कनेक्ट करें?',
-    disconnectDeviceBody: 'आपका दिन सिंक करने के लिए इसे फिर साइन इन करना होगा।',
-    disconnectCurrentBody: 'यह यही फ़ोन है। इसे डिस्कनेक्ट करने से आप यहाँ लॉग आउट हो जाएँगे।',
+    disconnectDeviceBody: 'सिंक के लिए फिर साइन इन करना होगा।',
+    disconnectCurrentBody: 'इससे आप इस फ़ोन पर लॉग आउट हो जाएँगे।',
     deviceDisconnected: 'डिवाइस डिस्कनेक्ट हो गया।',
     deviceDisconnectFailed: 'डिवाइस डिस्कनेक्ट नहीं हुआ। फिर प्रयास करें।',
     devicesLoadFailed: 'जुड़े डिवाइस लोड नहीं हुए।',
     noDevices: 'कोई जुड़ा डिवाइस नहीं है।',
     retry: 'फिर प्रयास करें',
     lockScreen: 'लॉक स्क्रीन',
-    wallpaper: 'वॉलपेपर अपने आप बदलें',
+    wallpaper: 'वॉलपेपर',
     widget: 'विजेट',
-    screensaver: 'चार्जिंग पर स्क्रीनसेवर',
-    lockNoteSettings: 'वॉलपेपर आपका दिन दिखाता है। कार्य विजेट या स्क्रीनसेवर से टिक करें।',
-    setLockNow: 'लॉक स्क्रीन वॉलपेपर अभी सेट करें',
-    setHomeLock: 'होम + लॉक वॉलपेपर सेट करें',
+    screensaver: 'स्क्रीनसेवर',
+    screensaverInfo: 'चार्जिंग पर आपका दिन दिखाता है।',
+    lockNoteSettings: 'वॉलपेपर अपने आप अपडेट होता है। कार्य टिक करने के लिए विजेट या स्क्रीनसेवर टैप करें।',
+    setLockNow: 'लॉक वॉलपेपर सेट करें',
+    setHomeLock: 'होम + लॉक सेट करें',
     wallpaperUpdated: 'वॉलपेपर सेट हो गया।',
     wallpaperFailed: 'वॉलपेपर सेट नहीं हो सका।',
-    nativeUnavailable: 'YoloDay dev/production build चाहिए — Expo Go में उपलब्ध नहीं है',
-    widgetGuide: 'विजेट: होम स्क्रीन को देर तक दबाएँ > Widgets > YoloDay',
+    nativeUnavailable: 'YoloDay ऐप build चाहिए — Expo Go नहीं।',
+    widgetGuide: 'विजेट: होम स्क्रीन को देर तक दबाएँ → Widgets → YoloDay।',
     selectScreensaver: 'YoloDay को स्क्रीन सेवर के रूप में चुनें',
     deselectScreensaver: 'स्क्रीन सेवर बंद करें, या None चुनें',
     screensaverSettingsFailed: 'स्क्रीन सेवर सेटिंग्स नहीं खुल सकीं।',
     notifications: 'सूचनाएँ',
-    morning: 'रोज़ सुबह का सारांश',
-    reminders: 'कार्य अनुस्मारक',
+    morning: 'सुबह का सारांश',
+    reminders: 'अनुस्मारक',
     appearance: 'रूप',
     language: 'भाषा',
     english: 'English',
@@ -507,46 +485,39 @@ const STRINGS = {
     previous: 'पिछला',
     next: 'अगला',
     week: 'सप्ताह',
-    month: 'महीना',
     calendar: 'कैलेंडर',
-    calendarHint: 'दिन खोलने के लिए उस पर टैप करें। बिंदु खुले कार्य दिखाते हैं।',
     addTaskFor: '{date} के लिए कार्य जोड़ें…',
-    moveTask: 'कार्य हटाएँ',
+    moveTask: 'कार्य ले जाएँ',
     moveToTomorrow: 'कल',
-    moveHint: 'बदलने के लिए कार्य पर टैप करें। दूसरे दिन ले जाने के लिए देर तक दबाएँ।',
+    moveHint: 'बदलने के लिए टैप करें। दूसरे दिन ले जाने के लिए देर तक दबाएँ।',
     editTask: 'कार्य बदलें',
     title: 'शीर्षक',
     date: 'तारीख़',
     time: 'समय',
     allDay: 'पूरा दिन',
     timePlaceholder: 'उदाहरण: 6:00 PM',
-    enterValidTime: 'सही समय डालें (उदाहरण: 6:00 PM), या पूरे दिन के लिए खाली छोड़ें।',
+    enterValidTime: 'सही समय डालें, उदाहरण: 6:00 PM।',
     viewAll: 'सभी देखें',
     tags: 'टैग',
     addTag: 'टैग जोड़ें…',
     allTags: 'सभी',
     newTag: 'नया टैग',
     editTag: 'टैग बदलें',
-    tagName: 'टैग का नाम',
     tagNamePlaceholder: 'work, home, gym…',
-    tagNameHint: 'छोटे अक्षर, बिना स्पेस।',
     tagColor: 'रंग',
     noTags: 'अभी कोई टैग नहीं है।',
     deleteTag: 'टैग हटाएँ',
     deleteTagTitle: '“{name}” हटाएँ?',
     deleteTagBody: 'यह {count} कार्यों से हट जाएगा।',
     deleteTagBodyOne: 'यह 1 कार्य से हट जाएगा।',
-    deleteTagBodyNone: 'कोई कार्य इस टैग का उपयोग नहीं करता।',
+    deleteTagBodyNone: 'कोई कार्य इसका उपयोग नहीं करता।',
     tagSaved: 'टैग सहेजा गया।',
     tagDeleted: 'टैग हटाया गया।',
     tagExists: 'यह टैग पहले से है।',
     enterTagName: 'टैग का नाम डालें।',
-    tagTaskCount: '{count} कार्य',
-    tagTaskCountOne: '1 कार्य',
     noTasksWithTag: 'इस टैग का कोई कार्य नहीं है।',
-    tagsConflict: 'टैग दूसरे डिवाइस पर बदले — नवीनतम दिखा रहे हैं।',
+    tagsConflict: 'टैग दूसरे डिवाइस पर अपडेट हुए।',
     filterByTag: '{name} से फ़िल्टर करें',
-    tagsScreenNote: 'कार्य देखने के लिए टैग पर टैप करें। नाम या रंग बदलने के लिए बदलें उपयोग करें।',
     edit: 'बदलें',
     save: 'सहेजें',
     cancel: 'रद्द करें',
@@ -566,11 +537,10 @@ const STRINGS = {
     addNote: 'नोट जोड़ें',
     editNote: 'नोट बदलें',
     deleteNote: 'नोट हटाएँ',
-    noteTitlePlaceholder: 'नोट का शीर्षक',
+    noteTitlePlaceholder: 'शीर्षक',
     noteBodyPlaceholder: 'कुछ लिखें…',
-    noteDateOptional: 'तारीख़ (वैकल्पिक)',
+    noteDateOptional: 'तारीख़',
     noDate: 'कोई तारीख़ नहीं',
-    pinNote: 'नोट पिन करें',
     pinned: 'पिन किया गया',
     pin: 'पिन करें',
     unpin: 'पिन हटाएँ',
@@ -587,27 +557,26 @@ const STRINGS = {
     dayAgo: '1 दिन पहले',
     tomorrow: 'कल',
     countdownLabel: '{title} · {when}',
-    syncIntegrations: 'सिंक एकीकरण',
+    syncIntegrations: 'एकीकरण',
     slackLinkPlaceholder: 'Slack link code',
     slackLink: 'Slack जोड़ें',
-    slackLinked: 'Slack जुड़ गया — /yoloday अब आपके दिन में जोड़ेगा।',
+    slackLinked: 'Slack जुड़ गया।',
     slackLinkFailed: 'Slack नहीं जुड़ा। Code जाँचें।',
     notionChooseDatabase: 'Notion डेटाबेस',
-    notionChooseHint: 'सिंक करने के लिए डेटाबेस चुनें। पेजों में शीर्षक और नियत तारीख़ होनी चाहिए।',
-    notionNoDatabases: 'अभी कोई डेटाबेस साझा नहीं है। डिस्कनेक्ट करके Notion फिर जोड़ें और अपना डेटाबेस पेज चुनें।',
+    notionChooseHint: 'पेजों में शीर्षक + नियत तारीख़ चाहिए।',
+    notionNoDatabases: 'कोई डेटाबेस साझा नहीं। Notion फिर जोड़कर अपना चुनें।',
     notionDatabaseSet: 'Notion डेटाबेस सेट हो गया।',
     notionDatabaseFailed: 'Notion डेटाबेस सेट नहीं हुआ। फिर प्रयास करें।',
-    integrationsGridNote: 'ऐप जोड़ने और उसके विकल्प सेट करने के लिए उस पर टैप करें।',
     reconnect: 'फिर जोड़ें',
     needsReconnect: 'फिर जोड़ना ज़रूरी है',
     integrationOptions: 'विकल्प',
     optionsSaved: 'विकल्प सहेजे गए।',
     optionsSaveFailed: 'विकल्प सहेज नहीं सके। फिर प्रयास करें।',
-    connectOnlyNote: '{label} अभी केवल कनेक्ट होता है — आइटम अभी सिंक नहीं होते।',
-    slackDetailNote: 'Connect से YoloDay आपके workspace में लगेगा। साथी /yoloday चलाकर नीचे link code डालें। Slack सिंक नहीं होता — /yoloday सीधे कार्य जोड़ता है।',
-    missingEnv: 'सर्वर पर गायब है: {vars}',
-    lastSyncError: 'अंतिम त्रुटि: {error}',
-    jiraAssignedToMeOnly: 'केवल मुझे सौंपे गए',
+    connectOnlyNote: 'केवल कनेक्ट — अभी सिंक नहीं।',
+    slackDetailNote: 'साथी: /yoloday, फिर link code डालें।',
+    missingEnv: 'गायब है: {vars}',
+    lastSyncError: 'त्रुटि: {error}',
+    jiraAssignedToMeOnly: 'मुझे सौंपे गए',
     jiraOrderBy: 'क्रम',
     jiraOrderSla: 'SLA',
     jiraOrderDue: 'नियत तारीख़',
@@ -615,17 +584,17 @@ const STRINGS = {
     includeDone: 'पूर्ण शामिल करें',
     jiraProjectFilter: 'प्रोजेक्ट फ़िल्टर',
     jiraProjectFilterPlaceholder: 'ENG, OPS',
-    jiraProjectFilterHint: 'प्रोजेक्ट कुंजियाँ, कॉमा से अलग। सभी प्रोजेक्ट के लिए खाली छोड़ें।',
-    notionIncludeUndated: 'बिना तारीख़ वाले शामिल करें',
-    calendarRange: 'इवेंट कब से',
+    jiraProjectFilterHint: 'प्रोजेक्ट कुंजियाँ, कॉमा से अलग। खाली = सभी।',
+    notionIncludeUndated: 'बिना तारीख़ वाले पेज',
+    calendarRange: 'अवधि',
     calendarTodayOnly: 'केवल आज',
     calendarNext7Days: 'अगले 7 दिन',
-    calendarIncludeAllDay: 'पूरे दिन के इवेंट शामिल करें',
+    calendarIncludeAllDay: 'पूरे दिन के इवेंट',
     slackDefaultTag: 'डिफ़ॉल्ट टैग',
     slackDefaultTagPlaceholder: 'slack',
     slackDefaultDate: 'डिफ़ॉल्ट तारीख़',
     advanced: 'उन्नत',
-    webhook: 'Webhook और API',
+    webhook: 'Webhook',
     webhookNote: 'निजी URL से दूसरे ऐप से कार्य जोड़ें।',
     webhookCreate: 'URL बनाएँ',
     webhookRotate: 'बदलें',
@@ -634,7 +603,7 @@ const STRINGS = {
     webhookActivePlain: 'सक्रिय',
     webhookNotCreated: 'सेट नहीं है',
     webhookLastUsed: 'अंतिम उपयोग {date}',
-    webhookUrlLabel: 'आपका webhook URL',
+    webhookUrlLabel: 'Webhook URL',
     webhookCopyNow: 'यह URL अभी सहेजें। यह फिर नहीं दिखेगा।',
     webhookCopyUrl: 'कॉपी / साझा करें',
     webhookCopyCurl: 'उदाहरण कॉपी करें',
@@ -646,47 +615,45 @@ const STRINGS = {
     webhookRotateBody: 'मौजूदा URL तुरंत काम करना बंद कर देगा।',
     webhookRevokeTitle: 'URL बंद करें?',
     webhookRevokeBody: 'दूसरे ऐप इस URL से कार्य नहीं जोड़ पाएँगे।',
-    webhookDeveloper: 'डेवलपर विवरण',
+    webhookDeveloper: 'डेवलपर',
     webhookPresets: 'Slack: /yoloday buy milk tomorrow\nGitHub Actions: curl से POST करें\nShortcuts: सादा टेक्स्ट भेजें',
     connect: 'जोड़ें',
     disconnect: 'हटाएँ',
     syncNow: 'अभी सिंक करें',
     connected: 'जुड़ा है',
     notConnected: 'जुड़ा नहीं है',
-    notConfigured: 'सर्वर पर अभी सेट नहीं है',
-    integrationsUnavailable: 'सिंक एकीकरण सर्वर पर अभी उपलब्ध नहीं है।',
+    notConfigured: 'सेट नहीं है',
+    integrationsUnavailable: 'एकीकरण उपलब्ध नहीं है।',
     connectingHint: 'ब्राउज़र में साइन-इन पूरा करके यहाँ वापस आएँ।',
     lastSynced: 'अंतिम सिंक {date}',
-    synced: 'सिंक हो गया।',
     syncedTasks: '{label} सिंक हो गया — {count} कार्य',
     syncedLabel: '{label} सिंक हो गया।',
     disconnected: 'हटा दिया गया।',
     syncFailed: 'सिंक विफल रहा। फिर प्रयास करें।',
     connectFailed: 'जोड़ नहीं सके। फिर प्रयास करें।',
     disconnectFailed: 'हटा नहीं सके। फिर प्रयास करें।',
-    editName: 'नाम बदलें',
     nameSaved: 'नाम सहेजा गया।',
     nameSaveFailed: 'नाम सहेज नहीं सके। फिर प्रयास करें।',
     lastUpdated: 'अंतिम अपडेट: 20 दिसंबर 2026',
     privacySections: [
-      { h: 'हम क्या संग्रहीत करते हैं', b: 'आपके कार्य, प्रोफ़ाइल, भाषा और सेटिंग्स इस डिवाइस पर संग्रहीत होते हैं और आपके YoloDay खाते से सिंक होते हैं ताकि मोबाइल और लैपटॉप एक साथ रहें। YoloDay ऑफ़लाइन भी काम करता है; बदलाव ऑनलाइन होने पर सिंक होते हैं।' },
-      { h: 'हम क्या एकत्र नहीं करते', b: 'हम एनालिटिक्स, विज्ञापन पहचानकर्ता, स्थान, संपर्क या उपयोग ट्रैकिंग एकत्र नहीं करते। ऐप में कोई विज्ञापन और कोई थर्ड-पार्टी ट्रैकर नहीं है।' },
-      { h: 'सिंक और एकीकरण', b: 'यदि आप सेटिंग्स > सिंक एकीकरण में Google Calendar, Slack, Confluence या Jira जैसी सेवाएँ जोड़ते हैं, तो पहुँच आधिकारिक OAuth साइन-इन से मिलती है — हम आपका पासवर्ड कभी नहीं देखते या संग्रहीत नहीं करते। केवल आपके दिन के लिए आवश्यक इवेंट और आइटम पढ़े जाते हैं, और आप किसी भी समय सेवा डिस्कनेक्ट कर सकते हैं।' },
-      { h: 'अनुमतियाँ', b: 'सूचनाएँ केवल आपके सुबह के सारांश और कार्य अनुस्मारक के लिए उपयोग होती हैं। वॉलपेपर पहुँच केवल तब उपयोग होती है जब ऑटो-अपडेट चालू हो और आपका लॉक-स्क्रीन दिन सेट करना हो। प्रत्येक अनुमति सेटिंग्स या फ़ोन सेटिंग्स में बंद की जा सकती है।' },
-      { h: 'आपका नियंत्रण', b: 'आप किसी भी कार्य को कभी भी बदल या हटा सकते हैं। ऐप हटाने से इस डिवाइस पर संग्रहीत सारा डेटा स्थायी रूप से हट जाता है। यदि आप सिंक उपयोग करते हैं, तो सेवा डिस्कनेक्ट करने से उसकी आगे की पहुँच बंद हो जाती है।' },
-      { h: 'संपर्क', b: 'गोपनीयता पर प्रश्न हैं? YoloDay वेबसाइट से हमसे संपर्क करें। हमारी प्रथाएँ बदलने पर हम यह पृष्ठ अपडेट करेंगे।' },
+      { h: 'हम क्या संग्रहीत करते हैं', b: 'कार्य, प्रोफ़ाइल, भाषा और सेटिंग्स इस डिवाइस पर रहते हैं और आपके खाते से सिंक होते हैं। ऑफ़लाइन काम करता है; बदलाव ऑनलाइन होने पर सिंक होते हैं।' },
+      { h: 'हम क्या एकत्र नहीं करते', b: 'कोई एनालिटिक्स, विज्ञापन, स्थान, संपर्क या ट्रैकर नहीं।' },
+      { h: 'सिंक और एकीकरण', b: 'जुड़ी सेवाएँ (Google Calendar, Slack, Confluence, Jira) आधिकारिक OAuth उपयोग करती हैं — हम आपका पासवर्ड कभी नहीं देखते। केवल दिन के लिए ज़रूरी आइटम पढ़े जाते हैं। सेटिंग्स में कभी भी डिस्कनेक्ट करें।' },
+      { h: 'अनुमतियाँ', b: 'सूचनाएँ: केवल सुबह का सारांश और अनुस्मारक। वॉलपेपर: चालू होने पर केवल लॉक-स्क्रीन दिन सेट करने के लिए। सेटिंग्स या फ़ोन सेटिंग्स में बंद करें।' },
+      { h: 'आपका नियंत्रण', b: 'कार्य कभी भी बदलें या हटाएँ। ऐप हटाने से डिवाइस का डेटा हट जाता है। सेवा डिस्कनेक्ट करने से उसकी पहुँच बंद हो जाती है।' },
+      { h: 'संपर्क', b: 'प्रश्न हैं? YoloDay वेबसाइट से संपर्क करें। प्रथाएँ बदलने पर यह पृष्ठ अपडेट होगा।' },
     ],
     helpSections: [
-      { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। साइन इन करें, एक बार Lifetime (₹99) अनलॉक करें, और आपका दिन 1 मोबाइल + 1 लैपटॉप पर सिंक रहेगा।' },
-      { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें और जोड़ें पर टैप करें — कार्य उसी दिन में जुड़ेगा जो आप देख रहे हैं। टिक करने के लिए गोले पर टैप करें; शीर्षक, तारीख़, समय या टैग बदलने के लिए कार्य पर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
-      { h: 'दिन, सप्ताह, कैलेंडर', b: 'ऊपर दिए दिन और सप्ताह आइकन से दृश्य बदलें। नोट्स के पास कैलेंडर पूरा महीना दिखाता है। सप्ताह या कैलेंडर में किसी दिन पर टैप करके उसे खोलें। कार्य को कल या दूसरे दिन ले जाने के लिए उसे देर तक दबाएँ।' },
-      { h: 'टैग', b: 'टैग work या home जैसे रंगीन लेबल हैं। फ़िल्टर करने के लिए कार्य पर टैग टैप करें, और नोट्स के पास टैग में टैग बनाएँ, नाम या रंग बदलें। Jira, Slack, Notion और Calendar के कार्य अपने आप टैग होते हैं।' },
-      { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप में टिक करें — विजेट या स्क्रीनसेवर पर टैप करने से YoloDay खुलेगा। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
-      { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
-      { h: 'स्क्रीनसेवर', b: 'फ़ोन चार्ज होते समय स्क्रीनसेवर आपका दिन पूरी स्क्रीन पर दिखाता है। कार्य टिक करने के लिए टैप करके YoloDay खोलें। इसे Android Settings > Display > Screen saver > YoloDay में चालू करें।' },
-      { h: 'भाषा', b: 'सेटिंग्स खोलें, फिर रूप चुनें। English या हिन्दी भाषा चुनें। बदलाव तुरंत लागू होते हैं और याद रखे जाते हैं।' },
-      { h: 'समस्या निवारण', b: 'वॉलपेपर अपडेट नहीं हो रहा? जाँचें कि सेटिंग्स में वॉलपेपर अपने आप बदलें चालू है और फ़ोन सेटिंग्स में YoloDay को वॉलपेपर सेट करने की अनुमति है। विजेट ताज़ा नहीं हो रहा? विजेट हटाकर फिर जोड़ें, और सुनिश्चित करें कि बैटरी ऑप्टिमाइज़ेशन YoloDay को सीमित नहीं कर रहा।' },
-      { h: 'संपर्क', b: 'फिर भी अटके हैं? अपने फ़ोन मॉडल और Android संस्करण के साथ YoloDay वेबसाइट से संपर्क करें, हम मदद करेंगे।' },
+      { h: 'शुरुआत करें', b: 'एक बार में एक दिन। कार्य जोड़ें, लॉक स्क्रीन पर रखें, टिक करें। ₹99 एक बार में 1 मोबाइल + 1 लैपटॉप सिंक।' },
+      { h: 'कार्य जोड़ना', b: 'कार्य लिखकर जोड़ें टैप करें। टिक के लिए गोला, बदलने के लिए कार्य, ले जाने के लिए देर तक दबाएँ।' },
+      { h: 'दिन, सप्ताह, कैलेंडर', b: 'ऊपर से दिन/सप्ताह बदलें। कैलेंडर महीना दिखाता है — दिन खोलने के लिए टैप करें।' },
+      { h: 'टैग', b: 'work या home जैसे रंगीन लेबल। फ़िल्टर के लिए टैग टैप करें। टैग में प्रबंधित करें।' },
+      { h: 'लॉक स्क्रीन', b: 'आपका दिन वॉलपेपर के रूप में, अपने आप ताज़ा। कार्य ऐप में टिक करें — विजेट या स्क्रीनसेवर टैप करके खोलें।' },
+      { h: 'विजेट', b: 'होम स्क्रीन देर तक दबाएँ → Widgets → YoloDay। खोलने के लिए टैप करें।' },
+      { h: 'स्क्रीनसेवर', b: 'चार्जिंग पर आपका दिन दिखाता है। सेटिंग्स में चालू करके YoloDay चुनें।' },
+      { h: 'भाषा', b: 'सेटिंग्स → रूप → भाषा।' },
+      { h: 'समस्या निवारण', b: 'वॉलपेपर अपडेट नहीं हो रहा? सेटिंग्स में वॉलपेपर चालू और फ़ोन सेटिंग्स में अनुमति जाँचें। विजेट पुराना है? फिर जोड़ें और बैटरी ऑप्टिमाइज़ेशन से YoloDay को छूट दें।' },
+      { h: 'संपर्क', b: 'फिर भी अटके हैं? फ़ोन मॉडल और Android संस्करण के साथ YoloDay वेबसाइट से संपर्क करें।' },
     ],
   },
 };
@@ -1775,18 +1742,98 @@ function Toggle({
   );
 }
 
+/** Done/total bar; width animates smoothly whenever the count changes. */
+function ProgressBar({
+  done,
+  total,
+  styles,
+  small,
+  label,
+}: {
+  done: number;
+  total: number;
+  styles: ReturnType<typeof makeStyles>;
+  small?: boolean;
+  label: string;
+}) {
+  const fraction = total > 0 ? done / total : 0;
+  const anim = useRef(new Animated.Value(fraction)).current;
+  useEffect(() => {
+    const animation = Animated.timing(anim, {
+      toValue: fraction,
+      duration: 450,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [anim, fraction]);
+  return (
+    <View
+      style={[styles.progressTrack, small && styles.progressTrackSmall]}
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityValue={{ min: 0, max: total, now: done }}
+    >
+      <Animated.View
+        style={[
+          styles.progressFill,
+          {
+            width: anim.interpolate({
+              inputRange: [0, 1],
+              outputRange: ['0%', '100%'],
+            }),
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
+/** Small ⓘ that opens an explanation dialog; keeps helper text off-screen. */
+function InfoButton({
+  styles,
+  label,
+  onPress,
+}: {
+  styles: ReturnType<typeof makeStyles>;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.infoBtn, pressed && styles.pressed]}
+    >
+      <Text style={styles.infoBtnText}>ⓘ</Text>
+    </Pressable>
+  );
+}
+
 function Section({
   label,
   styles,
   children,
+  infoLabel,
+  onInfo,
 }: {
   label: string;
   styles: ReturnType<typeof makeStyles>;
   children: React.ReactNode;
+  infoLabel?: string;
+  onInfo?: () => void;
 }) {
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionLabel}>{label}</Text>
+      <View style={styles.sectionLabelRow}>
+        <Text style={styles.sectionLabel}>{label}</Text>
+        {onInfo ? (
+          <InfoButton styles={styles} label={infoLabel ?? label} onPress={onInfo} />
+        ) : null}
+      </View>
       <View style={styles.sectionCard}>{children}</View>
     </View>
   );
@@ -1800,6 +1847,8 @@ function Row({
   onPress,
   right,
   styles,
+  infoLabel,
+  onInfo,
 }: {
   title: string;
   value?: string;
@@ -1808,10 +1857,15 @@ function Row({
   onPress?: () => void;
   right?: React.ReactNode;
   styles: ReturnType<typeof makeStyles>;
+  infoLabel?: string;
+  onInfo?: () => void;
 }) {
   const content = (
     <>
       <Text style={styles.rowTitle}>{title}</Text>
+      {onInfo ? (
+        <InfoButton styles={styles} label={infoLabel ?? title} onPress={onInfo} />
+      ) : null}
       {right}
       {value ? <Text style={styles.rowValue}>{value}</Text> : null}
       {chevron ? <Text style={styles.chevron}>›</Text> : null}
@@ -1885,6 +1939,12 @@ export default function App() {
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
+  // ⓘ explanation dialog: helper text lives here, not on the screen.
+  const [infoDialog, setInfoDialog] = useState<{
+    title: string;
+    body: string;
+  } | null>(null);
+  const showInfo = (title: string, body: string) => setInfoDialog({ title, body });
   const [draft, setDraft] = useState('');
   // Note / countdown editors: null id = adding, string id = editing that one.
   const [noteEditor, setNoteEditor] = useState<{ id: string | null } | null>(null);
@@ -4607,7 +4667,6 @@ export default function App() {
   const lockPreviewTasks = [...todayTasks].sort(compareTaskTime).slice(0, 8);
   const lockPreviewHidden = todayTasks.length - lockPreviewTasks.length;
   const done = selectedTasks.filter((task) => task.done).length;
-  const pct = selectedTasks.length ? Math.round((done / selectedTasks.length) * 100) : 0;
   const today = formatDateLabel(lang);
   const sortedNotes = sortNotes(notes);
   const sortedCountdowns = sortCountdowns(countdowns, todayKey);
@@ -4623,9 +4682,14 @@ export default function App() {
   const sortedTagDefs = sortTagDefs(tagDefs);
   // Task count per tag name, across all tasks (filter row + Tags screen).
   const tagCounts = new Map<string, number>();
+  const tagDoneCounts = new Map<string, number>();
   for (const task of tasks) {
-    for (const tag of task.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+    for (const tag of task.tags) {
+      tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+      if (task.done) tagDoneCounts.set(tag, (tagDoneCounts.get(tag) ?? 0) + 1);
+    }
   }
+  const allDoneCount = tasks.filter((task) => task.done).length;
   // Filter options: registry tags plus orphan task tags, alphabetical.
   const filterTagNames = [
     ...new Set([...sortedTagDefs.map((def) => def.name), ...tagCounts.keys()]),
@@ -4633,6 +4697,7 @@ export default function App() {
   const matchesTagFilter = (task: Task) =>
     !tagFilter || task.tags.includes(tagFilter);
   const visibleSelectedTasks = selectedTasks.filter(matchesTagFilter);
+  const visibleDone = visibleSelectedTasks.filter((task) => task.done).length;
   // A filter whose tag vanished (deleted/renamed on another device, and
   // no task carries it anymore) clears instead of showing an empty list
   // with no filter row to undo it.
@@ -4823,7 +4888,6 @@ export default function App() {
 
           {authState === 'login' && (
             <>
-              <Text style={styles.authTagline}>{t.loginTagline}</Text>
               <View style={styles.authCard}>
                 {authView === 'signin' && (
                   <>
@@ -4886,7 +4950,7 @@ export default function App() {
                       hitSlop={8}
                       style={styles.textLink}
                     >
-                      <Text style={styles.textLinkText}>{t.newHereCreate}</Text>
+                      <Text style={styles.textLinkText}>{t.createAccount}</Text>
                     </Pressable>
                   </>
                 )}
@@ -4928,7 +4992,7 @@ export default function App() {
                       cursorColor={c.yellow}
                       value={password}
                       onChangeText={setPassword}
-                      placeholder={t.password}
+                      placeholder={t.passwordCreate}
                       placeholderTextColor={c.faint}
                       secureTextEntry
                       autoCapitalize="none"
@@ -4938,7 +5002,6 @@ export default function App() {
                       onSubmitEditing={() => void signUp()}
                       style={styles.authInput}
                     />
-                    <Text style={styles.fieldHint}>{t.passwordHint}</Text>
                     <Pressable
                       onPress={() => void signUp()}
                       disabled={busy !== null}
@@ -4951,7 +5014,6 @@ export default function App() {
                         {busy === 'signup' ? t.pleaseWait : t.createAccount}
                       </Text>
                     </Pressable>
-                    <Text style={styles.authSubtext}>{t.createCodeHint}</Text>
                     {dividerAndProviders}
                     <Pressable
                       onPress={() => switchAuthView('signin')}
@@ -4959,7 +5021,7 @@ export default function App() {
                       hitSlop={8}
                       style={styles.textLink}
                     >
-                      <Text style={styles.textLinkText}>{t.alreadyHaveSignIn}</Text>
+                      <Text style={styles.textLinkText}>{t.signIn}</Text>
                     </Pressable>
                   </>
                 )}
@@ -5021,7 +5083,6 @@ export default function App() {
                 {authView === 'forgot' && (
                   <>
                     <Text style={styles.authHeading}>{t.resetTitle}</Text>
-                    <Text style={styles.authSubtext}>{t.forgotBody}</Text>
                     <TextInput
                       keyboardAppearance="dark"
                       selectionColor={c.yellow}
@@ -5288,7 +5349,14 @@ export default function App() {
             save({ includeDone: !o.includeDone }),
           )}
           <View style={styles.integrationOptionBlock}>
-            <Text style={styles.integrationOptionLabel}>{t.jiraProjectFilter}</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.integrationOptionLabel}>{t.jiraProjectFilter}</Text>
+              <InfoButton
+                styles={styles}
+                label={t.moreInfo}
+                onPress={() => showInfo(t.jiraProjectFilter, t.jiraProjectFilterHint)}
+              />
+            </View>
             <TextInput
               keyboardAppearance="dark"
               selectionColor={c.yellow}
@@ -5305,7 +5373,6 @@ export default function App() {
               editable={optionsBusy === null}
               style={[styles.input, styles.integrationOptionInput]}
             />
-            <Text style={styles.integrationStatus}>{t.jiraProjectFilterHint}</Text>
           </View>
         </Section>
       );
@@ -5423,7 +5490,7 @@ export default function App() {
       );
     }
     if (CONNECT_ONLY_INTEGRATIONS.has(item.key)) {
-      statusLines.push(t.connectOnlyNote.replace('{label}', item.label));
+      statusLines.push(t.connectOnlyNote);
     }
     if (item.key === 'slack') statusLines.push(t.slackDetailNote);
     return (
@@ -5930,9 +5997,12 @@ export default function App() {
             </Text>
             {viewMode === 'day' ? (
               <View style={styles.progressRow}>
-                <View style={styles.progressTrack}>
-                  <View style={[styles.progressFill, { width: `${pct}%` }]} />
-                </View>
+                <ProgressBar
+                  done={done}
+                  total={selectedTasks.length}
+                  styles={styles}
+                  label={`${done}/${selectedTasks.length} ${t.done}`}
+                />
                 <Text style={styles.progressText}>
                   {done}/{selectedTasks.length} {t.done}
                 </Text>
@@ -5970,11 +6040,7 @@ export default function App() {
             >
               <Text style={styles.navBtnText}>‹</Text>
             </Pressable>
-            <Text style={styles.navLabel}>
-              {viewMode === 'week'
-                  ? `${formatShortDay(lang, startOfWeekKey(selectedDate))} – ${formatShortDay(lang, addDaysKey(startOfWeekKey(selectedDate), 6))}`
-                  : formatShortDay(lang, selectedDate)}
-            </Text>
+            <View style={styles.navSpacer} />
             <Pressable
               onPress={() => shiftPeriod(1)}
               hitSlop={8}
@@ -6057,7 +6123,13 @@ export default function App() {
                     visibleSelectedTasks.map((task, i) => renderTaskRow(task, i))
                   )}
                 </View>
-                <Text style={styles.moveHint}>{t.moveHint}</Text>
+                <View style={styles.hintRow}>
+                  <InfoButton
+                    styles={styles}
+                    label={t.moreInfo}
+                    onPress={() => showInfo(t.today, t.moveHint)}
+                  />
+                </View>
               </>
             )}
 
@@ -6090,9 +6162,18 @@ export default function App() {
                         {formatShortDay(lang, date)}
                         {date === todayKey ? ` · ${t.today}` : ''}
                       </Text>
+                      {items.length > 0 ? (
+                        <ProgressBar
+                          small
+                          done={items.filter((task) => task.done).length}
+                          total={items.length}
+                          styles={styles}
+                          label={`${items.filter((task) => task.done).length}/${items.length} ${t.done}`}
+                        />
+                      ) : null}
                       <Text style={styles.weekDayCount}>
                         {items.length
-                          ? `${items.filter((task) => !task.done).length} ${t.open}`
+                          ? `${items.filter((task) => task.done).length}/${items.length}`
                           : ''}
                       </Text>
                     </Pressable>
@@ -6168,7 +6249,22 @@ export default function App() {
 
           {renderTagFilter()}
           {renderMonthGrid()}
-          <Text style={styles.moveHint}>{t.calendarHint}</Text>
+          {visibleSelectedTasks.length > 0 ? (
+            <View style={styles.progressRow}>
+              <Text style={styles.progressText}>
+                {formatShortDay(lang, selectedDate)}
+              </Text>
+              <ProgressBar
+                done={visibleDone}
+                total={visibleSelectedTasks.length}
+                styles={styles}
+                label={`${visibleDone}/${visibleSelectedTasks.length} ${t.done}`}
+              />
+              <Text style={styles.progressText}>
+                {visibleDone}/{visibleSelectedTasks.length} {t.done}
+              </Text>
+            </View>
+          ) : null}
         </ScrollView>
       )}
 
@@ -6277,10 +6373,7 @@ export default function App() {
               <Text style={styles.settingsTitle}>{t.tags}</Text>
             </Pressable>
           </View>
-          <Text style={styles.sectionNote}>{t.tagsScreenNote}</Text>
-
-          <View style={styles.notesSectionHeader}>
-            <Text style={styles.sectionLabel}>{t.tags}</Text>
+          <View style={[styles.notesSectionHeader, styles.notesSectionHeaderEnd]}>
             <Pressable
               onPress={() => openTagEditor()}
               hitSlop={8}
@@ -6307,10 +6400,17 @@ export default function App() {
             >
               <View style={[styles.tagRowDot, { backgroundColor: c.yellow }]} />
               <Text style={styles.rowTitle}>{t.allTags}</Text>
+              {tasks.length > 0 ? (
+                <ProgressBar
+                  small
+                  done={allDoneCount}
+                  total={tasks.length}
+                  styles={styles}
+                  label={`${allDoneCount}/${tasks.length} ${t.done}`}
+                />
+              ) : null}
               <Text style={styles.rowValue}>
-                {tasks.length === 1
-                  ? t.tagTaskCountOne
-                  : t.tagTaskCount.replace('{count}', String(tasks.length))}
+                {allDoneCount}/{tasks.length}
               </Text>
               <Text style={styles.chevron}>›</Text>
             </Pressable>
@@ -6339,10 +6439,17 @@ export default function App() {
                         ]}
                       />
                       <Text style={styles.rowTitle} numberOfLines={1}>{name}</Text>
+                      {count > 0 ? (
+                        <ProgressBar
+                          small
+                          done={tagDoneCounts.get(name) ?? 0}
+                          total={count}
+                          styles={styles}
+                          label={`${tagDoneCounts.get(name) ?? 0}/${count} ${t.done}`}
+                        />
+                      ) : null}
                       <Text style={styles.rowValue}>
-                        {count === 1
-                          ? t.tagTaskCountOne
-                          : t.tagTaskCount.replace('{count}', String(count))}
+                        {tagDoneCounts.get(name) ?? 0}/{count}
                       </Text>
                       <Text style={styles.chevron}>›</Text>
                     </Pressable>
@@ -6415,10 +6522,23 @@ export default function App() {
             </Pressable>
           </Section>
 
-          <Section label={t.lockScreen} styles={styles}>
+          <Section
+            label={t.lockScreen}
+            styles={styles}
+            infoLabel={t.moreInfo}
+            onInfo={() =>
+              showInfo(t.lockScreen, `${t.lockNoteSettings}\n\n${t.widgetGuide}`)
+            }
+          >
             <Row styles={styles} title={t.wallpaper} right={<Toggle styles={styles} on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
             <Row styles={styles} title={t.widget} right={<Toggle styles={styles} on={settings.widget} onPress={() => flip('widget')} />} />
-            <Row styles={styles} title={t.screensaver} right={<Toggle styles={styles} on={settings.screensaver} onPress={toggleScreensaver} />} />
+            <Row
+              styles={styles}
+              title={t.screensaver}
+              infoLabel={t.moreInfo}
+              onInfo={() => showInfo(t.screensaver, t.screensaverInfo)}
+              right={<Toggle styles={styles} on={settings.screensaver} onPress={toggleScreensaver} />}
+            />
             <Row styles={styles} title={t.previewLock} chevron onPress={() => setPage('lock')} />
             <View style={styles.nativeActions}>
               <Pressable
@@ -6450,8 +6570,6 @@ export default function App() {
               ) : null}
             </View>
           </Section>
-          <Text style={styles.sectionNote}>{t.lockNoteSettings}</Text>
-          <Text style={styles.sectionNote}>{t.widgetGuide}</Text>
 
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>{t.syncIntegrations}</Text>
@@ -6459,7 +6577,6 @@ export default function App() {
               {integrations.map((item) => renderIntegrationCard(item))}
             </View>
           </View>
-          <Text style={styles.sectionNote}>{t.integrationsGridNote}</Text>
           {integrationsError ? (
             <Text style={styles.integrationsError}>{integrationsError}</Text>
           ) : null}
@@ -6477,11 +6594,15 @@ export default function App() {
                 <Text style={styles.integrationStatus}>{webhookSummary}</Text>
               </View>
               {webhook?.enabled ? <View style={styles.webhookDot} /> : null}
+              <InfoButton
+                styles={styles}
+                label={t.moreInfo}
+                onPress={() => showInfo(t.webhook, t.webhookNote)}
+              />
               <Text style={[styles.chevron, webhookExpanded && styles.chevronOpen]}>›</Text>
             </Pressable>
             {webhookExpanded ? (
               <View style={styles.webhookBody}>
-                <Text style={styles.integrationStatus}>{t.webhookNote}</Text>
                 {webhook?.enabled && webhook.lastUsedAt ? (
                   <Text style={styles.integrationStatus}>
                     {t.webhookLastUsed.replace(
@@ -6628,9 +6749,8 @@ export default function App() {
             </View>
           </View>
 
-          <Section label={t.profile} styles={styles}>
+          <Section label={t.name} styles={styles}>
             <View style={styles.profileEditBlock}>
-              <Text style={styles.modalLabel}>{t.name}</Text>
               <TextInput
                 keyboardAppearance="dark"
                 selectionColor={c.yellow}
@@ -6795,7 +6915,6 @@ export default function App() {
               </View>
             ))}
           </View>
-          <Text style={styles.docBrand}>YoloDay · {t.version} 0.1.0</Text>
         </ScrollView>
       )}
 
@@ -6876,7 +6995,6 @@ export default function App() {
           >
             <Text style={styles.backBtnText}>{t.back}</Text>
           </Pressable>
-          <Text style={styles.wallpaperNote}>{t.lockNote}</Text>
         </View>
       )}
 
@@ -6901,7 +7019,6 @@ export default function App() {
               keyboardShouldPersistTaps="handled"
             >
             <Text style={styles.modalTitle}>{t.editTask}</Text>
-            <Text style={styles.modalLabel}>{t.title}</Text>
             <TextInput
               keyboardAppearance="dark"
               selectionColor={c.yellow}
@@ -7061,7 +7178,6 @@ export default function App() {
             {detailTask?.source ? (
               <Text style={styles.taskSource}>
                 {t.source}: {detailTask.source}
-                {detailTask.externalId ? ` · ${detailTask.externalId}` : ''}
               </Text>
             ) : null}
             <View style={styles.modalBtnRow}>
@@ -7175,7 +7291,6 @@ export default function App() {
             <Text style={styles.modalTitle}>
               {noteEditor?.id ? t.editNote : t.addNote}
             </Text>
-            <Text style={styles.modalLabel}>{t.title}</Text>
             <TextInput
               keyboardAppearance="dark"
               selectionColor={c.yellow}
@@ -7246,7 +7361,7 @@ export default function App() {
               style={styles.modalInput}
             />
             <View style={styles.pinRow}>
-              <Text style={styles.rowTitle}>{t.pinNote}</Text>
+              <Text style={styles.rowTitle}>{t.pin}</Text>
               <Toggle styles={styles} on={notePinned} onPress={() => setNotePinned((v) => !v)} />
             </View>
             {noteEditor?.id ? (
@@ -7296,7 +7411,6 @@ export default function App() {
             <Text style={styles.modalTitle}>
               {countdownEditor?.id ? t.editCountdown : t.addCountdown}
             </Text>
-            <Text style={styles.modalLabel}>{t.title}</Text>
             <TextInput
               keyboardAppearance="dark"
               selectionColor={c.yellow}
@@ -7394,7 +7508,6 @@ export default function App() {
             <Text style={styles.modalTitle}>
               {tagEditor?.id ? t.editTag : t.newTag}
             </Text>
-            <Text style={styles.modalLabel}>{t.tagName}</Text>
             <TextInput
               keyboardAppearance="dark"
               selectionColor={c.yellow}
@@ -7409,7 +7522,6 @@ export default function App() {
               onSubmitEditing={saveTag}
               style={styles.modalInput}
             />
-            <Text style={styles.fieldHint}>{t.tagNameHint}</Text>
             <Text style={styles.modalLabel}>{t.tagColor}</Text>
             <View style={styles.swatches}>
               {TAG_COLOR_KEYS.map((key) => {
@@ -7505,6 +7617,34 @@ export default function App() {
                 <Text style={styles.primaryBtnText}>{confirmDialog?.confirmLabel}</Text>
               </Pressable>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ⓘ explanation dialog (lock screen, webhook, …). */}
+      <Modal
+        visible={infoDialog !== null}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setInfoDialog(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalBackdropTouch}
+            onPress={() => setInfoDialog(null)}
+            accessibilityLabel={t.ok}
+          />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{infoDialog?.title}</Text>
+            <Text style={styles.integrationStatusLine}>{infoDialog?.body}</Text>
+            <Pressable
+              onPress={() => setInfoDialog(null)}
+              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.primaryBtnText}>{t.ok}</Text>
+            </Pressable>
           </View>
         </View>
       </Modal>
@@ -7649,6 +7789,7 @@ function makeStyles(c: Palette) {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
       marginTop: 6,
     },
+    notesSectionHeaderEnd: { justifyContent: 'flex-end' },
     noteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
     noteBodyPreview: { fontSize: 13, lineHeight: 18, color: c.muted },
     countdownWhen: { fontSize: 13, fontWeight: '600', color: c.yellow },
@@ -7669,6 +7810,7 @@ function makeStyles(c: Palette) {
       flex: 1, height: 4, borderRadius: 2,
       backgroundColor: c.track, overflow: 'hidden',
     },
+    progressTrackSmall: { flex: 0, width: 44, height: 3 },
     progressFill: { height: '100%', borderRadius: 2, backgroundColor: c.yellow },
     progressText: { fontSize: 12, fontWeight: '500', color: c.faint },
 
@@ -7755,7 +7897,6 @@ function makeStyles(c: Palette) {
       borderWidth: 1, borderColor: c.border,
     },
     todayBtnText: { fontSize: 13, fontWeight: '500', color: c.text },
-    moveHint: { fontSize: 12, lineHeight: 17, color: c.faint, textAlign: 'center' },
     moreText: { fontSize: 13, fontWeight: '500', color: c.muted, paddingVertical: 8, paddingHorizontal: 8 },
     dayCard: {
       backgroundColor: c.card,
@@ -7767,7 +7908,7 @@ function makeStyles(c: Palette) {
     },
     dayCardToday: { borderColor: 'rgba(247,215,116,0.45)' },
     weekDayHeader: {
-      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10,
       paddingVertical: 8, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6,
     },
     weekDayLabel: { fontSize: 14, fontWeight: '600', color: c.text },
@@ -8010,6 +8151,12 @@ function makeStyles(c: Palette) {
     settingsTitle: { fontSize: 24, fontWeight: '700', letterSpacing: -0.4, color: c.text },
 
     section: { gap: 6 },
+    sectionLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+    infoBtn: { paddingHorizontal: 4, paddingVertical: 2 },
+    infoBtnText: { fontSize: 15, lineHeight: 18, color: c.faint },
+    hintRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+    labelRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+    navSpacer: { flex: 1 },
     sectionLabel: {
       fontSize: 11, fontWeight: '600', letterSpacing: 0.8,
       textTransform: 'uppercase', color: c.faint, marginLeft: 2,
@@ -8018,7 +8165,6 @@ function makeStyles(c: Palette) {
       backgroundColor: c.card, borderRadius: 10, borderWidth: 1, borderColor: c.border,
       paddingHorizontal: 14, paddingVertical: 4,
     },
-    sectionNote: { fontSize: 13, lineHeight: 18, color: c.faint, marginHorizontal: 2, marginTop: -4 },
     nativeActions: { paddingVertical: 14, gap: 10 },
     nativeStatusError: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
@@ -8043,10 +8189,6 @@ function makeStyles(c: Palette) {
     docDivider: { borderTopWidth: 1, borderTopColor: c.border },
     docHeading: { fontSize: 16, fontWeight: '600', color: c.text },
     docBody: { fontSize: 15, lineHeight: 22, color: c.muted },
-    docBrand: {
-      textAlign: 'center', fontSize: 11, fontWeight: '600', letterSpacing: 0.8,
-      textTransform: 'uppercase', color: c.faint, marginTop: 4,
-    },
 
     profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
     avatar: {
@@ -8088,7 +8230,6 @@ function makeStyles(c: Palette) {
     },
     authHeading: { fontSize: 17, fontWeight: '600', color: c.text, textAlign: 'center' },
     authSubtext: { fontSize: 14, lineHeight: 20, color: c.muted, textAlign: 'center' },
-    fieldHint: { fontSize: 13, color: c.faint, marginTop: -6, marginLeft: 4 },
     codeInput: { textAlign: 'center', fontSize: 20, fontWeight: '600', letterSpacing: 8 },
     textLink: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 8 },
     textLinkText: { fontSize: 14, fontWeight: '500', color: c.yellow },
@@ -8195,13 +8336,6 @@ function makeStyles(c: Palette) {
       fontWeight: '600',
       letterSpacing: -0.2,
       color: c.muted,
-    },
-    wallpaperNote: {
-      marginTop: 'auto',
-      textAlign: 'center',
-      fontSize: 13,
-      lineHeight: 19,
-      color: c.faint,
     },
 
     // Toasts: manual-action feedback, bottom-right, auto-dismiss ~3s.

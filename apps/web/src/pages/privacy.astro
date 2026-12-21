@@ -7,23 +7,23 @@ import IntegrationBadges from '../components/IntegrationBadges.astro';
 const sections = [
   {
     title: 'What we store',
-    body: 'Your account name and email, your tasks and tags, and whether your account has lifetime access. Passwords are stored hashed, never in plain text.',
+    body: 'Name, email, tasks, tags, lifetime status. Passwords hashed, never plain text.',
   },
   {
     title: 'Payments',
-    body: 'Payments are processed by Razorpay. We store the payment id and status so we can unlock your account. We never see or store your card, UPI, or bank details.',
+    body: 'Razorpay processes payments. We store payment id + status to unlock your account. We never see or store card, UPI or bank details.',
   },
   {
-    title: 'Integrations you connect',
-    body: 'Google Calendar, Jira, Slack and Notion sync today. If you connect one of them in Settings, we store its access tokens encrypted and use them only to bring your events, assigned tickets, pages you pick, or Slack commands into your tasks. GitHub, Confluence and Outlook are coming soon — connect-only or not yet configured — so no task data is fetched or synced from them. Disconnecting in Settings deletes the stored tokens for that integration. We do not read your Slack messages — the Slack app only receives the /yoloday command you type.',
+    title: 'Integrations',
+    body: 'Google Calendar, Jira, Slack & Notion sync today. Connecting in Settings stores encrypted access tokens, used only to bring events, assigned tickets, pages you pick, or Slack commands into your tasks. GitHub, Confluence & Outlook are coming soon (connect-only / not yet configured) — no data fetched or synced. Disconnecting deletes stored tokens. Slack messages aren’t read — only the /yoloday command you type is received.',
   },
   {
-    title: 'What we do not do',
-    body: 'We do not sell your data. We do not show ads. Your tasks are shown only on your own devices: your phone lock screen, widget, screensaver, and laptop.',
+    title: 'What we don’t do',
+    body: 'No data selling. No ads. Tasks show only on your devices: lock screen, widget, screensaver, laptop.',
   },
   {
     title: 'Deleting your data',
-    body: 'Ask us through the support page and we will delete your account, tasks, and stored integration tokens.',
+    body: 'Contact us via support — we delete your account, tasks & integration tokens.',
   },
 ];
 ---
@@ -34,8 +34,7 @@ const sections = [
   <main class="mx-auto max-w-3xl px-5 pb-20 sm:px-6">
     <section class="pt-12 sm:pt-16">
       <img src="/duck.webp" alt="" class="h-12 w-12 rounded-lg object-cover" />
-      <p class="eyebrow mt-6">Privacy</p>
-      <h1 class="mt-3 text-4xl font-semibold sm:text-5xl">Privacy policy</h1>
+      <h1 class="mt-6 text-4xl font-semibold sm:text-5xl">Privacy</h1>
       <dl class="mt-6 border-y border-white/[0.08] py-2 text-sm">
         <div class="flex gap-4 py-1.5">
           <dt class="w-28 shrink-0 text-white/45">Last updated</dt>
@@ -43,7 +42,7 @@ const sections = [
         </div>
         <div class="flex gap-4 py-1.5">
           <dt class="w-28 shrink-0 text-white/45">Applies to</dt>
-          <dd class="text-white/85">YoloDay app, desktop and website</dd>
+          <dd class="text-white/85">App, desktop, website</dd>
         </div>
       </dl>
     </section>
@@ -53,11 +52,11 @@ const sections = [
         <div class="border-b border-white/[0.08] py-7">
           <h2 class="text-lg font-semibold">{s.title}</h2>
           <p class="mt-2 max-w-2xl text-[15px] leading-relaxed text-white/65">{s.body}</p>
-          {s.title === 'Integrations you connect' && <IntegrationBadges compact class="mt-5" />}
+          {s.title === 'Integrations' && <IntegrationBadges compact class="mt-5" />}
         </div>
       ))}
       <p class="py-7 text-[15px] leading-relaxed text-white/65">
-        Questions about privacy? See <a href="/support" class="text-yellow underline underline-offset-4">support</a>.
+        Questions? <a href="/support" class="text-yellow underline underline-offset-4">Support</a>
       </p>
     </section>
   </main>

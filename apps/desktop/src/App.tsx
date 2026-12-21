@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import duckPeek from './assets/duck-peek3.png';
 import {
-  API_URL,
   ApiError,
   Countdown,
   Device,
@@ -317,7 +316,7 @@ function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
           )}
         </div>
         {task.source && (
-          <p className="muted small">From {task.source}{task.externalId ? ` · ${task.externalId}` : ''}</p>
+          <p className="muted small" title={task.externalId || undefined}>From {task.source}</p>
         )}
         <div className="modal-actions">
           <button className="btn-danger" onClick={onDelete}>Delete</button>
@@ -332,6 +331,28 @@ function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
           </span>
         </div>
       </div>
+    </div>
+  );
+}
+
+function InfoTip({ text }: { text: string }) {
+  return (
+    <span className="info-tip" title={text} aria-label={text} tabIndex={0}>i</span>
+  );
+}
+
+/** Slim done/total bar; the fill animates (CSS width transition)
+ *  whenever a task is checked/unchecked or the range changes.
+ *  With 0 tasks it renders as a dim empty track (no layout jump). */
+function ProgressBar({ done, total, className = '' }: {
+  done: number; total: number; className?: string;
+}) {
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  return (
+    <div className={`progress${total === 0 ? ' progress-empty' : ''} ${className}`}
+      role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
+      aria-label={`${done} of ${total} done`} title={`${done}/${total} done`}>
+      <span className="progress-fill" style={{ width: `${pct}%` }} />
     </div>
   );
 }
@@ -461,7 +482,7 @@ function NoteModal({ note, onClose, onSave, onDelete }: {
         <textarea className="modal-body" value={body} rows={5} maxLength={10000}
           onChange={(e) => setBody(e.target.value)} placeholder="Note" />
         <label className="modal-row">
-          <span>Date (optional)</span>
+          <span title="Optional">Date</span>
           <span className="modal-date">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             {date && (
@@ -512,7 +533,7 @@ function CountdownModal({ countdown, onClose, onSave, onDelete }: {
         aria-label={countdown ? 'Edit countdown' : 'New countdown'}
         onClick={(e) => e.stopPropagation()}>
         <input className="modal-title" value={title} autoFocus maxLength={200}
-          onChange={(e) => setTitle(e.target.value)} placeholder="What are you counting down to?" />
+          onChange={(e) => setTitle(e.target.value)} placeholder="Title" />
         <label className="modal-row">
           <span>Date</span>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -681,7 +702,7 @@ function useSyncedCollection<T>(opts: {
           if (snapshot.itemsIncluded) adopt(snapshot.items);
           else void pull();
           optsRef.current.onError(
-            `${optsRef.current.label} changed on another device — latest kept.`,
+            `${optsRef.current.label} updated elsewhere.`,
           );
         } else if (editVersion.current === versionAtStart) {
           dirty.current = false;
@@ -700,7 +721,7 @@ function useSyncedCollection<T>(opts: {
       } else if (!errorToasted.current) {
         errorToasted.current = true;
         optsRef.current.onError(
-          `Could not sync ${optsRef.current.label.toLowerCase()}s. Saved on this device.`,
+          `${optsRef.current.label}s sync failed. Saved locally.`,
         );
       }
       return false;
@@ -752,7 +773,7 @@ function useSyncedCollection<T>(opts: {
           optsRef.current.onAuthError();
         } else if (itemsRef.current.length === 0) {
           optsRef.current.onError(
-            `Could not load ${optsRef.current.label.toLowerCase()}s. Check your connection.`,
+            `Couldn't load ${optsRef.current.label.toLowerCase()}s.`,
           );
         }
         // Offline with a cache: it stays; poll pulls/seeds later.
@@ -1212,7 +1233,7 @@ export default function App() {
             logout();
             return;
           }
-          if (!dirty.current) setSyncStatus('Offline — saved on this device');
+          if (!dirty.current) setSyncStatus('Offline');
         }
       } while (pullQueued.current);
     })();
@@ -1253,7 +1274,7 @@ export default function App() {
       if (err instanceof ApiError && err.status === 401) {
         logout();
       } else {
-        setSyncStatus('Offline — saved on this device');
+        setSyncStatus('Offline');
       }
       return false;
     } finally {
@@ -1284,7 +1305,7 @@ export default function App() {
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           logout();
-          setAuthError('Your session expired. Please log in again.');
+          setAuthError('Session expired. Log in again.');
           return;
         }
         // Offline: fall back to whatever the auth response carried.
@@ -1316,12 +1337,12 @@ export default function App() {
         // Offline / server unreachable: keep the cached session usable.
         const cached = storage.getUser();
         if (cached) {
-          setSyncStatus('Offline — saved on this device');
+          setSyncStatus('Offline');
           enterWithUser(cached);
         } else {
           setPhase('login');
           setAuthError(
-            `Could not reach the YoloDay server (${API_URL}). Check your connection and log in again.`,
+            'Could not reach server. Check your connection.',
           );
         }
       }
@@ -1371,7 +1392,7 @@ export default function App() {
           return;
         }
         // Offline: local tasks stay; the fallback poll pulls/seeds later.
-        setSyncStatus('Offline — saved on this device');
+        setSyncStatus('Offline');
       } finally {
         if (tokenRef.current === token) {
           hydrated.current = true;
@@ -1573,8 +1594,8 @@ export default function App() {
   const applyWallpaper = useCallback(async (manual = false) => {
     setWallpaperBusy(true);
     try {
-      const result = await setWallpaper(tasksRef.current, notesRef.current, countdownsRef.current);
-      if (manual) showToast(`Wallpaper set (${result.method}).`);
+      await setWallpaper(tasksRef.current, notesRef.current, countdownsRef.current);
+      if (manual) showToast('Wallpaper set.');
     } catch (err) {
       if (manual) {
         showToast(
@@ -1590,9 +1611,7 @@ export default function App() {
   const toggleWallpaper = (on: boolean) => {
     setWallpaperOn(on);
     localStorage.setItem('yoloday.wallpaper', on ? '1' : '0');
-    showToast(on
-      ? 'Wallpaper auto-update on.'
-      : 'Auto-update off. The current wallpaper stays.');
+    showToast(on ? 'Wallpaper auto-update on.' : 'Wallpaper auto-update off.');
     // Turning on is handled by the effect below (wallpaperOn is a dep).
   };
 
@@ -1870,7 +1889,7 @@ export default function App() {
     suppressOverlayUntil.current = Date.now() + 30_000;
     showToast(
       prefs.on
-        ? `Screensaver will appear after ${prefs.minutes} minute${prefs.minutes === 1 ? '' : 's'} idle.`
+        ? `Screensaver: ${prefs.minutes} min idle.`
         : 'Screensaver off.',
     );
   };
@@ -1891,7 +1910,7 @@ export default function App() {
       showToast(
         err instanceof Error
           ? err.message
-          : 'Could not open the system screen-lock settings.',
+          : 'Could not open screen-lock settings.',
         'error',
       );
     } finally {
@@ -1930,7 +1949,7 @@ export default function App() {
         if (Date.now() > deadline) {
           cancelBrowserSignIn();
           setAuthError(
-            `${providerLabel(provider)} sign-in timed out. Please try again.`,
+            `${providerLabel(provider)} sign-in timed out.`,
           );
           return;
         }
@@ -1942,8 +1961,8 @@ export default function App() {
             cancelBrowserSignIn();
             setAuthError(
               result.error === 'ACCESS_DENIED'
-                ? 'Sign-in was cancelled in the browser. Please try again.'
-                : 'Browser sign-in failed. Please try again.',
+                ? 'Sign-in cancelled.'
+                : 'Sign-in failed.',
             );
             return;
           }
@@ -1959,7 +1978,7 @@ export default function App() {
           // polling until the deadline.
           if (err instanceof ApiError && [400, 404, 410].includes(err.status)) {
             cancelBrowserSignIn();
-            setAuthError('That sign-in session expired. Please try again.');
+            setAuthError('Sign-in expired.');
             return;
           }
         }
@@ -1997,7 +2016,7 @@ export default function App() {
 
   const submitSignin = async () => {
     const value = email.trim();
-    if (!validEmail(value)) return setAuthError('Enter a valid email address.');
+    if (!validEmail(value)) return setAuthError('Enter a valid email.');
     if (!password) return setAuthError('Enter your password.');
     setBusy(true);
     setAuthError('');
@@ -2005,7 +2024,7 @@ export default function App() {
       await handleAuthResult(await api.signin(value, password));
       setPassword('');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+      setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
       setBusy(false);
     }
@@ -2014,8 +2033,8 @@ export default function App() {
   const submitSignup = async () => {
     const value = email.trim();
     if (!name.trim()) return setAuthError('Enter your name.');
-    if (!validEmail(value)) return setAuthError('Enter a valid email address.');
-    if (password.length < 8) return setAuthError('Password must be at least 8 characters.');
+    if (!validEmail(value)) return setAuthError('Enter a valid email.');
+    if (password.length < 8) return setAuthError('Password: 8+ characters.');
     setBusy(true);
     setAuthError('');
     try {
@@ -2023,14 +2042,14 @@ export default function App() {
       setCode('');
       setAuthScreen('signup-code');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Could not create your account.');
+      setAuthError(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
       setBusy(false);
     }
   };
 
   const submitSignupVerify = async () => {
-    if (code.length !== 6) return setAuthError('Enter the 6-digit code from your email.');
+    if (code.length !== 6) return setAuthError('Enter the 6-digit code.');
     setBusy(true);
     setAuthError('');
     try {
@@ -2039,7 +2058,7 @@ export default function App() {
       setPassword('');
       setAuthScreen('signin');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'That code did not work.');
+      setAuthError(err instanceof Error ? err.message : 'Invalid code.');
     } finally {
       setBusy(false);
     }
@@ -2047,7 +2066,7 @@ export default function App() {
 
   const submitForgot = async () => {
     const value = email.trim();
-    if (!validEmail(value)) return setAuthError('Enter a valid email address.');
+    if (!validEmail(value)) return setAuthError('Enter a valid email.');
     setBusy(true);
     setAuthError('');
     setAuthNotice('');
@@ -2059,7 +2078,7 @@ export default function App() {
       setPassword('');
       setAuthScreen('forgot-sent');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Could not send the reset link.');
+      setAuthError(err instanceof Error ? err.message : 'Could not send reset link.');
     } finally {
       setBusy(false);
     }
@@ -2070,9 +2089,9 @@ export default function App() {
     setAuthError('');
     try {
       await api.signup(name.trim(), email.trim(), password);
-      setAuthNotice('Code sent. Check your email.');
+      setAuthNotice('Code sent.');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Could not resend the code.');
+      setAuthError(err instanceof Error ? err.message : 'Could not resend code.');
     } finally {
       setBusy(false);
     }
@@ -2082,7 +2101,7 @@ export default function App() {
     setAuthError('');
     try {
       await openExternal(`${WEB_URL}/pricing`);
-      setAuthNotice('Finish payment in your browser, then come back and refresh.');
+      setAuthNotice('Finish payment in browser, then refresh.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Could not open your browser.');
     }
@@ -2102,11 +2121,11 @@ export default function App() {
           setUser(me);
           storage.setUser(me);
         }
-        setAuthError(`No ${PRICE} lifetime plan on this account yet. If you just paid, wait a moment and refresh again.`);
+        setAuthError(`No lifetime plan yet. Just paid? Wait, then refresh.`);
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
-      else setAuthError(err instanceof Error ? err.message : 'Could not refresh. Try again.');
+      else setAuthError(err instanceof Error ? err.message : 'Could not refresh.');
     } finally {
       setBusy(false);
     }
@@ -2120,7 +2139,7 @@ export default function App() {
       setDeviceConflict(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
-      else showToast(err instanceof Error ? err.message : 'Could not replace the device.', 'error');
+      else showToast(err instanceof Error ? err.message : 'Could not replace device.', 'error');
     } finally {
       setBusy(false);
     }
@@ -2179,8 +2198,12 @@ export default function App() {
   // from an integration before the server auto-registration syncs back).
   const tagByName = new Map(tagDefs.map((def) => [def.name, def]));
   const tagCounts = new Map<string, number>();
+  const tagDoneCounts = new Map<string, number>();
   for (const task of tasks) {
-    for (const name of task.tags) tagCounts.set(name, (tagCounts.get(name) ?? 0) + 1);
+    for (const name of task.tags) {
+      tagCounts.set(name, (tagCounts.get(name) ?? 0) + 1);
+      if (task.done) tagDoneCounts.set(name, (tagDoneCounts.get(name) ?? 0) + 1);
+    }
   }
   const allTagNames = [...new Set([...tagByName.keys(), ...tagCounts.keys()])]
     .sort((a, b) => (tagCounts.get(b) ?? 0) - (tagCounts.get(a) ?? 0) || a.localeCompare(b));
@@ -2409,7 +2432,7 @@ export default function App() {
       if (err instanceof ApiError && err.status === 401) logout();
       else {
         setDevicesError(
-          err instanceof Error ? err.message : 'Could not load your devices.',
+          err instanceof Error ? err.message : 'Could not load devices.',
         );
       }
     }
@@ -2433,7 +2456,7 @@ export default function App() {
       if (err instanceof ApiError && err.status === 401) logout();
       else {
         showToast(
-          err instanceof Error ? err.message : 'Could not disconnect the device.',
+          err instanceof Error ? err.message : 'Could not disconnect device.',
           'error',
         );
       }
@@ -2463,7 +2486,7 @@ export default function App() {
       if (err instanceof ApiError && err.status === 401) logout();
       else {
         showToast(
-          err instanceof Error ? err.message : 'Could not save your profile.',
+          err instanceof Error ? err.message : 'Could not save profile.',
           'error',
         );
       }
@@ -2490,7 +2513,7 @@ export default function App() {
       else {
         setIntegrationsError(
           err instanceof ApiError && (err.status === 404 || err.status === 501)
-            ? 'Integrations are not available on the server yet.'
+            ? 'Integrations unavailable.'
             : err instanceof Error ? err.message : 'Could not load integrations.',
         );
       }
@@ -2529,9 +2552,9 @@ export default function App() {
       const { url, webhook: status } = await api.createWebhook(token);
       setWebhookUrl(url);
       setWebhook(status);
-      showToast(webhook?.enabled ? 'Webhook rotated — old URL stopped working.' : 'Webhook created — copy the URL now.');
+      showToast(webhook?.enabled ? 'Webhook rotated.' : 'Webhook created — copy URL now.');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not create the webhook.', 'error');
+      showToast(err instanceof Error ? err.message : 'Could not create webhook.', 'error');
     } finally {
       setWebhookBusy('');
     }
@@ -2545,7 +2568,7 @@ export default function App() {
       setWebhookUrl('');
       showToast('Webhook revoked.');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not revoke the webhook.', 'error');
+      showToast(err instanceof Error ? err.message : 'Could not revoke webhook.', 'error');
     } finally {
       setWebhookBusy('');
     }
@@ -2556,7 +2579,7 @@ export default function App() {
       await navigator.clipboard.writeText(text);
       showToast(`${label} copied.`);
     } catch {
-      showToast('Copy failed — select the text and copy manually.', 'error');
+      showToast('Copy failed.', 'error');
     }
   };
 
@@ -2587,7 +2610,7 @@ export default function App() {
   const integrationStatusText = (state: IntegrationState, entry?: Integration): string => {
     switch (state) {
       case 'pending': return 'Waiting for browser…';
-      case 'not_configured': return 'Not configured on server';
+      case 'not_configured': return 'Not configured';
       case 'needs_reconnect': return 'Reconnect needed';
       case 'connected': return entry?.account ? `Connected · ${entry.account}` : 'Connected';
       case 'checking': return 'Checking…';
@@ -2627,13 +2650,13 @@ export default function App() {
         }
         return integration ? [...prev, { ...integration, options }] : prev;
       });
-      showToast('Options saved');
+      showToast('Options saved.');
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
       else {
         showToast(
-          err instanceof Error ? `Could not save options: ${err.message}` : 'Could not save options.',
+          err instanceof Error ? `Options not saved: ${err.message}` : 'Options not saved.',
           'error',
         );
         await loadIntegrations();
@@ -2682,7 +2705,7 @@ export default function App() {
         await openExternal(authUrl);
         setPendingIntegration(provider);
         showToast(
-          `Finish connecting ${integrationName(provider)} in your browser.`,
+          'Finish in your browser.',
         );
         // Stop fast-polling after 3 minutes; status still refreshes in Settings.
         setTimeout(() => setPendingIntegration((p) => (p === provider ? null : p)), 180_000);
@@ -2697,7 +2720,7 @@ export default function App() {
         (err.status === 404 || err.status === 501 || /not.?configured|not available/i.test(err.message))
       ) {
         markUnconfigured(provider);
-        showToast(`${integrationName(provider)} is not configured on the server yet.`, 'error');
+        showToast(`${integrationName(provider)} not configured.`, 'error');
       } else {
         showToast(
           err instanceof Error ? err.message : `Could not connect ${integrationName(provider)}.`,
@@ -2715,7 +2738,7 @@ export default function App() {
     try {
       await api.linkSlack(token, slackLinkCode.trim());
       setSlackLinkCode('');
-      showToast('Slack linked — /yoloday now adds to your day.');
+      showToast('Slack linked.');
       await loadIntegrations();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
@@ -2758,13 +2781,13 @@ export default function App() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
       else if (err instanceof ApiError && /not.?configured|not connected/i.test(err.message)) {
-        showToast(`${integrationName(provider)} is not connected yet.`, 'error');
+        showToast(`${integrationName(provider)} not connected.`, 'error');
         await loadIntegrations();
       } else {
         showToast(
           err instanceof Error
             ? `${integrationName(provider)} sync failed: ${err.message}`
-            : `${integrationName(provider)} sync failed. Try again.`,
+            : `${integrationName(provider)} sync failed.`,
           'error',
         );
       }
@@ -2785,7 +2808,7 @@ export default function App() {
       .catch((err) => {
         if (cancelled) return;
         setNotionDatabases([]);
-        setNotionDbError(err instanceof Error ? err.message : 'Could not load Notion databases.');
+        setNotionDbError(err instanceof Error ? err.message : 'Could not load databases.');
       });
     return () => { cancelled = true; };
   }, [notionConnected, notionDatabases, token, view]);
@@ -2798,7 +2821,7 @@ export default function App() {
       await loadIntegrations();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) logout();
-      else showToast(err instanceof Error ? err.message : 'Could not set the Notion database.', 'error');
+      else showToast(err instanceof Error ? err.message : 'Could not set database.', 'error');
       setIntegrationBusy('');
       return;
     }
@@ -2847,7 +2870,6 @@ export default function App() {
         <div className="gate-card">
           <img src={duckPeek} alt="" className="gate-duck" />
           <h1>YoloDay</h1>
-          <p className="muted small">Your day, on every screen.</p>
 
           {waitingProvider ? (
             <div className="waiting">
@@ -2855,12 +2877,9 @@ export default function App() {
               <p className="waiting-title">
                 Waiting for {providerLabel(waitingProvider)} sign-in…
               </p>
-              <p className="muted small">
-                Finish in your browser, then come back here. This updates
-                automatically — you can close the browser tab when it says so.
-              </p>
+              <p className="muted small">Finish in your browser.</p>
               <button className="gate-btn" onClick={reopenBrowser}>
-                Open browser again
+                Reopen browser
               </button>
               <button className="gate-link" onClick={cancelBrowserSignIn}>
                 Cancel
@@ -2909,7 +2928,7 @@ export default function App() {
                     onClick={() => switchScreen('create')}
                     disabled={busy}
                   >
-                    New here? Create account
+                    Create account
                   </button>
                 </>
               )}
@@ -2942,7 +2961,7 @@ export default function App() {
                     onKeyDown={(e) => e.key === 'Enter' && submitSignup()}
                     placeholder="Password"
                   />
-                  <p className="muted small gate-hint">At least 8 characters.</p>
+                  <p className="muted small gate-hint">8+ characters</p>
                   <button
                     className="gate-btn gate-btn-primary"
                     onClick={submitSignup}
@@ -2950,14 +2969,13 @@ export default function App() {
                   >
                     {busy ? 'Creating account…' : 'Create account'}
                   </button>
-                  <p className="muted small">We'll email you a 6-digit code to verify.</p>
                   {dividerAndProviders}
                   <button
                     className="gate-link"
                     onClick={() => switchScreen('signin')}
                     disabled={busy}
                   >
-                    Already have an account? Sign in
+                    Sign in
                   </button>
                 </>
               )}
@@ -2965,9 +2983,7 @@ export default function App() {
               {authScreen === 'signup-code' && (
                 <>
                   <h2>Check your email</h2>
-                  <p className="muted small">
-                    Enter the 6-digit code sent to {email.trim()}.
-                  </p>
+                  <p className="muted small">Code sent to {email.trim()}</p>
                   <input
                     className="gate-input gate-code"
                     inputMode="numeric"
@@ -2983,7 +2999,7 @@ export default function App() {
                     onClick={submitSignupVerify}
                     disabled={busy}
                   >
-                    {busy ? 'Verifying…' : 'Verify & continue'}
+                    {busy ? 'Verifying…' : 'Verify'}
                   </button>
                   <button className="gate-link" onClick={resendCode} disabled={busy}>
                     Resend code
@@ -3001,9 +3017,6 @@ export default function App() {
               {authScreen === 'forgot' && (
                 <>
                   <h2>Forgot password</h2>
-                  <p className="muted small">
-                    Enter your email and we'll send you a reset link.
-                  </p>
                   <input
                     className="gate-input"
                     type="email"
@@ -3033,7 +3046,7 @@ export default function App() {
               {authScreen === 'forgot-sent' && (
                 <>
                   <h2>Check your email</h2>
-                  <p className="muted small">Reset link sent. Check your email.</p>
+                  <p className="muted small">Reset link sent.</p>
                   <button
                     className="gate-link"
                     onClick={() => switchScreen('signin')}
@@ -3048,7 +3061,7 @@ export default function App() {
 
           {authNotice && <p className="muted small">{authNotice}</p>}
           {authError && <p className="gate-error">{authError}</p>}
-          <p className="muted small">{PRICE} once, lifetime. 1 mobile + 1 laptop.</p>
+          <p className="muted small" title="1 mobile + 1 laptop">{PRICE} once · lifetime</p>
         </div>
       </div>
     );
@@ -3056,10 +3069,10 @@ export default function App() {
 
   if (phase === 'paywall') {
     const benefits = [
-      'Your day on your lock screen',
-      'Home-screen widget & charging screensaver',
-      'Tasks, notes & countdowns synced across your devices',
-      '1 mobile + 1 laptop, one account',
+      'Lock screen',
+      'Widget & screensaver',
+      'Synced tasks, notes & countdowns',
+      '1 mobile + 1 laptop',
     ];
     return (
       <div className="gate">
@@ -3069,10 +3082,6 @@ export default function App() {
           <h1>
             {PRICE} once. <span className="paywall-accent">Yours for life.</span>
           </h1>
-          <p className="muted small">
-            No trial, no subscription — one payment unlocks YoloDay on your
-            phone and this laptop.
-          </p>
 
           <ul className="paywall-benefits">
             {benefits.map((benefit) => (
@@ -3087,16 +3096,15 @@ export default function App() {
 
           <div className="paywall-price">
             <span className="paywall-amount">{PRICE}</span>
-            <span className="muted small">one-time · lifetime</span>
           </div>
 
           <button className="gate-btn gate-btn-primary paywall-cta" onClick={openPricing}>
-            Get lifetime — {PRICE}
+            Get lifetime
           </button>
           <button className="gate-btn" onClick={refreshEntitlement} disabled={busy}>
-            {busy ? 'Checking…' : "I've paid — refresh"}
+            {busy ? 'Checking…' : "Paid — refresh"}
           </button>
-          {user?.email && <p className="muted small">Logged in as {user.email}</p>}
+          {user?.email && <p className="muted small">{user.email}</p>}
           <button className="gate-link" onClick={logout}>
             Log out
           </button>
@@ -3125,9 +3133,9 @@ export default function App() {
   const webhookSummary = webhook === null
     ? 'Checking…'
     : !webhook.enabled
-      ? 'Add tasks from other apps'
+      ? 'Not set up'
       : webhookUrl
-        ? 'New URL ready to copy'
+        ? 'New URL ready'
         : webhookLastUsed
           ? `Last used ${webhookLastUsed}`
           : 'Not used yet';
@@ -3208,25 +3216,25 @@ export default function App() {
     if (def.provider === 'jira') {
       rows = (
         <>
-          {renderOptionToggle(def.provider, 'Assigned to me only', o.assignedToMeOnly ?? true,
+          {renderOptionToggle(def.provider, 'Assigned to me', o.assignedToMeOnly ?? true,
             (v) => ({ assignedToMeOnly: v }))}
           {renderOptionSelect(def.provider, 'Order by', o.orderBy ?? 'sla', [
             { value: 'sla', label: 'SLA' },
             { value: 'due', label: 'Due date' },
-            { value: 'updated', label: 'Recently updated' },
+            { value: 'updated', label: 'Updated' },
           ], (v) => ({ orderBy: v as IntegrationOptions['orderBy'] }))}
-          {renderOptionToggle(def.provider, 'Include done', o.includeDone ?? false,
+          {renderOptionToggle(def.provider, 'Done', o.includeDone ?? false,
             (v) => ({ includeDone: v }))}
-          {renderOptionText(def.provider, 'Project filter', 'projectFilter',
+          {renderOptionText(def.provider, 'Projects', 'projectFilter',
             o.projectFilter ?? '', 'e.g. ENG, OPS')}
         </>
       );
     } else if (def.provider === 'notion') {
       rows = (
         <>
-          {renderOptionToggle(def.provider, 'Include undated pages', o.includeUndated ?? false,
+          {renderOptionToggle(def.provider, 'Undated', o.includeUndated ?? false,
             (v) => ({ includeUndated: v }))}
-          {renderOptionToggle(def.provider, 'Include done pages', o.includeDone ?? false,
+          {renderOptionToggle(def.provider, 'Done', o.includeDone ?? false,
             (v) => ({ includeDone: v }))}
         </>
       );
@@ -3234,19 +3242,19 @@ export default function App() {
       rows = (
         <>
           {renderOptionSelect(def.provider, 'Range', String(o.rangeDays ?? 1), [
-            { value: '1', label: 'Today only' },
+            { value: '1', label: 'Today' },
             { value: '7', label: 'Next 7 days' },
           ], (v) => ({ rangeDays: Number(v) === 7 ? 7 : 1 }))}
-          {renderOptionToggle(def.provider, 'Include all-day events', o.includeAllDay ?? true,
+          {renderOptionToggle(def.provider, 'All-day', o.includeAllDay ?? true,
             (v) => ({ includeAllDay: v }))}
         </>
       );
     } else if (def.provider === 'slack') {
       rows = (
         <>
-          {renderOptionText(def.provider, 'Default tag', 'defaultTag',
+          {renderOptionText(def.provider, 'Tag', 'defaultTag',
             o.defaultTag ?? 'slack', 'slack')}
-          {renderOptionSelect(def.provider, 'Default date', o.defaultDate ?? 'today', [
+          {renderOptionSelect(def.provider, 'Date', o.defaultDate ?? 'today', [
             { value: 'today', label: 'Today' },
             { value: 'tomorrow', label: 'Tomorrow' },
           ], (v) => ({ defaultDate: v as IntegrationOptions['defaultDate'] }))}
@@ -3257,10 +3265,10 @@ export default function App() {
     const connected = entry?.connected === true;
     return (
       <section className="card settings-card">
-        <h2>Options</h2>
-        {!connected && (
-          <p className="muted small">Saved now, applied when you connect.</p>
-        )}
+        <div className="section-head">
+          <h2>Options</h2>
+          {!connected && <InfoTip text="Saved now, applied when you connect." />}
+        </div>
         <div className="option-list">{rows}</div>
       </section>
     );
@@ -3292,12 +3300,7 @@ export default function App() {
         <header className="integration-detail-head">
           <IntegrationMark def={def} size={56} />
           <div className="integration-detail-meta">
-            <h1>{def.name}</h1>
-            <p className="muted small">{def.hint}</p>
-            <p className="integration-status-line">
-              <span className={`status-dot-lg dot-${state}`} aria-hidden="true" />
-              {integrationStatusText(state, entry)}
-            </p>
+            <h1>{def.name} <InfoTip text={def.hint} /></h1>
           </div>
         </header>
 
@@ -3322,19 +3325,19 @@ export default function App() {
             )}
             {def.sync && (
               <div>
-                <dt>Last synced</dt>
+                <dt>Synced</dt>
                 <dd>{lastSync ?? 'Never'}</dd>
               </div>
             )}
             {def.provider === 'notion' && connected && (
               <div>
                 <dt>Database</dt>
-                <dd>{entry?.notionDatabaseName ?? 'Not chosen yet'}</dd>
+                <dd>{entry?.notionDatabaseName ?? 'Not chosen'}</dd>
               </div>
             )}
             {lastError && !notConfigured && (
               <div>
-                <dt>Last error</dt>
+                <dt>Error</dt>
                 <dd className="integration-error-text">{lastError}</dd>
               </div>
             )}
@@ -3342,10 +3345,7 @@ export default function App() {
 
           {notConfigured && (
             <div className="integration-note">
-              <p>
-                {def.name} is not configured on the server yet, so connecting
-                is unavailable.
-              </p>
+              <p>Not configured on server.</p>
               {entry?.missingEnv && entry.missingEnv.length > 0 && (
                 <p className="integration-env-list">
                   Missing:{' '}
@@ -3359,18 +3359,9 @@ export default function App() {
           )}
 
           {pending && (
-            <p className="muted small">
-              Finish connecting {def.name} in your browser — this page updates
-              on its own.
-            </p>
+            <p className="muted small">Finish in your browser.</p>
           )}
 
-          {!def.sync && def.provider !== 'slack' && (
-            <p className="muted small">
-              Connect-only for now — sync isn't available yet, so no tasks are
-              imported from {def.name}.
-            </p>
-          )}
 
           <div className="integration-detail-actions">
             {!connected && (
@@ -3397,12 +3388,12 @@ export default function App() {
 
         {def.provider === 'slack' && (
           <section className="card settings-card">
-            <h2>Using Slack</h2>
+            <div className="section-head">
+              <h2>Slack</h2>
+              <InfoTip text="Connect installs YoloDay in your workspace. Teammates get a one-time link code from /yoloday." />
+            </div>
             <p className="muted small">
-              Connect installs YoloDay in your workspace. Then run{' '}
-              <code className="webhook-inline-code">/yoloday buy milk tomorrow</code>{' '}
-              in Slack and the task lands on your day. Teammates who run
-              /yoloday before linking get a one-time code to enter here.
+              <code className="webhook-inline-code">/yoloday buy milk tomorrow</code>
             </p>
             {!connected && !notConfigured && (
               <div className="integration-actions integration-link-row">
@@ -3411,7 +3402,7 @@ export default function App() {
                   value={slackLinkCode}
                   onChange={(e) => setSlackLinkCode(e.target.value.toUpperCase())}
                   onKeyDown={(e) => { if (e.key === 'Enter') void linkSlack(); }}
-                  placeholder="Link code from /yoloday"
+                  placeholder="Link code"
                   aria-label="Slack link code"
                 />
                 <button type="button" className="connect"
@@ -3426,16 +3417,15 @@ export default function App() {
 
         {def.provider === 'notion' && connected && (
           <section className="card settings-card">
-            <h2>Database</h2>
-            <p className="muted small">
-              Pages with a due date in this database become tasks. Choosing a
-              database syncs right away.
-            </p>
+            <div className="section-head">
+              <h2>Database</h2>
+              <InfoTip text="Dated pages become tasks. Choosing syncs immediately." />
+            </div>
             {notionDatabases === null ? (
-              <p className="muted small">Loading databases…</p>
+              <p className="muted small">Loading…</p>
             ) : notionDatabases.length === 0 ? (
               <p className="muted small">
-                {notionDbError || 'No databases shared yet. Disconnect, reconnect Notion and select your database page.'}
+                {notionDbError || 'No databases shared. Reconnect and select one.'}
               </p>
             ) : (
               <select
@@ -3495,7 +3485,7 @@ export default function App() {
           <div className="integration-detail-meta">
             <h1>{user?.name || 'Your profile'}</h1>
             {user?.email && <p className="muted small">{user.email}</p>}
-            <p className="muted small">Lifetime plan · {PRICE} once · 1 phone + 1 laptop</p>
+            <p className="muted small" title="1 phone + 1 laptop">Lifetime · {PRICE}</p>
           </div>
         </header>
 
@@ -3510,7 +3500,7 @@ export default function App() {
                 placeholder="Your name" />
             </label>
             <label>
-              <span>Avatar URL</span>
+              <span>Avatar</span>
               <input value={profileAvatar}
                 onChange={(e) => setProfileAvatar(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void saveProfile()}
@@ -3526,17 +3516,19 @@ export default function App() {
         </section>
 
         <section className="card settings-card">
-          <h2>Connected devices</h2>
-          <p className="muted small">Your plan covers 1 phone + 1 laptop.</p>
+          <div className="section-head">
+            <h2>Devices</h2>
+            <InfoTip text="Plan covers 1 phone + 1 laptop." />
+          </div>
           {devicesError ? (
             <p className="gate-error">
               {devicesError}{' '}
               <button type="button" className="gate-link" onClick={() => void loadDevices()}>Retry</button>
             </p>
           ) : devices === null ? (
-            <p className="muted small">Loading devices…</p>
+            <p className="muted small">Loading…</p>
           ) : devices.length === 0 ? (
-            <p className="muted small">No devices connected yet.</p>
+            <p className="muted small">No devices.</p>
           ) : (
             <div className="device-list">
               {devices.map((device) => {
@@ -3566,7 +3558,7 @@ export default function App() {
                         {isOwn && <span className="device-own-pill">This device</span>}
                       </span>
                       <span className="muted small">
-                        {deviceLabel(device)}{seen ? ` · Last seen ${seen}` : ''}
+                        {deviceLabel(device)}{seen ? ` · Seen ${seen}` : ''}
                       </span>
                     </span>
                     <button type="button" className="btn-danger device-disconnect"
@@ -3723,6 +3715,7 @@ export default function App() {
         <div>
           <h1>{gridMode === 'month' ? 'Calendar' : gridMode === 'day' && anchor === todayKey() ? 'Today' : gridMode === 'day' ? 'Day' : 'Week'}</h1>
           <p className="muted small">{rangeLabel} · {visibleDone}/{visibleTasks.length} done</p>
+          <ProgressBar className="progress-head" done={visibleDone} total={visibleTasks.length} />
         </div>
         <div className="cal-toolbar">
           <div className="cal-nav">
@@ -3777,7 +3770,7 @@ export default function App() {
                 value={addingDate ? '' : draft}
                 onChange={(e) => { setAddingDate(null); setDraft(e.target.value); }}
                 onKeyDown={(e) => e.key === 'Enter' && submitAdd(anchor)}
-                placeholder={anchor === todayKey() ? 'Add a task for today…' : `Add a task for ${dayLabel(anchor)}…`}
+                placeholder="Add task…"
               />
               <span className="add-btn-wrap">
                 <img src={duckPeek} alt="" className="duck-peek" />
@@ -3786,7 +3779,7 @@ export default function App() {
             </div>
             <section className="card day-card">
               {tasksOn(anchor).length === 0
-                ? <p className="muted small">{tagFilter ? `No tasks tagged "${tagFilter}" here.` : 'Nothing planned. Add your first task above.'}</p>
+                ? <p className="muted small">{tagFilter ? `No "${tagFilter}" tasks.` : 'No tasks.'}</p>
                 : tasksOn(anchor).map((t) => renderTask(t))}
             </section>
           </>
@@ -3797,6 +3790,7 @@ export default function App() {
             {visibleKeys.map((key) => {
               const d = parseDateKey(key);
               const isToday = key === todayKey();
+              const items = tasksOn(key);
               return (
                 <section key={key}
                   className={`week-day${isToday ? ' is-today' : ''}${dragOver === key ? ' drag-over' : ''}`}
@@ -3805,8 +3799,12 @@ export default function App() {
                     <span>{d.toLocaleDateString('en-IN', { weekday: 'short' })}</span>
                     <span className={isToday ? 'date-badge date-badge-today' : 'date-badge'}>{d.getDate()}</span>
                   </button>
+                  {items.length > 0 && (
+                    <ProgressBar className="progress-mini"
+                      done={items.filter((t) => t.done).length} total={items.length} />
+                  )}
                   <div className="week-tasks">
-                    {tasksOn(key).map((t) => renderTask(t, true))}
+                    {items.map((t) => renderTask(t, true))}
                   </div>
                   {renderAddForDate(key)}
                 </section>
@@ -3834,6 +3832,10 @@ export default function App() {
                       aria-label={dayLabel(key)}>
                       <span className={isToday ? 'date-badge date-badge-today' : 'date-badge'}>{d.getDate()}</span>
                     </button>
+                    {items.length > 0 && (
+                      <ProgressBar className="progress-mini"
+                        done={items.filter((t) => t.done).length} total={items.length} />
+                    )}
                     <div className="month-tasks">
                       {items.slice(0, 3).map((t) => renderTask(t, true))}
                       {items.length > 3 && (
@@ -3866,7 +3868,6 @@ export default function App() {
           </span>
         </div>
         <nav aria-label="Main">
-          <p className="side-section">Workspace</p>
           <button type="button" aria-current={view === 'today' ? 'page' : undefined}
             className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>
             <NavIcon view="today" /><span className="nav-label">Today</span>
@@ -3980,7 +3981,6 @@ export default function App() {
               </div>
             )}
           </div>
-          <p className="side-section">General</p>
           <button type="button" aria-current={view === 'settings' ? 'page' : undefined}
             className={view === 'settings' ? 'nav active' : 'nav'}
             onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('settings'); }}>
@@ -4004,13 +4004,12 @@ export default function App() {
        <div className="main-inner">
         {deviceConflict && (
           <div className="notice device-conflict">
-            <p>
-              This account already has a laptop connected. YoloDay covers 1 phone + 1
-              laptop — replace the other laptop with this one?
+            <p title="Plan covers 1 phone + 1 laptop.">
+              Another laptop is connected. Replace it?
             </p>
             <div className="conflict-actions">
               <button className="add-btn" onClick={replaceDevice} disabled={busy}>
-                {busy ? 'Replacing…' : 'Replace other laptop'}
+                {busy ? 'Replacing…' : 'Replace'}
               </button>
               <button className="connect" onClick={logout}>Log out</button>
             </div>
@@ -4027,11 +4026,11 @@ export default function App() {
                 <h2>Countdowns</h2>
                 <button type="button" className="connect"
                   onClick={() => setCountdownEditor({ countdown: null })}>
-                  Add countdown
+                  Add
                 </button>
               </div>
               {countdowns.length === 0 ? (
-                <p className="muted small">No countdowns yet.</p>
+                <p className="muted small">No countdowns.</p>
               ) : (
                 sortCountdowns(countdowns).map((countdown) => (
                   <button key={countdown.id} type="button" className="countdown-row"
@@ -4049,13 +4048,13 @@ export default function App() {
             <section className="card notes-card">
               <div className="notes-head">
                 <h2>Notes</h2>
-                <button type="button" className="connect"
+                <button type="button" className="connect" title="Pin a note for your lock screen"
                   onClick={() => setNoteEditor({ note: null })}>
-                  Add note
+                  Add
                 </button>
               </div>
               {notes.length === 0 ? (
-                <p className="muted small">No notes yet. Pin one to keep it on your lock screen.</p>
+                <p className="muted small">No notes.</p>
               ) : (
                 sortNotes(notes).map((note) => (
                   <div key={note.id} className="note-row">
@@ -4086,10 +4085,10 @@ export default function App() {
             <header className="head"><h1>Tags</h1></header>
 
             <section className="card settings-card tags-card">
-              <h2>Manage tags</h2>
-              <p className="muted small">
-                Colour-code tasks. Select a tag to see its tasks. Renaming or deleting a tag updates every task.
-              </p>
+              <div className="section-head">
+                <h2>Tags</h2>
+                <InfoTip text="Renaming or deleting updates every task." />
+              </div>
               <div className="tag-create">
                 <input value={newTagName} maxLength={40} placeholder="New tag"
                   aria-label="New tag name"
@@ -4098,11 +4097,11 @@ export default function App() {
                 {renderTagSwatches(newTagColor, setNewTagColor)}
                 <button type="button" className="connect" onClick={createTag}
                   disabled={!newTagName.trim()}>
-                  Add tag
+                  Add
                 </button>
               </div>
               {tagDefs.length === 0 && allTagNames.length === 0 ? (
-                <p className="muted small">No tags yet. Add one above, or tag a task.</p>
+                <p className="muted small">No tags.</p>
               ) : (
                 <div className="tag-list">
                   {[...tagDefs]
@@ -4142,6 +4141,10 @@ export default function App() {
                             <span className="muted small">
                               {count} task{count === 1 ? '' : 's'}
                             </span>
+                            {count > 0 && (
+                              <ProgressBar className="progress-tag"
+                                done={tagDoneCounts.get(def.name) ?? 0} total={count} />
+                            )}
                             <span className="tag-row-actions">
                               {renaming ? (
                                 <>
@@ -4188,9 +4191,12 @@ export default function App() {
                           <span className="muted small">
                             {tagCounts.get(name) ?? 0} task{(tagCounts.get(name) ?? 0) === 1 ? '' : 's'}
                           </span>
+                          <ProgressBar className="progress-tag"
+                            done={tagDoneCounts.get(name) ?? 0}
+                            total={tagCounts.get(name) ?? 0} />
                           <span className="tag-row-actions">
                             <button type="button" className="btn-danger"
-                              title="Register this tag so it can be renamed and recoloured"
+                              title="Register tag (rename/recolour)"
                               onClick={() => {
                                 ensureTagsRegistered([name]);
                                 showToast(`Tag "${name}" created.`);
@@ -4206,14 +4212,14 @@ export default function App() {
             {tagFilter ? (
               <section className="card settings-card tags-card">
                 <div className="notes-head">
-                  <h2>Tasks tagged &ldquo;{tagFilter}&rdquo;</h2>
+                  <h2>{tagFilter}</h2>
                   <button type="button" className="connect"
                     onClick={() => setTagFilter(null)}>
-                    Clear filter
+                    Clear
                   </button>
                 </div>
                 {tagFilterTasks.length === 0 ? (
-                  <p className="muted small">No tasks tagged &ldquo;{tagFilter}&rdquo; yet.</p>
+                  <p className="muted small">No tasks.</p>
                 ) : (
                   <div className="tag-task-list">
                     {tagFilterTasks.map((t) => (
@@ -4227,9 +4233,7 @@ export default function App() {
                   </div>
                 )}
               </section>
-            ) : (
-              <p className="muted small">Select a tag above to see its tasks here.</p>
-            )}
+            ) : null}
           </>
         )}
 
@@ -4251,7 +4255,7 @@ export default function App() {
                 <span className="profile-meta">
                   <span className="profile-card-name">{user?.name || 'Your profile'}</span>
                   {user?.email && <span className="muted small">{user.email}</span>}
-                  <span className="muted small">Lifetime plan · {PRICE} once · 1 phone + 1 laptop</span>
+                  <span className="muted small" title="1 phone + 1 laptop">Lifetime · {PRICE}</span>
                   {syncStatus && syncStatus !== 'Synced' && (
                     <span className="muted small">{syncStatus}</span>
                   )}
@@ -4263,8 +4267,10 @@ export default function App() {
             </button>
 
             <section className="card settings-card">
-              <h2>Integrations</h2>
-              <p className="muted small">Connect your work apps. Official OAuth only — YoloDay never sees your password.</p>
+              <div className="section-head">
+                <h2>Integrations</h2>
+                <InfoTip text="Official OAuth only — YoloDay never sees your password." />
+              </div>
               {integrationsError && (
                 <p className="gate-error">
                   {integrationsError}{' '}
@@ -4278,7 +4284,7 @@ export default function App() {
                   const notionNeedsDatabase = def.provider === 'notion'
                     && state === 'connected' && !entry?.notionDatabaseId;
                   const cardStatus = notionNeedsDatabase
-                    ? 'Connected · Choose a database'
+                    ? 'Choose a database'
                     : integrationStatusText(state, entry);
                   return (
                     <button key={def.provider} type="button" className="integration-card"
@@ -4304,7 +4310,10 @@ export default function App() {
             </section>
 
             <section className="card settings-card advanced-card">
-              <h2>Advanced</h2>
+              <div className="section-head">
+                <h2>Advanced</h2>
+                <InfoTip text="Add tasks from other apps with one personal URL." />
+              </div>
               <button type="button" className="advanced-row"
                 aria-expanded={webhookOpen} aria-controls="webhook-panel"
                 onClick={() => setWebhookOpen((open) => !open)}>
@@ -4324,20 +4333,17 @@ export default function App() {
 
               {webhookOpen && (
                 <div className="advanced-panel" id="webhook-panel">
-                  <p className="muted small">
-                    Add tasks from other apps with one personal URL.
-                  </p>
                   {webhook?.enabled && (
                     <p className="muted small">
                       Token …{webhook.tokenHint ?? ''}
-                      {webhookLastUsed ? ` · Last used ${webhookLastUsed}` : ' · Not used yet'}
+                      {webhookLastUsed ? ` · Used ${webhookLastUsed}` : ' · Not used'}
                     </p>
                   )}
 
                   {webhookUrl && (
                     <div className="webhook-secret">
                       <div className="webhook-secret-head">
-                        <span>Your webhook URL</span>
+                        <span>Webhook URL</span>
                         <button type="button" className="connect"
                           onClick={() => void copyText(webhookUrl, 'Webhook URL')}>
                           Copy URL
@@ -4345,8 +4351,7 @@ export default function App() {
                       </div>
                       <code className="webhook-code">{webhookUrl}</code>
                       <p className="muted small">
-                        Copy it now — it won&apos;t be shown again. Anyone with
-                        this URL can add tasks to your account.
+                        Copy now — shown once. Anyone with this URL can add tasks.
                       </p>
                     </div>
                   )}
@@ -4369,7 +4374,7 @@ export default function App() {
                       <button type="button" className="add-btn webhook-create"
                         disabled={Boolean(webhookBusy) || webhook === null}
                         onClick={() => void createWebhook()}>
-                        {webhookBusy === 'create' ? 'Creating…' : 'Create webhook'}
+                        {webhookBusy === 'create' ? 'Creating…' : 'Create'}
                       </button>
                     )}
                   </div>
@@ -4378,7 +4383,7 @@ export default function App() {
                     aria-expanded={webhookDetailsOpen}
                     aria-controls="webhook-developer-details"
                     onClick={() => setWebhookDetailsOpen((open) => !open)}>
-                    Developer details
+                    Developer
                     <span className={webhookDetailsOpen ? 'chevron chevron-open' : 'chevron'}
                       aria-hidden="true">
                       <ChevronIcon />
@@ -4401,37 +4406,35 @@ export default function App() {
                       ) : (
                         <p className="muted small">
                           {webhook?.enabled
-                            ? 'Rotate the token to get a new URL and a ready-to-use example.'
-                            : 'Create a webhook to get your URL and a ready-to-use example.'}
+                            ? 'Rotate token for a new URL + example.'
+                            : 'Create webhook for URL + example.'}
                         </p>
                       )}
                       <dl className="webhook-presets">
                         <div>
                           <dt>Request</dt>
                           <dd>
-                            POST JSON with{' '}
-                            <code className="webhook-inline-code">title</code>,{' '}
-                            <code className="webhook-inline-code">date</code>,{' '}
-                            <code className="webhook-inline-code">tags</code> and{' '}
-                            <code className="webhook-inline-code">source</code>,
-                            or plain text as the title.
+                            POST JSON:{' '}
+                            <code className="webhook-inline-code">title</code>{' '}
+                            <code className="webhook-inline-code">date</code>{' '}
+                            <code className="webhook-inline-code">tags</code>{' '}
+                            <code className="webhook-inline-code">source</code>
+                            {' '}— or plain text.
                           </dd>
                         </div>
                         <div>
                           <dt>Slack</dt>
                           <dd>
-                            Slash command{' '}
-                            <code className="webhook-inline-code">/yoloday buy milk tomorrow</code>,
-                            or a workflow webhook.
+                            <code className="webhook-inline-code">/yoloday buy milk tomorrow</code>
                           </dd>
                         </div>
                         <div>
                           <dt>GitHub</dt>
-                          <dd>An Actions step running the curl example above.</dd>
+                          <dd>Actions + curl example.</dd>
                         </div>
                         <div>
                           <dt>Shortcuts</dt>
-                          <dd>A phone shortcut POSTing plain text to your URL.</dd>
+                          <dd>POST plain text.</dd>
                         </div>
                       </dl>
                     </div>
@@ -4441,34 +4444,31 @@ export default function App() {
             </section>
 
             <section className="card settings-card">
-              <h2>Desktop wallpaper</h2>
-              <p className="muted small">
-                Today's open tasks, nearest countdown and pinned note on
-                your desktop background. Updates when they change, including
-                from your phone.
-              </p>
+              <div className="section-head">
+                <h2>Wallpaper</h2>
+                <InfoTip text="Today's tasks, countdown and pinned note. Updates on change, including from your phone." />
+              </div>
               <div className="toggle-row">
-                <span>Keep wallpaper updated</span>
+                <span>Auto-update</span>
                 <button type="button" role="switch" aria-checked={wallpaperOn}
-                  aria-label="Keep wallpaper updated"
+                  aria-label="Wallpaper auto-update"
                   className={wallpaperOn ? 'switch switch-on' : 'switch'}
                   onClick={() => toggleWallpaper(!wallpaperOn)}>
                   <span className="switch-thumb" aria-hidden="true" />
                 </button>
               </div>
               <button className="connect" onClick={() => void applyWallpaper(true)} disabled={wallpaperBusy}>
-                {wallpaperBusy ? 'Setting…' : 'Set wallpaper now'}
+                {wallpaperBusy ? 'Setting…' : 'Set now'}
               </button>
             </section>
 
             <section className="card settings-card">
-              <h2>YoloDay screensaver</h2>
-              <p className="muted small">
-                Fullscreen tasks, nearest countdown and pinned note when
-                this computer is idle. Move the mouse or press a key to dismiss.
-              </p>
+              <div className="section-head">
+                <h2>Screensaver</h2>
+                <InfoTip text="Fullscreen tasks, countdown and pinned note when idle. Move mouse or press a key to dismiss." />
+              </div>
               <div className="toggle-row">
-                <span>Show screensaver when idle</span>
+                <span>Show when idle</span>
                 <button type="button" role="switch" aria-checked={overlayPrefs.on}
                   aria-label="Show screensaver when idle"
                   className={overlayPrefs.on ? 'switch switch-on' : 'switch'}
@@ -4491,24 +4491,23 @@ export default function App() {
                 </select>
               </label>
               <div className="screensaver-actions">
-                <button className="connect" onClick={previewOverlay}>Preview screensaver</button>
+                <button className="connect" onClick={previewOverlay}>Preview</button>
                 <button className="connect" onClick={() => void openSystemLockSettings()}
                   disabled={lockSettingsBusy}>
-                  {lockSettingsBusy ? 'Opening…' : 'Open GNOME Screen Lock settings'}
+                  {lockSettingsBusy ? 'Opening…' : 'GNOME Screen Lock…'}
                 </button>
               </div>
               <p className="muted small">{'Settings > Privacy & Security > Screen Lock > Blank Screen Delay to Never'}</p>
               {idleSource === 'app' && overlayPrefs.on && (
                 <p className="muted small">
-                  System idle detection isn't available here, so the
-                  screensaver won't auto-show. Preview still works.
+                  Auto-show unavailable here. Preview works.
                 </p>
               )}
             </section>
 
             <section className="card">
-              <h2>YoloDay Desktop</h2>
-              <p className="muted small">Version 0.1.0 · Sync hub for your phone.</p>
+              <h2>About</h2>
+              <p className="muted small">YoloDay Desktop 0.1.0</p>
             </section>
           </>
         )}
@@ -4548,8 +4547,7 @@ export default function App() {
               Disconnect {integrationName(disconnectTarget)}?
             </h2>
             <p className="muted small">
-              YoloDay will stop using this connection. Tasks already added
-              stay, and you can reconnect any time.
+              Tasks already added stay.
             </p>
             <div className="modal-actions">
               <span />
@@ -4579,8 +4577,8 @@ export default function App() {
             </h2>
             <p className="muted small">
               {disconnectDeviceTarget.id === storage.getDeviceId()
-                ? 'This is the device you are using. It will be removed from your account and will register again next time YoloDay starts on it.'
-                : 'This device will be removed from your account. It will register again next time YoloDay starts on it.'}
+                ? 'This device will be removed and re-register on next start.'
+                : 'Device will be removed and re-register on next start.'}
             </p>
             <div className="modal-actions">
               <span />
@@ -4607,8 +4605,8 @@ export default function App() {
             </h2>
             <p className="muted small">
               {webhookConfirm === 'rotate'
-                ? 'Your current URL will stop working immediately. You will get a new one to copy.'
-                : 'Your URL will stop working immediately. Apps using it will no longer add tasks.'}
+                ? 'Current URL stops working. You get a new one.'
+                : 'URL stops working. Apps using it can no longer add tasks.'}
             </p>
             <div className="modal-actions">
               <span />
@@ -4637,9 +4635,8 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}>
             <h2 className="modal-confirm-title">Delete tag "{deleteTagTarget.name}"?</h2>
             <p className="muted small">
-              It will be removed from {tagCounts.get(deleteTagTarget.name) ?? 0}{' '}
-              task{(tagCounts.get(deleteTagTarget.name) ?? 0) === 1 ? '' : 's'}.
-              The tasks themselves stay.
+              Removed from {tagCounts.get(deleteTagTarget.name) ?? 0}{' '}
+              task{(tagCounts.get(deleteTagTarget.name) ?? 0) === 1 ? '' : 's'}. Tasks stay.
             </p>
             <div className="modal-actions">
               <span />

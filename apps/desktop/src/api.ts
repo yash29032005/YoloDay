@@ -718,7 +718,7 @@ function parseAuth(body: unknown): AuthResult {
   const obj = (body ?? {}) as Record<string, unknown>;
   const token = obj.token ?? obj.accessToken ?? obj.jwt;
   if (typeof token !== 'string' || !token) {
-    throw new ApiError(0, 'The server did not return a session token.');
+    throw new ApiError(0, 'No session token from server.');
   }
   return { token, user: normalizeUser(body) };
 }
@@ -919,7 +919,7 @@ export const api = {
       typeof googleUrl !== 'string' ||
       typeof githubUrl !== 'string'
     ) {
-      throw new ApiError(0, 'The server did not return a sign-in session. Try again.');
+      throw new ApiError(0, 'No sign-in session from server.');
     }
     return { sessionId, googleUrl, githubUrl };
   },
@@ -1179,7 +1179,7 @@ export const api = {
     const body = await request<Record<string, unknown>>(
       '/api/webhook', { method: 'POST', body: JSON.stringify({}) }, token);
     const url = typeof body?.url === 'string' ? body.url : '';
-    if (!url) throw new ApiError(0, 'The server did not return a webhook URL.');
+    if (!url) throw new ApiError(0, 'No webhook URL from server.');
     return { url, webhook: parseWebhookStatus(body) };
   },
 

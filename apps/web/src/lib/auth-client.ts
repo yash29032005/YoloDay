@@ -61,7 +61,7 @@ export async function api(
   } catch {
     // Network failure (offline, DNS, CORS, API down) — name the URL attempted.
     const err = new Error(
-      `Could not reach the YoloDay server at ${API_URL}. Check your connection and try again.`,
+      `Can’t reach YoloDay server (${API_URL}). Check connection, retry.`,
     ) as ApiError;
     err.status = 0;
     throw err;
@@ -71,7 +71,7 @@ export async function api(
     const err = new Error(
       (typeof data.error === 'string' && data.error) ||
         (typeof data.message === 'string' && data.message) ||
-        `Request failed (${res.status}). Please try again.`,
+        `Request failed (${res.status}). Retry.`,
     ) as ApiError;
     err.status = res.status;
     err.code = typeof data.code === 'string' ? data.code : undefined;
@@ -132,7 +132,7 @@ export function setBusy(button: HTMLButtonElement | null, isBusy: boolean, label
 export function finishAuth(data: Record<string, unknown>): void {
   const token = pickToken(data);
   if (!token) {
-    throw new Error('Sign-in succeeded but no session was returned. Please try again.');
+    throw new Error('Sign-in succeeded, no session returned. Retry.');
   }
   storeToken(token);
   window.location.assign(nextUrl());
@@ -174,7 +174,7 @@ export function initOAuth({
       b.classList.toggle('opacity-60', Boolean(provider));
     });
     if (provider && waitingTitle) {
-      waitingTitle.textContent = `Waiting for ${providerLabel(provider)} sign-in…`;
+      waitingTitle.textContent = `Waiting for ${providerLabel(provider)}…`;
     }
     if (reopen) {
       reopen.href = startUrl || '#';
@@ -197,7 +197,7 @@ export function initOAuth({
     try {
       const session = await api('/api/auth/session', { body: { platform: 'desktop' } });
       const sessionId = typeof session.sessionId === 'string' ? session.sessionId : '';
-      if (!sessionId) throw new Error('The server did not return a sign-in session. Try again.');
+      if (!sessionId) throw new Error('No sign-in session returned. Retry.');
       const returnedUrl = provider === 'google' ? session.googleUrl : session.githubUrl;
       const startUrl =
         typeof returnedUrl === 'string' && returnedUrl
@@ -207,7 +207,7 @@ export function initOAuth({
       if (tab && !tab.closed) {
         tab.location.href = startUrl;
       }
-      // If the tab was blocked, the "Open browser again" link in the
+      // If the tab was blocked, the "Reopen tab" link in the
       // waiting box points at the same start URL.
 
       const expiresInSeconds =
@@ -226,7 +226,7 @@ export function initOAuth({
         } catch (err) {
           const apiErr = err as ApiError;
           if (apiErr.status === 404) {
-            throw new Error('This sign-in session expired. Please try again.');
+            throw new Error('Sign-in session expired. Retry.');
           }
           // Transient network trouble — keep polling a few times, then
           // surface the error (which names the API URL attempted).
@@ -236,7 +236,7 @@ export function initOAuth({
         }
         if (status.status === 'complete') {
           const token = pickToken(status);
-          if (!token) throw new Error('Sign-in succeeded but no session was returned. Please try again.');
+          if (!token) throw new Error('Sign-in succeeded, no session returned. Retry.');
           tab?.close();
           setWaiting(null);
           onSuccess(token);
@@ -245,20 +245,20 @@ export function initOAuth({
         if (status.status === 'error') {
           throw new Error(
             typeof status.error === 'string' && status.error
-              ? `${providerLabel(provider)} sign-in failed (${status.error}). Please try again.`
-              : `${providerLabel(provider)} sign-in failed. Please try again.`,
+              ? `${providerLabel(provider)} sign-in failed (${status.error}). Retry.`
+              : `${providerLabel(provider)} sign-in failed. Retry.`,
           );
         }
         // status: 'pending' — keep polling.
       }
       if (!cancelled) {
-        throw new Error('This sign-in session expired. Please try again.');
+        throw new Error('Sign-in session expired. Retry.');
       }
     } catch (err) {
       if (cancelled) return;
       tab?.close();
       setWaiting(null);
-      onError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+      onError(err instanceof Error ? err.message : 'Sign-in failed. Retry.');
     }
   }
 

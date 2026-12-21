@@ -286,10 +286,10 @@ export default function ScreensaverOverlay({
         <div className="screensaver-date">{date}</div>
         <div className="screensaver-summary">
           {todays.length === 0
-            ? 'Nothing planned today'
+            ? 'No tasks today'
             : open.length === 0
-              ? 'All done for today'
-              : `${open.length} open task${open.length === 1 ? '' : 's'}`}
+              ? 'All done'
+              : `${open.length} open`}
           {doneCount > 0 ? ` · ${doneCount} done` : ''}
         </div>
         {countdown && (
@@ -351,12 +351,12 @@ export default function ScreensaverOverlay({
             })}
           </ul>
           {todays.length > MAX_TASKS && (
-            <p className="screensaver-more">+{todays.length - MAX_TASKS} more in YoloDay</p>
+            <p className="screensaver-more">+{todays.length - MAX_TASKS} more</p>
           )}
         </section>
       )}
       <footer className="screensaver-foot">
-        YoloDay · move the mouse or press a key to dismiss
+        Move mouse or press a key
       </footer>
     </div>
   );

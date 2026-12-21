@@ -113,7 +113,7 @@ async function renderWallpaperPng(
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Could not draw the wallpaper image.');
+  if (!ctx) throw new Error('Could not draw wallpaper.');
 
   // Scale unit: layout is designed at 1920 wide.
   const u = width / 1920;
@@ -348,7 +348,7 @@ async function renderWallpaperPng(
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, 'image/png'),
   );
-  if (!blob) throw new Error('Could not create the wallpaper image.');
+  if (!blob) throw new Error('Could not create wallpaper.');
   return new Uint8Array(await blob.arrayBuffer());
 }
 
@@ -364,7 +364,7 @@ export async function setWallpaper(
   tagDefs: TagDef[] = storage.getTags(),
 ): Promise<WallpaperResult> {
   if (!isTauri()) {
-    throw new Error('Desktop wallpaper needs the YoloDay desktop app.');
+    throw new Error('Wallpaper needs the desktop app.');
   }
   const png = await renderWallpaperPng(tasks, notes, countdowns, tagDefs);
   try {
@@ -375,7 +375,7 @@ export async function setWallpaper(
     throw new Error(
       typeof err === 'string' && err
         ? err
-        : 'Could not set the wallpaper on this desktop.',
+        : 'Could not set wallpaper.',
     );
   }
 }
