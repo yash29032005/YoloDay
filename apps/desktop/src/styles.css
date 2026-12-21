@@ -170,9 +170,21 @@ body {
 .paywall-amount { font-size: 40px; font-weight: 800; color: var(--yellow); line-height: 1; }
 .paywall-cta { padding: 16px 20px; font-size: 16px; }
 
-/* Settings: desktop wallpaper */
+/* Settings: desktop wallpaper + Linux lock screen / screensaver */
 .wallpaper-toggle {
   display: flex; gap: 10px; align-items: center; cursor: pointer; font-size: 15px;
 }
 .wallpaper-toggle input { accent-color: var(--yellow); width: 17px; height: 17px; }
+.wallpaper-toggle input:disabled { cursor: default; }
+.screensaver-delay {
+  display: flex; gap: 12px; align-items: center; font-size: 15px;
+}
+.screensaver-delay select {
+  padding: 9px 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--black); color: var(--white); font: inherit; font-size: 14px;
+  font-weight: 600; cursor: pointer; outline: none;
+}
+.screensaver-delay select:focus { border-color: var(--yellow); }
+.screensaver-delay select:disabled { opacity: 0.55; cursor: default; }
+.screensaver-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .connect:disabled { opacity: 0.55; cursor: default; }

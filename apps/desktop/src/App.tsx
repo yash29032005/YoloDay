@@ -15,6 +15,13 @@ import {
   type TasksSnapshot,
 } from './api';
 import { openExternal } from './external';
+import {
+  getScreensaverSettings,
+  openScreensaverSettings,
+  setLockWhenIdle,
+  setScreensaverIdleDelay,
+  type ScreensaverSettings,
+} from './screensaver';
 import { setWallpaper } from './wallpaper';
 
 type View = 'today' | 'sync' | 'settings';
@@ -59,6 +66,14 @@ export default function App() {
   const [wallpaperStatus, setWallpaperStatus] = useState('');
   const [wallpaperError, setWallpaperError] = useState(false);
   const [wallpaperBusy, setWallpaperBusy] = useState(false);
+  // Linux lock screen / screensaver (Settings). Values are read from the
+  // system (GNOME gsettings / KDE kscreenlockerrc), never stored locally.
+  const [screensaver, setScreensaver] = useState<ScreensaverSettings | null>(null);
+  const [screensaverStatus, setScreensaverStatus] = useState('');
+  const [screensaverError, setScreensaverError] = useState(false);
+  const [screensaverBusy, setScreensaverBusy] = useState<
+    '' | 'load' | 'toggle' | 'delay' | 'open'
+  >('');
 
   // Login form state: sign-in, create-account, verification-code, and
   // forgot-password are separate screens linked to each other (no tabs).
@@ -81,6 +96,16 @@ export default function App() {
     day: 'numeric',
     month: 'long',
   });
+
+  const screensaverDesktop = `${screensaver?.method ?? ''} ${screensaver?.desktop ?? ''}`.toLowerCase();
+  const isGnomeScreensaver =
+    screensaverDesktop.includes('gnome') || screensaverDesktop.includes('ubuntu');
+  const isKdeScreensaver =
+    screensaverDesktop.includes('kde') || screensaverDesktop.includes('plasma');
+  const idleDelayMinutes =
+    screensaver?.idleDelaySeconds == null
+      ? null
+      : Math.round(screensaver.idleDelaySeconds / 60);
 
   const bootstrapped = useRef(false);
   const sessionStartedFor = useRef<string | null>(null);
@@ -550,6 +575,95 @@ export default function App() {
     }, 250);
     return () => clearTimeout(timer);
   }, [tasks, wallpaperOn, phase, applyWallpaper]);
+
+  // --- Linux lock screen / screensaver ---------------------------------------
+  const loadScreensaver = useCallback(async () => {
+    setScreensaverBusy('load');
+    try {
+      const settings = await getScreensaverSettings();
+      setScreensaver(settings);
+      setScreensaverError(!settings.supported);
+      setScreensaverStatus(settings.message ?? '');
+    } catch (err) {
+      setScreensaver(null);
+      setScreensaverError(true);
+      setScreensaverStatus(
+        err instanceof Error
+          ? err.message
+          : 'Could not read the system screen-lock settings.',
+      );
+    } finally {
+      setScreensaverBusy('');
+    }
+  }, []);
+
+  // Read current system values when Settings is opened (and refresh them if
+  // the user changed them in GNOME/KDE Settings in between).
+  useEffect(() => {
+    if (view !== 'settings' || phase !== 'ready') return;
+    void loadScreensaver();
+  }, [view, phase, loadScreensaver]);
+
+  const toggleLockWhenIdle = async (enabled: boolean) => {
+    setScreensaverBusy('toggle');
+    try {
+      const settings = await setLockWhenIdle(enabled);
+      setScreensaver(settings);
+      setScreensaverError(false);
+      setScreensaverStatus(
+        settings.message ??
+          (enabled
+            ? 'Automatic screen lock is on.'
+            : 'Automatic screen lock is off. You can still lock manually.'),
+      );
+    } catch (err) {
+      setScreensaverError(true);
+      setScreensaverStatus(
+        err instanceof Error
+          ? err.message
+          : 'Could not change the system screen-lock setting.',
+      );
+    } finally {
+      setScreensaverBusy('');
+    }
+  };
+
+  const changeIdleDelay = async (minutes: number) => {
+    setScreensaverBusy('delay');
+    try {
+      const settings = await setScreensaverIdleDelay(minutes);
+      setScreensaver(settings);
+      setScreensaverError(false);
+      setScreensaverStatus(
+        settings.message ?? `Idle delay set to ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+      );
+    } catch (err) {
+      setScreensaverError(true);
+      setScreensaverStatus(
+        err instanceof Error ? err.message : 'Could not change the idle delay.',
+      );
+    } finally {
+      setScreensaverBusy('');
+    }
+  };
+
+  const openSystemLockSettings = async () => {
+    setScreensaverBusy('open');
+    try {
+      const result = await openScreensaverSettings();
+      setScreensaverError(false);
+      setScreensaverStatus(result.message);
+    } catch (err) {
+      setScreensaverError(true);
+      setScreensaverStatus(
+        err instanceof Error
+          ? err.message
+          : 'Could not open the system screen-lock settings.',
+      );
+    } finally {
+      setScreensaverBusy('');
+    }
+  };
 
   // --- Auth actions ----------------------------------------------------------
   const providerLabel = (provider: Provider) => (provider === 'google' ? 'Google' : 'GitHub');
@@ -1275,6 +1389,91 @@ export default function App() {
               {wallpaperStatus && (
                 <p className={wallpaperError ? 'gate-error' : 'muted small'}>
                   {wallpaperStatus}
+                </p>
+              )}
+            </section>
+            <section className="card settings-card">
+              <h2>Lock screen / screensaver</h2>
+              <p className="muted small">
+                {isKdeScreensaver
+                  ? 'Control when KDE Plasma locks the screen. KDE keeps its own lock-screen wallpaper, so this changes timing only.'
+                  : isGnomeScreensaver
+                    ? 'On GNOME, the lock screen shows your YoloDay wallpaper. These controls decide when that lock screen appears after idle time.'
+                    : 'Control when your Linux desktop locks the screen after idle time. On GNOME, the lock screen shows your YoloDay wallpaper.'}
+              </p>
+              {!wallpaperOn && isGnomeScreensaver && (
+                <p className="muted small">
+                  Turn on “Keep wallpaper updated” above so the lock screen
+                  stays current with your tasks.
+                </p>
+              )}
+              {screensaverBusy === 'load' && !screensaver && (
+                <p className="muted small">Reading system screen-lock settings…</p>
+              )}
+              {screensaver && (
+                <p className="muted small">
+                  Detected: {screensaver.desktop}
+                  {screensaver.method ? ` · ${screensaver.method}` : ''}
+                </p>
+              )}
+              <label className="wallpaper-toggle">
+                <input
+                  type="checkbox"
+                  checked={screensaver?.lockWhenIdle === true}
+                  disabled={!screensaver?.supported || screensaverBusy !== ''}
+                  onChange={(e) => void toggleLockWhenIdle(e.target.checked)}
+                />
+                <span>Lock when idle</span>
+              </label>
+              <label className="screensaver-delay">
+                <span>Idle delay</span>
+                <select
+                  value={idleDelayMinutes ?? ''}
+                  disabled={!screensaver?.supported || screensaverBusy !== ''}
+                  onChange={(e) => void changeIdleDelay(Number(e.target.value))}
+                >
+                  {idleDelayMinutes == null && (
+                    <option value="">Not available</option>
+                  )}
+                  {idleDelayMinutes != null &&
+                    ![1, 5, 10, 15].includes(idleDelayMinutes) && (
+                      <option value={idleDelayMinutes}>
+                        {idleDelayMinutes === 0
+                          ? 'Never (current)'
+                          : `${idleDelayMinutes} minutes (current)`}
+                      </option>
+                    )}
+                  <option value={1}>1 minute</option>
+                  <option value={5}>5 minutes</option>
+                  <option value={10}>10 minutes</option>
+                  <option value={15}>15 minutes</option>
+                </select>
+              </label>
+              <div className="screensaver-actions">
+                <button
+                  className="connect"
+                  onClick={() => void openSystemLockSettings()}
+                  disabled={screensaverBusy !== '' || !screensaver}
+                >
+                  {screensaverBusy === 'open'
+                    ? 'Opening…'
+                    : isKdeScreensaver
+                      ? 'Open KDE Screen Locking settings'
+                      : isGnomeScreensaver
+                        ? 'Open GNOME Privacy > Screen Lock settings'
+                        : 'Open system screen-lock settings'}
+                </button>
+                <button
+                  className="connect"
+                  onClick={() => void loadScreensaver()}
+                  disabled={screensaverBusy !== ''}
+                >
+                  {screensaverBusy === 'load' ? 'Refreshing…' : 'Refresh'}
+                </button>
+              </div>
+              {screensaverStatus && (
+                <p className={screensaverError ? 'gate-error' : 'muted small'}>
+                  {screensaverStatus}
                 </p>
               )}
             </section>

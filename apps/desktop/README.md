@@ -86,6 +86,34 @@ Limits, honestly:
   target. In browser dev mode (`npm run dev`) the button reports that the
   desktop app is required.
 
+## Lock screen / screensaver (Linux)
+
+Settings → **Lock screen / screensaver** reads the current system values
+when Settings opens. On GNOME/Ubuntu there is no separate animated
+screensaver to pick: the lock screen shows the YoloDay wallpaper image
+(the wallpaper command sets `org.gnome.desktop.screensaver picture-uri`),
+and this section controls when it appears:
+
+- **Lock when idle** sets both
+  `org.gnome.desktop.screensaver lock-enabled` and
+  `idle-activation-enabled`. Turning it on while GNOME screen blank is
+  "Never" also sets a 5-minute idle delay so the toggle can trigger.
+- **Idle delay** (1/5/10/15 minutes) sets
+  `org.gnome.desktop.session idle-delay`. A different current value is
+  shown as "(current)" rather than silently replaced.
+- **Open GNOME Privacy > Screen Lock settings** launches
+  `gnome-control-center privacy screen-lock` (with Privacy/home fallbacks
+  for older builds).
+
+KDE Plasma is supported through `kscreenlockerrc`: **Lock when idle** maps
+to `[Daemon] Autolock`, **Idle delay** to `[Daemon] Timeout` (minutes),
+written with `kwriteconfig6`/`kwriteconfig5` and reloaded best-effort via
+`qdbus`; the button opens `systemsettings kcm_screenlocker`. KDE's lock
+screen keeps its own wallpaper, so YoloDay only changes lock timing there.
+Other Linux desktops and non-Linux OSes show an explicit unsupported
+message instead of pretending the setting changed. In browser dev mode the
+section reports that the desktop app is required.
+
 ## Configuration
 
 Copy `.env.example` to `.env` and set `VITE_API_URL` and `VITE_WEB_URL`.
@@ -117,6 +145,7 @@ cached session). The desktop registers itself via `POST /api/devices`
 (platform `desktop`; a 409 prompts to replace the other laptop). Tasks pull
 on login and push debounced (`GET`/`PUT /api/tasks`), with localStorage as
 the offline fallback. Today (4 boxes), Sync (integrations grid, OAuth coming
-soon), Settings (account email, desktop wallpaper, logout). The duck-peek logo
+soon), Settings (account email, desktop wallpaper, Linux lock
+screen/screensaver, logout). The duck-peek logo
 (`src/assets/duck-peek3.png`) is used on login, paywall, sidebar, and the
 window/bundle icons.
