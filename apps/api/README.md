@@ -1,6 +1,8 @@
 # YoloDay API
 
-Production auth / entitlement / payments / sync service.
+Production auth / entitlement / payments / sync service, plus
+Google Calendar + Jira sync integrations (Slack/Teams/Confluence/
+Notion/GitHub/Outlook registered, connect-only).
 Node + TypeScript + Express, no auth/payment SDK dependencies
 (JWT HS256, Brevo and Razorpay are plain HTTPS + HMAC via Node crypto).
 
@@ -24,7 +26,8 @@ Environment: see `.env.example` for the full list
 (`PORT`, `NODE_ENV`, `API_PUBLIC_URL`, `JWT_SECRET`, `BREVO_API_KEY`,
 `EMAIL_FROM`, `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET`,
 `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `WEB_URL`,
-optional `DATA_DIR`).
+`INTEGRATION_ENCRYPTION_KEY` + per-provider integration client
+id/secret pairs, optional `DATA_DIR`, `JIRA_SLA_FIELD_ID`).
 
 Dev zero-config: with no `BREVO_API_KEY` and `NODE_ENV != production`,
 email-code requests (signup/reset/login) return the code as `devCode`
@@ -114,7 +117,7 @@ Mobile flow: open
 | POST | `/api/devices` | Bearer | `{ id, platform: "mobile"\|"desktop", name, replace? }` → `201 { device, devices }`. A different device of the same platform → `409 { code: "DEVICE_LIMIT", existing }`; resend with `replace: true` to switch. Same `id` refreshes `lastSeenAt`. |
 | DELETE | `/api/devices/:id` | Bearer | → `{ devices }` |
 | GET | `/api/tasks` | Bearer | `{ tasks, updatedAt }` (`updatedAt: null` before first sync) |
-| PUT | `/api/tasks` | Bearer | `{ tasks, updatedAt, originDeviceId?, originConnectionId? }` last-write-wins: a write older than the stored `updatedAt` returns the stored copy with `conflict: true` (200, no realtime broadcast); otherwise stores, broadcasts `tasks-updated` to the account's other stream subscribers, and returns `conflict: false`. Task objects are client-schema-owned (array of objects, max 5000). Origin ids may also be sent as `x-device-id` / `x-connection-id` headers (body wins); invalid/absent values are ignored, so older clients are unaffected. |
+| PUT | `/api/tasks` | Bearer | `{ tasks, updatedAt, originDeviceId?, originConnectionId? }` last-write-wins: a write older than the stored `updatedAt` returns the stored copy with `conflict: true` (200, no realtime broadcast); otherwise stores, broadcasts `tasks-updated` to the account's other stream subscribers, and returns `conflict: false`. Tasks use the canonical model `{ id, title, done, date: "YYYY-MM-DD", tags: string[], createdAt: epoch-ms, source?, externalId? }` (max 5000): the API normalizes on read and write — legacy `box` migrates to `tags: [box]` (when tags is empty), missing/invalid `date` becomes today in the user's timezone, ISO `createdAt` becomes epoch ms, unknown fields are dropped, duplicates by `id` or `(source, externalId)` collapse (last wins), and a task without a title is `400 VALIDATION`. Origin ids may also be sent as `x-device-id` / `x-connection-id` headers (body wins); invalid/absent values are ignored, so older clients are unaffected. |
 | GET | `/api/tasks/stream` | Bearer **or** `?token=<jwt>` | Realtime SSE channel (see below). Query-token auth exists only here because browser `EventSource` / some React Native SSE clients cannot set headers — prefer the Bearer header where possible, since URLs can be logged. Unauthenticated → `401`; more than 20 open streams per account → `429 TOO_MANY_STREAMS`. |
 
 ### Realtime task sync (SSE)
@@ -157,6 +160,70 @@ data: {"tasks":[…],"updatedAt":"2026-12-20T11:00:00.000Z","originDeviceId":"la
   works on a **single API instance** only (same constraint as email
   codes/auth sessions); scale-out needs a shared pub/sub. No new
   environment variables.
+
+## Sync integrations
+
+Google Calendar and Jira sync are fully implemented. Slack,
+Microsoft Teams, Confluence, Notion, GitHub and Outlook are
+registered in the same framework with working OAuth connect
+(authorize → callback → AES-256-GCM-encrypted token storage), but
+their sync is not built yet: `POST .../sync` returns
+`501 NOT_IMPLEMENTED`. Nothing fakes success — a provider whose env
+is missing reports `not_configured`, and connect/sync return
+`503 NOT_CONFIGURED` with `missingEnv: [...]` naming exactly what to
+set.
+
+| Method | Path | Auth | Body / notes |
+| ------ | ---- | ---- | ------------ |
+| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, implemented, status: "connected"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError }] }` for all 8 providers. Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`. |
+| POST | `/api/integrations/:provider/connect` | Bearer | → `{ provider, authUrl, redirectUri, expiresInSeconds: 600 }`. Open `authUrl` in a browser. Missing provider env or `INTEGRATION_ENCRYPTION_KEY` → `503 NOT_CONFIGURED` + `missingEnv` (fail closed: tokens are never stored unencrypted). Unknown provider → `404 UNKNOWN_PROVIDER` + supported list. Aliases: `google`/`calendar`, `microsoft-teams`, `microsoft-outlook`. |
+| GET | `/api/integrations/:provider/callback` | signed `state` | Provider redirect target (register this URI — see below). Exchanges the code, stores tokens encrypted, returns a "Connected — you can close this tab" page (or an error page). State is HMAC-signed, binds account+provider, expires in 10 minutes. |
+| DELETE | `/api/integrations/:provider` | Bearer | Disconnect (deletes stored tokens; already-imported tasks stay). Idempotent. |
+| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/tags follow the source. → `{ ok, provider, imported, updated, skipped, total, counts, tasks, updatedAt, lastSyncAt }` and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; expired-and-unrefreshable → `401 INTEGRATION_EXPIRED` (reconnect). |
+
+Token storage: AES-256-GCM (`v1.<iv>.<tag>.<ciphertext>`) in the
+`integrations` Mongo collection (unique `userId+provider`) or
+`integrations.json` in JSON mode, keyed by
+`INTEGRATION_ENCRYPTION_KEY` (32 bytes, hex or base64;
+`openssl rand -hex 32`). Rotating the key invalidates stored tokens
+— sync then returns `500 INTEGRATION_TOKEN_INVALID` and users
+reconnect. Access tokens refresh automatically (Google/Atlassian
+rotating refresh tokens are re-stored).
+
+**Google Calendar sync** reads today's events from the primary
+calendar (user's timezone day bounds, recurring events expanded,
+cancelled/declined skipped) → tasks `{ date: today, tags: ["calendar"], source: "google-calendar", externalId: <event id> }`.
+
+**Jira sync** runs JQL
+`assignee = currentUser() AND statusCategory != Done ORDER BY due ASC`
+(max 500 issues) → tasks `{ title: "<KEY>: <summary>", date: duedate or today, tags: ["jira", <priority lowercased>?], source: "jira", externalId: <issue key> }`.
+SLA (Jira Service Management): the SLA custom-field id differs per
+instance, so set `JIRA_SLA_FIELD_ID=customfield_xxxxx` to read it
+exactly; otherwise sync requests `*all` fields and scans
+`customfield_*` values for the SLA shape (`ongoingCycle.remainingTime`)
+as a best effort. A found SLA adds a tag: `sla-breached`,
+`sla-at-risk` (≤4h remaining), or `sla`.
+
+### Provider app creation (one-time, per provider)
+
+Every redirect URI is `${API_PUBLIC_URL}/api/integrations/<provider>/callback`
+— set `API_PUBLIC_URL` in production first, then register exactly:
+
+| Provider | Create the app | Redirect URI to register | Env to set |
+| -------- | -------------- | ------------------------ | ---------- |
+| Google Calendar | Google Cloud Console → enable **Google Calendar API** → OAuth consent screen (add scope `.../auth/calendar.readonly`) → Credentials → OAuth client (Web). The sign-in client's id/secret values may be reused if this redirect URI + calendar scope are added to that client. | `${API_PUBLIC_URL}/api/integrations/google-calendar/callback` | `GOOGLE_CALENDAR_CLIENT_ID/SECRET` |
+| Jira | developer.atlassian.com → Create → **OAuth 2.0 integration** → Permissions → Jira API: `read:jira-work`, `read:jira-user` → Authorization: callback URL. | `${API_PUBLIC_URL}/api/integrations/jira/callback` | `JIRA_CLIENT_ID/SECRET` (+ optional `JIRA_SLA_FIELD_ID`) |
+| Slack | api.slack.com/apps → Create New App → OAuth & Permissions → Redirect URL; Bot Token Scopes `channels:read`, `users:read`. | `${API_PUBLIC_URL}/api/integrations/slack/callback` | `SLACK_CLIENT_ID/SECRET` |
+| Microsoft Teams | portal.azure.com → Microsoft Entra ID → App registrations → New registration (any org + personal accounts) → Authentication → Redirect URI (Web); API permissions (Graph, delegated) `User.Read`, `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `offline_access`; Certificates & secrets → client secret. | `${API_PUBLIC_URL}/api/integrations/teams/callback` | `TEAMS_CLIENT_ID/SECRET` |
+| Confluence | developer.atlassian.com → OAuth 2.0 integration → Permissions → Confluence API: `read:confluence-content.all`, `read:confluence-space.summary` → callback URL. | `${API_PUBLIC_URL}/api/integrations/confluence/callback` | `CONFLUENCE_CLIENT_ID/SECRET` |
+| Notion | notion.so/my-integrations → New integration, type **Public** → Redirect URI; OAuth client id/secret on its page. | `${API_PUBLIC_URL}/api/integrations/notion/callback` | `NOTION_CLIENT_ID/SECRET` |
+| GitHub | github.com/settings/developers → New OAuth App. **Separate app from sign-in** — a GitHub OAuth App has exactly one callback URL. | `${API_PUBLIC_URL}/api/integrations/github/callback` | `GITHUB_INTEGRATION_CLIENT_ID/SECRET` |
+| Outlook | Azure App registration like Teams; Graph delegated `User.Read`, `Calendars.Read`, `Tasks.Read`, `offline_access`. | `${API_PUBLIC_URL}/api/integrations/outlook/callback` | `OUTLOOK_CLIENT_ID/SECRET` |
+
+Plus `INTEGRATION_ENCRYPTION_KEY` for all of them. Until a
+provider's pair (+ the key) is set, it honestly reports
+`not_configured` in `GET /api/integrations`.
+
 
 ## Payments (Razorpay, ₹99 lifetime)
 
@@ -245,6 +312,7 @@ existing clients. Changes from the MVP:
 **MongoDB** when `MONGO_URL` is set (also accepts `MONGODB_URI` or a
 `mongodb…` `DATABASE_URL`) — official `mongodb` driver, collections
 `users` (unique email index), `tasks` (unique `userId`), `orders`,
+`integrations` (unique `userId+provider`, encrypted tokens),
 created with indexes on startup. `GET /health` reports
 `database: "connected" | "disconnected" | "json-fallback"`.
 A configured-but-unreachable Mongo is retried in the background and
@@ -277,6 +345,10 @@ Render sets `PORT` automatically. Set every variable from
 `.env.example` in the Environment tab, including
 `NODE_ENV=production`, a strong `JWT_SECRET`, the Brevo sender,
 OAuth credentials, Razorpay keys + webhook secret,
+`INTEGRATION_ENCRYPTION_KEY` + any integration provider pairs you
+enable (registering each provider's
+`${API_PUBLIC_URL}/api/integrations/<provider>/callback` redirect
+URI — see Sync integrations),
 `API_PUBLIC_URL=https://<api-host>` (this service's own public URL;
 the Google/GitHub redirect URIs registered with the providers must be
 `${API_PUBLIC_URL}/api/auth/google/callback` and

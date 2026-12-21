@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
   Image,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -23,6 +25,7 @@ import {
   openScreensaverSettings,
   requestBackgroundSync,
   setBackgroundSyncConfig,
+  localDateKey,
   setWallpaper,
   updateWidget,
   type WallpaperTarget,
@@ -43,7 +46,7 @@ const DEBUG_SYNC = process.env.EXPO_PUBLIC_DEBUG_SYNC === '1';
 const debugSync = (...args: unknown[]) => { if (DEBUG_SYNC) console.log('[sync]', new Date().toISOString(), ...args); };
 
 type Lang = 'en' | 'hi';
-type Box = 'now' | 'important' | 'later' | 'someday';
+type ViewMode = 'day' | 'week' | 'month';
 type Page = 'today' | 'settings' | 'lock' | 'privacy' | 'help' | 'language';
 
 interface Palette {
@@ -182,21 +185,59 @@ const STRINGS = {
     version: 'Version',
     privacy: 'Privacy policy',
     help: 'Help',
-    boxes: { now: 'Now', important: 'Important', later: 'Later', someday: 'Someday' } as Record<Box, string>,
-    hints: { now: 'Focus first', important: 'Today', later: 'When free', someday: 'No rush' } as Record<Box, string>,
+    day: 'Day',
+    previous: 'Previous',
+    next: 'Next',
+    week: 'Week',
+    month: 'Month',
+    addTaskFor: 'Add a task for {date}…',
+    moveTask: 'Move task',
+    moveToTomorrow: 'Tomorrow',
+    moveHint: 'Tap a task to edit it. Long-press to move it to another day.',
+    editTask: 'Edit task',
+    title: 'Title',
+    date: 'Date',
+    tags: 'Tags',
+    addTag: 'Add a tag…',
+    save: 'Save',
+    cancel: 'Cancel',
+    deleteTask: 'Delete task',
+    markDone: 'Mark done',
+    markOpen: 'Mark open',
+    source: 'Source',
+    moreTasks: '+{count} more',
+    syncIntegrations: 'Sync integrations',
+    integrationsNote: 'Connect a service to bring its items into your day.',
+    connect: 'Connect',
+    disconnect: 'Disconnect',
+    syncNow: 'Sync now',
+    connected: 'Connected',
+    notConnected: 'Not connected',
+    notConfigured: 'Not configured on the server yet',
+    integrationsUnavailable: 'Sync integrations are not available on the server yet.',
+    connectingHint: 'Finish sign-in in the browser, then come back here.',
+    lastSynced: 'Last synced {date}',
+    synced: 'Synced.',
+    syncFailed: 'Sync failed. Try again.',
+    connectFailed: 'Could not connect. Try again.',
+    disconnectFailed: 'Could not disconnect. Try again.',
+    editName: 'Edit name',
+    nameSaved: 'Name saved.',
+    nameSaveFailed: 'Could not save your name. Try again.',
     lastUpdated: 'Last updated: 20 December 2026',
     privacySections: [
       { h: 'What we store', b: 'Your tasks, profile, language, and settings are stored on this device and synced to your YoloDay account so your mobile and laptop stay in step. YoloDay also works offline; changes sync when you are back online.' },
       { h: "What we don't collect", b: 'We do not collect analytics, advertising identifiers, location, contacts, or usage tracking. There are no ads and no third-party trackers in the app.' },
-      { h: 'Sync and integrations', b: 'If you connect services such as Google Calendar, Slack, Confluence, or Jira from the YoloDay desktop app, access is granted through official OAuth sign-in — we never see or store your password. Only the events and items needed to build your day are read, and you can disconnect a service at any time.' },
+      { h: 'Sync and integrations', b: 'If you connect services such as Google Calendar, Slack, Confluence, or Jira in Settings > Sync integrations, access is granted through official OAuth sign-in — we never see or store your password. Only the events and items needed to build your day are read, and you can disconnect a service at any time.' },
       { h: 'Permissions', b: 'Notifications are used only for your morning summary and task reminders. Wallpaper access is used only to set your lock-screen day when auto-update is on. Each permission can be turned off in Settings or in your phone settings.' },
       { h: 'Your control', b: 'You can edit or delete any task at any time. Deleting the app permanently deletes all data stored on this device. If you use sync, disconnecting a service stops all further access to it.' },
       { h: 'Contact', b: 'Questions about privacy? Reach us from the YoloDay website. We will update this page whenever our practices change.' },
     ],
     helpSections: [
       { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. Sign in, unlock Lifetime once (₹99), and your day syncs across 1 mobile + 1 laptop.' },
-      { h: 'Adding tasks', b: 'Type in the Add a task field, choose a box, and tap Add. Tap any task to tick it off; tap again to undo. Your tasks are saved automatically on this device and synced to your account.' },
-      { h: 'The four boxes', b: 'Now — focus first. Important — must happen today. Later — when you are free. Someday — no rush. Keeping Now small is the secret: three tasks maximum is a good rule.' },
+      { h: 'Adding tasks', b: 'Type in the Add a task field and tap Add — the task lands on the day you are viewing. Tap the circle to tick a task off; tap the task itself to edit its title, date, or tags. Your tasks are saved automatically on this device and synced to your account.' },
+      { h: 'Day, Week, Month', b: 'Switch views at the top, like a calendar. Day shows one day, Week shows seven, and Month shows the whole month with dots on busy days. Tap any day in Week or Month to open it. Long-press a task to move it to tomorrow or another day.' },
+      { h: 'Tags', b: 'Tags are labels like work or home. They live inside a task — tap the task to add or remove them — so your day stays clean.' },
       { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app — tapping the widget or screensaver opens YoloDay. The wallpaper refreshes automatically when your tasks change.' },
       { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance. Tap it to open YoloDay and tick tasks. Long-press your home screen, choose Widgets, and select YoloDay.' },
       { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. Tap it to open YoloDay and tick tasks. Turn it on in Android Settings > Display > Screen saver > YoloDay.' },
@@ -304,21 +345,59 @@ const STRINGS = {
     version: 'संस्करण',
     privacy: 'गोपनीयता नीति',
     help: 'मदद',
-    boxes: { now: 'अभी', important: 'महत्वपूर्ण', later: 'बाद में', someday: 'कभी' } as Record<Box, string>,
-    hints: { now: 'पहले यह', important: 'आज', later: 'समय मिलने पर', someday: 'कोई जल्दी नहीं' } as Record<Box, string>,
+    day: 'दिन',
+    previous: 'पिछला',
+    next: 'अगला',
+    week: 'सप्ताह',
+    month: 'महीना',
+    addTaskFor: '{date} के लिए कार्य जोड़ें…',
+    moveTask: 'कार्य हटाएँ',
+    moveToTomorrow: 'कल',
+    moveHint: 'बदलने के लिए कार्य पर टैप करें। दूसरे दिन ले जाने के लिए देर तक दबाएँ।',
+    editTask: 'कार्य बदलें',
+    title: 'शीर्षक',
+    date: 'तारीख़',
+    tags: 'टैग',
+    addTag: 'टैग जोड़ें…',
+    save: 'सहेजें',
+    cancel: 'रद्द करें',
+    deleteTask: 'कार्य हटाएँ',
+    markDone: 'पूर्ण करें',
+    markOpen: 'फिर खोलें',
+    source: 'स्रोत',
+    moreTasks: '+{count} और',
+    syncIntegrations: 'सिंक एकीकरण',
+    integrationsNote: 'सेवा जोड़कर उसके आइटम अपने दिन में लाएँ।',
+    connect: 'जोड़ें',
+    disconnect: 'हटाएँ',
+    syncNow: 'अभी सिंक करें',
+    connected: 'जुड़ा है',
+    notConnected: 'जुड़ा नहीं है',
+    notConfigured: 'सर्वर पर अभी सेट नहीं है',
+    integrationsUnavailable: 'सिंक एकीकरण सर्वर पर अभी उपलब्ध नहीं है।',
+    connectingHint: 'ब्राउज़र में साइन-इन पूरा करके यहाँ वापस आएँ।',
+    lastSynced: 'अंतिम सिंक {date}',
+    synced: 'सिंक हो गया।',
+    syncFailed: 'सिंक विफल रहा। फिर प्रयास करें।',
+    connectFailed: 'जोड़ नहीं सके। फिर प्रयास करें।',
+    disconnectFailed: 'हटा नहीं सके। फिर प्रयास करें।',
+    editName: 'नाम बदलें',
+    nameSaved: 'नाम सहेजा गया।',
+    nameSaveFailed: 'नाम सहेज नहीं सके। फिर प्रयास करें।',
     lastUpdated: 'अंतिम अपडेट: 20 दिसंबर 2026',
     privacySections: [
       { h: 'हम क्या संग्रहीत करते हैं', b: 'आपके कार्य, प्रोफ़ाइल, भाषा और सेटिंग्स इस डिवाइस पर संग्रहीत होते हैं और आपके YoloDay खाते से सिंक होते हैं ताकि मोबाइल और लैपटॉप एक साथ रहें। YoloDay ऑफ़लाइन भी काम करता है; बदलाव ऑनलाइन होने पर सिंक होते हैं।' },
       { h: 'हम क्या एकत्र नहीं करते', b: 'हम एनालिटिक्स, विज्ञापन पहचानकर्ता, स्थान, संपर्क या उपयोग ट्रैकिंग एकत्र नहीं करते। ऐप में कोई विज्ञापन और कोई थर्ड-पार्टी ट्रैकर नहीं है।' },
-      { h: 'सिंक और एकीकरण', b: 'यदि आप YoloDay डेस्कटॉप ऐप से Google Calendar, Slack, Confluence या Jira जैसी सेवाएँ जोड़ते हैं, तो पहुँच आधिकारिक OAuth साइन-इन से मिलती है — हम आपका पासवर्ड कभी नहीं देखते या संग्रहीत नहीं करते। केवल आपके दिन के लिए आवश्यक इवेंट और आइटम पढ़े जाते हैं, और आप किसी भी समय सेवा डिस्कनेक्ट कर सकते हैं।' },
+      { h: 'सिंक और एकीकरण', b: 'यदि आप सेटिंग्स > सिंक एकीकरण में Google Calendar, Slack, Confluence या Jira जैसी सेवाएँ जोड़ते हैं, तो पहुँच आधिकारिक OAuth साइन-इन से मिलती है — हम आपका पासवर्ड कभी नहीं देखते या संग्रहीत नहीं करते। केवल आपके दिन के लिए आवश्यक इवेंट और आइटम पढ़े जाते हैं, और आप किसी भी समय सेवा डिस्कनेक्ट कर सकते हैं।' },
       { h: 'अनुमतियाँ', b: 'सूचनाएँ केवल आपके सुबह के सारांश और कार्य अनुस्मारक के लिए उपयोग होती हैं। वॉलपेपर पहुँच केवल तब उपयोग होती है जब ऑटो-अपडेट चालू हो और आपका लॉक-स्क्रीन दिन सेट करना हो। प्रत्येक अनुमति सेटिंग्स या फ़ोन सेटिंग्स में बंद की जा सकती है।' },
       { h: 'आपका नियंत्रण', b: 'आप किसी भी कार्य को कभी भी बदल या हटा सकते हैं। ऐप हटाने से इस डिवाइस पर संग्रहीत सारा डेटा स्थायी रूप से हट जाता है। यदि आप सिंक उपयोग करते हैं, तो सेवा डिस्कनेक्ट करने से उसकी आगे की पहुँच बंद हो जाती है।' },
       { h: 'संपर्क', b: 'गोपनीयता पर प्रश्न हैं? YoloDay वेबसाइट से हमसे संपर्क करें। हमारी प्रथाएँ बदलने पर हम यह पृष्ठ अपडेट करेंगे।' },
     ],
     helpSections: [
       { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। साइन इन करें, एक बार Lifetime (₹99) अनलॉक करें, और आपका दिन 1 मोबाइल + 1 लैपटॉप पर सिंक रहेगा।' },
-      { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें, बॉक्स चुनें और जोड़ें पर टैप करें। किसी कार्य को टिक करने के लिए उस पर टैप करें; वापस करने के लिए फिर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
-      { h: 'चार बॉक्स', b: 'अभी — पहले ध्यान दें। महत्वपूर्ण — आज होना ही चाहिए। बाद में — समय मिलने पर। कभी — कोई जल्दी नहीं। अभी बॉक्स छोटा रखना ही रहस्य है: अधिकतम तीन कार्य अच्छा नियम है।' },
+      { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें और जोड़ें पर टैप करें — कार्य उसी दिन में जुड़ेगा जो आप देख रहे हैं। टिक करने के लिए गोले पर टैप करें; शीर्षक, तारीख़ या टैग बदलने के लिए कार्य पर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
+      { h: 'दिन, सप्ताह, महीना', b: 'ऊपर से कैलेंडर की तरह दृश्य बदलें। दिन एक दिन, सप्ताह सात दिन और महीना पूरा महीना दिखाता है। सप्ताह या महीने में किसी दिन पर टैप करके उसे खोलें। कार्य को कल या दूसरे दिन ले जाने के लिए उसे देर तक दबाएँ।' },
+      { h: 'टैग', b: 'टैग work या home जैसे लेबल हैं। ये कार्य के अंदर रहते हैं — जोड़ने या हटाने के लिए कार्य पर टैप करें — ताकि आपका दिन साफ़ रहे।' },
       { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप में टिक करें — विजेट या स्क्रीनसेवर पर टैप करने से YoloDay खुलेगा। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
       { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
       { h: 'स्क्रीनसेवर', b: 'फ़ोन चार्ज होते समय स्क्रीनसेवर आपका दिन पूरी स्क्रीन पर दिखाता है। कार्य टिक करने के लिए टैप करके YoloDay खोलें। इसे Android Settings > Display > Screen saver > YoloDay में चालू करें।' },
@@ -331,30 +410,124 @@ const STRINGS = {
 
 type Strings = (typeof STRINGS)['en'];
 
+/**
+ * Shared task model (mobile / desktop / website / API):
+ * {id, title, done, date:'YYYY-MM-DD', tags, createdAt, source?, externalId?}
+ * `updatedAt` is the sync last-write-wins stamp kept alongside it.
+ * Legacy tasks with a `box` (now/important/later/someday) migrate on read:
+ * tags:[lowercase box], date=today when missing (see normalizeTask).
+ */
 interface Task {
   id: string;
   title: string;
-  box: Box;
   done: boolean;
+  /** Local calendar day the task belongs to, 'YYYY-MM-DD'. */
+  date: string;
+  tags: string[];
+  createdAt: number;
+  source?: string;
+  externalId?: string;
   /** Epoch ms of last edit; 0 = untouched local seed (never pushed). */
   updatedAt: number;
 }
 
-const BOX_IDS: Box[] = ['now', 'important', 'later', 'someday'];
+const LEGACY_BOXES = ['now', 'important', 'later', 'someday'];
 
-function formatDateLabel(lang: Lang): string {
-  return new Date().toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', {
+/** Local 'YYYY-MM-DD' (never UTC: the day is the user's day). */
+function dateKey(d: Date = new Date()): string {
+  return localDateKey(d);
+}
+
+function parseDateKey(key: string): Date {
+  const [y, m, day] = key.split('-').map(Number);
+  return new Date(y, (m ?? 1) - 1, day ?? 1);
+}
+
+function isDateKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    dateKey(parseDateKey(value)) === value
+  );
+}
+
+function addDaysKey(key: string, days: number): string {
+  const d = parseDateKey(key);
+  d.setDate(d.getDate() + days);
+  return dateKey(d);
+}
+
+/** Monday-start week containing `key`. */
+function startOfWeekKey(key: string): string {
+  const d = parseDateKey(key);
+  const sinceMonday = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - sinceMonday);
+  return dateKey(d);
+}
+
+function localeFor(lang: Lang): string {
+  return lang === 'hi' ? 'hi-IN' : 'en-IN';
+}
+
+function formatDayLabel(lang: Lang, key: string): string {
+  return parseDateKey(key).toLocaleDateString(localeFor(lang), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   });
 }
 
+function formatShortDay(lang: Lang, key: string): string {
+  return parseDateKey(key).toLocaleDateString(localeFor(lang), {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+function formatDateLabel(lang: Lang): string {
+  return formatDayLabel(lang, dateKey());
+}
+
+/** Lowercase, deduped, '#'-stripped tags; anything else is dropped. */
+function normalizeTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const tags: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const tag = entry.trim().replace(/^#+/, '').toLowerCase().slice(0, 32);
+    if (tag && !tags.includes(tag)) tags.push(tag);
+    if (tags.length >= 12) break;
+  }
+  return tags;
+}
+
+/** One day's list order: open first, then oldest first. */
+function sortDayTasks(tasks: Task[]): Task[] {
+  return [...tasks].sort(
+    (a, b) =>
+      Number(a.done) - Number(b.done) ||
+      a.createdAt - b.createdAt ||
+      a.title.localeCompare(b.title),
+  );
+}
+
+/** Whole-collection order: by day, then day-list order within the day. */
+function sortAllTasks(tasks: Task[]): Task[] {
+  return [...tasks].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      Number(a.done) - Number(b.done) ||
+      a.createdAt - b.createdAt ||
+      a.title.localeCompare(b.title),
+  );
+}
+
 const seed: Task[] = [
-  { id: '1', title: 'Review pull requests', box: 'now', done: false, updatedAt: 0 },
-  { id: '2', title: 'Team standup — 11:00', box: 'important', done: false, updatedAt: 0 },
-  { id: '3', title: 'Update project docs', box: 'later', done: false, updatedAt: 0 },
-  { id: '4', title: 'Learn a new framework', box: 'someday', done: true, updatedAt: 0 },
+  { id: '1', title: 'Review pull requests', done: false, date: dateKey(), tags: ['now'], createdAt: 1, updatedAt: 0 },
+  { id: '2', title: 'Team standup — 11:00', done: false, date: dateKey(), tags: ['important'], createdAt: 2, updatedAt: 0 },
+  { id: '3', title: 'Update project docs', done: false, date: dateKey(), tags: ['later'], createdAt: 3, updatedAt: 0 },
+  { id: '4', title: 'Learn a new framework', done: true, date: dateKey(), tags: ['someday'], createdAt: 4, updatedAt: 0 },
 ];
 
 const STORAGE_KEY = 'yoloday-state-v1';
@@ -368,6 +541,7 @@ interface User {
   id?: string;
   email?: string;
   name?: string;
+  avatarUrl?: string;
   entitlement?: { lifetime?: boolean };
   lifetime?: boolean;
 }
@@ -394,6 +568,9 @@ function normalizeUser(raw: unknown): User | null {
         : typeof inner.displayName === 'string'
           ? inner.displayName
           : undefined,
+    avatarUrl: ['avatarUrl', 'avatar', 'image', 'picture', 'photoUrl', 'photoURL']
+      .map((key) => inner[key])
+      .find((value): value is string => typeof value === 'string' && value.length > 0),
     entitlement: { lifetime: Boolean(entitlement?.lifetime ?? inner.lifetime) },
   };
 }
@@ -488,11 +665,32 @@ function normalizeTask(raw: unknown): Task | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.id !== 'string' || typeof obj.title !== 'string') return null;
-  const box = BOX_IDS.includes(obj.box as Box) ? (obj.box as Box) : 'now';
   let updatedAt = 0;
   if (typeof obj.updatedAt === 'number') updatedAt = obj.updatedAt;
   else if (typeof obj.updatedAt === 'string') updatedAt = Date.parse(obj.updatedAt) || 0;
-  return { id: obj.id, title: obj.title, box, done: Boolean(obj.done), updatedAt };
+  let createdAt = 0;
+  if (typeof obj.createdAt === 'number') createdAt = obj.createdAt;
+  else if (typeof obj.createdAt === 'string') createdAt = Date.parse(obj.createdAt) || 0;
+  // Legacy migration: box -> tag, missing date -> today.
+  const legacyBox =
+    typeof obj.box === 'string' && LEGACY_BOXES.includes(obj.box.toLowerCase())
+      ? obj.box.toLowerCase()
+      : null;
+  const tags = normalizeTags(obj.tags);
+  if (tags.length === 0 && legacyBox) tags.push(legacyBox);
+  return {
+    id: obj.id,
+    title: obj.title,
+    done: Boolean(obj.done),
+    date: isDateKey(obj.date) ? obj.date : dateKey(),
+    tags,
+    createdAt: createdAt || updatedAt,
+    ...(typeof obj.source === 'string' && obj.source ? { source: obj.source } : {}),
+    ...(typeof obj.externalId === 'string' && obj.externalId
+      ? { externalId: obj.externalId }
+      : {}),
+    updatedAt,
+  };
 }
 
 /** Union merge, last-write-wins per task id by updatedAt. */
@@ -506,7 +704,7 @@ function mergeTasks(local: Task[], remote: Task[]): Task[] {
     const existing = byId.get(task.id);
     if (!existing || task.updatedAt >= existing.updatedAt) byId.set(task.id, task);
   }
-  return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  return sortAllTasks([...byId.values()]);
 }
 
 /** Epoch ms from a number-or-ISO-string stamp; 0 when absent/unparseable. */
@@ -525,9 +723,128 @@ function tasksSignature(tasks: Task[]): string {
   return JSON.stringify(
     tasks
       .filter((task) => task.updatedAt > 0)
-      .map((task) => [task.id, task.title, task.box, task.done, task.updatedAt])
+      .map((task) => [
+        task.id, task.title, task.done, task.date, task.tags, task.createdAt,
+        task.source ?? '', task.externalId ?? '', task.updatedAt,
+      ])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Sync integrations (Settings only). Backend contract:
+//   GET    /api/integrations                 -> list with per-provider status
+//   POST   /api/integrations/:provider/connect    -> { authUrl }
+//   DELETE /api/integrations/:provider
+//   POST   /api/integrations/:provider/sync
+// Provider ids/status field names are matched defensively (aliases below),
+// and the server's own id is used for calls when it reports one.
+// ---------------------------------------------------------------------------
+
+interface IntegrationDef {
+  key: string;
+  label: string;
+  aliases: string[];
+}
+
+const INTEGRATION_DEFS: IntegrationDef[] = [
+  { key: 'google-calendar', label: 'Google Calendar', aliases: ['googlecalendar', 'google', 'gcal'] },
+  { key: 'jira', label: 'Jira', aliases: ['jira', 'atlassianjira'] },
+  { key: 'slack', label: 'Slack', aliases: ['slack'] },
+  { key: 'teams', label: 'Teams', aliases: ['teams', 'microsoftteams', 'msteams'] },
+  { key: 'confluence', label: 'Confluence', aliases: ['confluence', 'atlassianconfluence'] },
+  { key: 'notion', label: 'Notion', aliases: ['notion'] },
+  { key: 'github', label: 'GitHub', aliases: ['github'] },
+  { key: 'outlook', label: 'Outlook', aliases: ['outlook', 'microsoftoutlook', 'microsoft'] },
+];
+
+interface IntegrationState {
+  key: string;
+  label: string;
+  /** Id used in API paths; the server's own id when it reports one. */
+  providerId: string;
+  connected: boolean;
+  /** false = server says this provider is not configured; null = unknown. */
+  configured: boolean | null;
+  lastSyncAt?: string;
+  account?: string;
+}
+
+function defaultIntegrations(): IntegrationState[] {
+  return INTEGRATION_DEFS.map((def) => ({
+    key: def.key,
+    label: def.label,
+    providerId: def.key,
+    connected: false,
+    configured: null,
+  }));
+}
+
+function providerKeyFor(rawId: string): string | null {
+  const normalized = rawId.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const def = INTEGRATION_DEFS.find(
+    (d) => d.key.replace(/[^a-z0-9]/g, '') === normalized || d.aliases.includes(normalized),
+  );
+  return def ? def.key : null;
+}
+
+/** Merge a GET /api/integrations payload into the known provider list. */
+function mergeIntegrations(
+  current: IntegrationState[],
+  data: unknown,
+): IntegrationState[] {
+  let entries: unknown[] = [];
+  if (Array.isArray(data)) entries = data;
+  else if (data && typeof data === 'object') {
+    const obj = data as Record<string, unknown>;
+    if (Array.isArray(obj.integrations)) entries = obj.integrations;
+    else if (Array.isArray(obj.providers)) entries = obj.providers;
+    else {
+      entries = Object.entries(obj)
+        .filter(([, value]) => value && typeof value === 'object')
+        .map(([key, value]) => ({ provider: key, ...(value as Record<string, unknown>) }));
+    }
+  }
+  const byKey = new Map(current.map((item) => [item.key, { ...item }]));
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const rawId = [obj.provider, obj.id, obj.key, obj.name, obj.type].find(
+      (value): value is string => typeof value === 'string' && value.length > 0,
+    );
+    if (!rawId) continue;
+    const key = providerKeyFor(rawId);
+    if (!key) continue;
+    const item = byKey.get(key);
+    if (!item) continue;
+    item.providerId = rawId;
+    const status = typeof obj.status === 'string' ? obj.status.toLowerCase() : '';
+    if (typeof obj.connected === 'boolean') item.connected = obj.connected;
+    else if (status) item.connected = status === 'connected' || status === 'active';
+    if (typeof obj.configured === 'boolean') item.configured = obj.configured;
+    else if (status === 'not_configured' || status === 'not-configured' || status === 'unconfigured') {
+      item.configured = false;
+    } else if (item.configured === null) {
+      item.configured = true;
+    }
+    const lastSync = [obj.lastSyncAt, obj.lastSyncedAt, obj.last_sync_at].find(
+      (value): value is string => typeof value === 'string' && value.length > 0,
+    );
+    if (lastSync) item.lastSyncAt = lastSync;
+    const account = [obj.accountEmail, obj.email, obj.account, obj.accountName].find(
+      (value): value is string => typeof value === 'string' && value.length > 0,
+    );
+    if (account) item.account = account;
+  }
+  return INTEGRATION_DEFS.map((def) => byKey.get(def.key) ?? current.find((i) => i.key === def.key)!);
+}
+
+/** True when the server says integrations (or this provider) aren't set up. */
+function isNotConfigured(status: number, data: unknown): boolean {
+  if (status === 404 || status === 501) return true;
+  const code = apiErrorCode(data) ?? '';
+  const message = apiErrorMessage(data) ?? '';
+  return /NOT_CONFIGURED|NOT_IMPLEMENTED/.test(code) || /not configured/i.test(message);
 }
 
 interface SettingsState {
@@ -615,7 +932,7 @@ function Row({
 export default function App() {
   const [page, setPage] = useState<Page>('today');
   const [lang, setLang] = useState<Lang>('en');
-  const [name, setName] = useState('Yash');
+  const [name, setName] = useState('');
   const [settings, setSettings] = useState<SettingsState>({
     wallpaper: true,
     widget: true,
@@ -625,7 +942,32 @@ export default function App() {
   });
   const [tasks, setTasks] = useState<Task[]>(seed);
   const [draft, setDraft] = useState('');
-  const [box, setBox] = useState<Box>('now');
+  // Calendar views: Day is the default; Week/Month are one tap away.
+  const [viewMode, setViewMode] = useState<ViewMode>('day');
+  const [selectedDate, setSelectedDate] = useState<string>(dateKey());
+  const [todayKey, setTodayKey] = useState<string>(dateKey());
+  const viewAnim = useRef(new Animated.Value(1)).current;
+  // Task detail modal (tap) + move sheet (long-press; no drag without a
+  // gesture library, so moving is an explicit, labelled date pick).
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailTitle, setDetailTitle] = useState('');
+  const [detailDate, setDetailDate] = useState<string>(dateKey());
+  const [detailTags, setDetailTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState('');
+  const [moveId, setMoveId] = useState<string | null>(null);
+  // Profile name editing (pencil in Settings).
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
+  // Sync integrations (Settings only).
+  const [integrations, setIntegrations] = useState<IntegrationState[]>(defaultIntegrations);
+  const [integrationsBusy, setIntegrationsBusy] = useState<string | null>(null);
+  const [integrationsError, setIntegrationsError] = useState<string | null>(null);
+  const [integrationsInfo, setIntegrationsInfo] = useState<string | null>(null);
+  const [integrationsUnavailable, setIntegrationsUnavailable] = useState(false);
+  const integrationsRef = useRef<IntegrationState[]>(integrations);
+  const connectPollRef = useRef(0);
   const loaded = useRef(false);
 
   const [authState, setAuthState] = useState<AuthState>('loading');
@@ -681,7 +1023,7 @@ export default function App() {
     tokenRef.current = token;
     userRef.current = nextUser;
     setUser(nextUser);
-    if (nextUser?.name) setName(nextUser.name);
+    setName(nextUser?.name ?? '');
     await AsyncStorage.setItem(AUTH_KEY, JSON.stringify({ token, user: nextUser })).catch(() => {});
   };
 
@@ -704,8 +1046,9 @@ export default function App() {
     lastSyncedSignatureRef.current = null;
     lastRemoteUpdatedAtRef.current = 0;
     setUser(null);
-    // Drop native background-sync credentials + cancel WorkManager, so a
-    // logged-out phone never keeps pulling the previous account's tasks.
+    // Drop native background-sync credentials + stored tasks and cancel
+    // WorkManager, so a logged-out phone never keeps pulling — or showing
+    // on the widget/screensaver/wallpaper — the previous account's tasks.
     void clearBackgroundSyncConfig();
     await AsyncStorage.multiRemove([AUTH_KEY, SYNC_KEY]).catch(() => {});
   };
@@ -739,6 +1082,18 @@ export default function App() {
     setDevCode(null);
     setAuthError(null);
     setAuthInfo(null);
+    connectPollRef.current += 1;
+    setIntegrations(defaultIntegrations());
+    setIntegrationsError(null);
+    setIntegrationsInfo(null);
+    setIntegrationsUnavailable(false);
+    setDetailId(null);
+    setMoveId(null);
+    setEditingName(false);
+    setProfileMessage(null);
+    setName('');
+    setViewMode('day');
+    setSelectedDate(dateKey());
     setPage('today');
     setAuth('login');
   };
@@ -811,7 +1166,7 @@ export default function App() {
       localSignature === lastSyncedSignatureRef.current;
     const next =
       clean && stamp > lastRemoteUpdatedAtRef.current
-        ? [...remote].sort((a, b) => b.updatedAt - a.updatedAt)
+        ? sortAllTasks(remote)
         : mergeTasks(local, remote);
     const nextSignature = tasksSignature(next);
     if (stamp > lastRemoteUpdatedAtRef.current) {
@@ -1021,8 +1376,12 @@ export default function App() {
           await AsyncStorage.setItem(DEVICE_KEY, deviceIdRef.current).catch(() => {});
         }
       } catch {
-        // Corrupt storage: keep defaults.
-        if (!deviceIdRef.current) deviceIdRef.current = Crypto.randomUUID();
+        // Corrupt storage: keep defaults. Persist the fresh device id too,
+        // or every start would register as a new mobile and hit the limit.
+        if (!deviceIdRef.current) {
+          deviceIdRef.current = Crypto.randomUUID();
+          await AsyncStorage.setItem(DEVICE_KEY, deviceIdRef.current).catch(() => {});
+        }
       } finally {
         loaded.current = true;
       }
@@ -1092,7 +1451,7 @@ export default function App() {
     let cancelled = false;
     const timer = setTimeout(() => {
       void (async () => {
-        const options = { dateLabel: formatDateLabel(lang), boxNames: t.boxes };
+        const options = { dateLabel: formatDateLabel(lang), date: dateKey() };
         // Widget/screensaver SharedPreferences and wallpaper render run
         // concurrently: screensaver must not wait on bitmap rendering.
         const jobs: Promise<{ ok: boolean; error?: string }>[] = [];
@@ -1113,17 +1472,22 @@ export default function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-    // t.boxes is derived from lang; re-arm on the inputs that change output.
+    // todayKey re-arms at midnight so the lock surfaces roll to the new day.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable]);
+  }, [tasks, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable, todayKey]);
 
   // Background sync config for the native WorkManager worker: SSE/poll
   // die when Android suspends or kills the JS process, which is exactly
   // when the lock wallpaper/screensaver matter. Writing token + toggles
   // to native prefs lets the worker pull /api/tasks itself (15-min
   // periodic floor) and refresh wallpaper/widget/screensaver. Rewritten
-  // on login, entitlement change, toggle flip and language change;
-  // cleared on logout (clearAuth) and whenever the gate is not ready.
+  // on login, entitlement change, toggle flip, language change, app
+  // start (session restore -> ready) and every foreground while signed
+  // in — the foreground rewrite is what heals a config the worker
+  // cleared after a 401 or one lost to a reinstall, instead of leaving
+  // background sync dead until the next toggle flip. Identical rewrites
+  // are cheap: native skips the immediate pull when nothing changed.
+  // Cleared on logout (clearAuth) and whenever the gate is not ready.
   useEffect(() => {
     if (!loaded.current || !nativeAvailable) return;
     if (authState === 'loading') return; // session restore decides first
@@ -1132,18 +1496,22 @@ export default function App() {
       void clearBackgroundSyncConfig();
       return;
     }
-    void setBackgroundSyncConfig({
-      token,
-      apiUrl: API_URL,
-      deviceId: deviceIdRef.current,
-      wallpaper: settings.wallpaper,
-      widget: settings.widget,
-      screensaver: settings.screensaver,
-      lang,
-      boxNames: t.boxes,
-    }).then((result) => debugSync('background sync config', result.ok));
-    // t.boxes is derived from lang.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const writeConfig = () => {
+      void setBackgroundSyncConfig({
+        token,
+        apiUrl: API_URL,
+        deviceId: deviceIdRef.current,
+        wallpaper: settings.wallpaper,
+        widget: settings.widget,
+        screensaver: settings.screensaver,
+        lang,
+      }).then((result) => debugSync('background sync config', result.ok));
+    };
+    writeConfig();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') writeConfig();
+    });
+    return () => sub.remove();
   }, [
     authState,
     user,
@@ -1153,6 +1521,41 @@ export default function App() {
     lang,
     nativeAvailable,
   ]);
+
+  // View/period change animation: quick fade + slide, Google-Calendar-like.
+  useEffect(() => {
+    viewAnim.setValue(0);
+    Animated.timing(viewAnim, {
+      toValue: 1,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  }, [viewMode, selectedDate, viewAnim]);
+
+  // Midnight rollover while the app stays open: today advances, and the
+  // selection follows if it was sitting on (the old) today.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const key = dateKey();
+      if (key !== todayKey) {
+        if (selectedDate === todayKey) setSelectedDate(key);
+        setTodayKey(key);
+      }
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [todayKey, selectedDate]);
+
+  // Keep the integrations ref in step for the connect poll loop.
+  useEffect(() => {
+    integrationsRef.current = integrations;
+  }, [integrations]);
+
+  // Fresh integration status every time Settings opens.
+  useEffect(() => {
+    if (page === 'settings' && authState === 'ready') void loadIntegrations();
+    // loadIntegrations reads refs/state setters only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, authState]);
 
   // Realtime sync while signed in with Lifetime: SSE stream for instant
   // laptop -> phone updates, a 60s poll as fallback (covers stream
@@ -1505,7 +1908,7 @@ export default function App() {
     try {
       const result = await setWallpaper(tasks, target, {
         dateLabel: formatDateLabel(lang),
-        boxNames: t.boxes,
+        date: dateKey(),
       });
       setNativeStatus(
         result.ok ? { kind: 'updated' } : { kind: 'failed', detail: result.error },
@@ -1515,26 +1918,351 @@ export default function App() {
     }
   };
 
+  const updateTask = (id: string, patch: Partial<Task>) =>
+    setTasks((v) =>
+      v.map((task) =>
+        task.id === id ? { ...task, ...patch, updatedAt: Date.now() } : task,
+      ),
+    );
+
+  /** New tasks land on the selected date (today in the default Day view). */
   const add = () => {
     const title = draft.trim();
     if (!title) return;
+    const now = Date.now();
     setTasks((v) => [
-      { id: Crypto.randomUUID(), title, box, done: false, updatedAt: Date.now() },
+      {
+        id: Crypto.randomUUID(),
+        title,
+        done: false,
+        date: selectedDate,
+        tags: [],
+        createdAt: now,
+        updatedAt: now,
+      },
       ...v,
     ]);
     setDraft('');
   };
 
-  const toggleTask = (id: string) =>
-    setTasks((v) =>
-      v.map((task) =>
-        task.id === id ? { ...task, done: !task.done, updatedAt: Date.now() } : task,
-      ),
-    );
+  const toggleTask = (id: string) => {
+    const task = tasksRef.current.find((item) => item.id === id);
+    if (task) updateTask(id, { done: !task.done });
+  };
 
-  const done = tasks.filter((task) => task.done).length;
-  const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+  const deleteTask = (id: string) => {
+    setTasks((v) => v.filter((task) => task.id !== id));
+    setDetailId(null);
+    setMoveId(null);
+  };
+
+  /** Long-press move sheet / detail date chips: explicit date pick. */
+  const moveTask = (id: string, date: string) => {
+    updateTask(id, { date });
+    setMoveId(null);
+  };
+
+  const openDetail = (task: Task) => {
+    setDetailId(task.id);
+    setDetailTitle(task.title);
+    setDetailDate(task.date);
+    setDetailTags(task.tags);
+    setTagDraft('');
+  };
+
+  const addDetailTag = () => {
+    const tag = tagDraft.trim().replace(/^#+/, '').toLowerCase().slice(0, 32);
+    if (tag && !detailTags.includes(tag)) setDetailTags((v) => [...v, tag]);
+    setTagDraft('');
+  };
+
+  const saveDetail = () => {
+    if (!detailId) return;
+    const title = detailTitle.trim();
+    if (!title) return;
+    updateTask(detailId, { title, date: detailDate, tags: detailTags });
+    setDetailId(null);
+  };
+
+  /** Date chips for moving: today (when relevant), tomorrow, next days. */
+  const moveChips = (task: Task): { date: string; label: string }[] => {
+    const chips: { date: string; label: string }[] = [];
+    if (task.date !== todayKey) {
+      chips.push({ date: todayKey, label: t.today });
+    }
+    chips.push({ date: addDaysKey(todayKey, 1), label: t.moveToTomorrow });
+    for (let i = 2; i <= 6; i += 1) {
+      const date = addDaysKey(todayKey, i);
+      chips.push({ date, label: formatShortDay(lang, date) });
+    }
+    return chips;
+  };
+
+  const shiftPeriod = (dir: 1 | -1) => {
+    if (viewMode === 'day') setSelectedDate((v) => addDaysKey(v, dir));
+    else if (viewMode === 'week') setSelectedDate((v) => addDaysKey(v, dir * 7));
+    else {
+      setSelectedDate((v) => {
+        const d = parseDateKey(v);
+        const day = d.getDate();
+        d.setDate(1);
+        d.setMonth(d.getMonth() + dir);
+        const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+        d.setDate(Math.min(day, lastDay));
+        return dateKey(d);
+      });
+    }
+  };
+
+  const openDay = (date: string) => {
+    setSelectedDate(date);
+    setViewMode('day');
+  };
+
+  /** Profile pencil: edit display name, saved via PUT /api/me. */
+  const saveName = async () => {
+    const token = tokenRef.current;
+    const trimmed = nameDraft.trim();
+    if (!token || profileBusy) return;
+    if (!trimmed) {
+      setProfileMessage(t.enterName);
+      return;
+    }
+    setProfileBusy(true);
+    setProfileMessage(null);
+    try {
+      const { status, data } = await apiFetch('/api/me', {
+        method: 'PUT',
+        token,
+        body: { name: trimmed },
+      });
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        setProfileMessage(friendlyApiError(data, t.nameSaveFailed));
+        return;
+      }
+      const fresh = normalizeUser(data);
+      const previous = userRef.current;
+      await persistAuth(token, {
+        ...previous,
+        ...fresh,
+        name: fresh?.name ?? trimmed,
+        email: fresh?.email ?? previous?.email,
+        avatarUrl: fresh?.avatarUrl ?? previous?.avatarUrl,
+        // A partial PUT response must not drop the Lifetime entitlement.
+        entitlement: fresh?.entitlement?.lifetime
+          ? fresh.entitlement
+          : previous?.entitlement,
+      });
+      setEditingName(false);
+      setProfileMessage(t.nameSaved);
+    } catch {
+      setProfileMessage(networkError);
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
+  const loadIntegrations = async (): Promise<IntegrationState[] | null> => {
+    const token = tokenRef.current;
+    if (!token) return null;
+    try {
+      const { status, data } = await apiFetch('/api/integrations', { token });
+      if (tokenRef.current !== token) return null;
+      if (status === 401) {
+        await logout();
+        return null;
+      }
+      if (isNotConfigured(status, data)) {
+        setIntegrationsUnavailable(true);
+        setIntegrationsError(t.integrationsUnavailable);
+        return null;
+      }
+      if (status < 200 || status >= 300) {
+        setIntegrationsError(friendlyApiError(data, t.syncFailed));
+        return null;
+      }
+      setIntegrationsUnavailable(false);
+      setIntegrationsError(null);
+      const merged = mergeIntegrations(integrationsRef.current, data);
+      integrationsRef.current = merged;
+      setIntegrations(merged);
+      return merged;
+    } catch {
+      setIntegrationsError(networkError);
+      return null;
+    }
+  };
+
+  /**
+   * Connect: POST returns {authUrl}; open it in the browser and poll
+   * status until the provider reports connected (or ~2 minutes pass).
+   * Imported items arrive as tasks, so a connect/sync also pulls tasks.
+   */
+  const connectIntegration = async (item: IntegrationState) => {
+    const token = tokenRef.current;
+    if (!token || integrationsBusy) return;
+    setIntegrationsBusy(item.key);
+    setIntegrationsError(null);
+    setIntegrationsInfo(null);
+    const pollId = ++connectPollRef.current;
+    try {
+      const { status, data } = await apiFetch(
+        `/api/integrations/${encodeURIComponent(item.providerId)}/connect`,
+        { method: 'POST', token, body: {} },
+      );
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (isNotConfigured(status, data)) {
+        setIntegrations((v) =>
+          v.map((i) => (i.key === item.key ? { ...i, configured: false } : i)),
+        );
+        setIntegrationsError(`${item.label}: ${t.notConfigured}.`);
+        return;
+      }
+      const authUrl = [data?.authUrl, data?.url, data?.authorizationUrl].find(
+        (value): value is string => typeof value === 'string' && value.length > 0,
+      );
+      if (status < 200 || status >= 300 || !authUrl) {
+        setIntegrationsError(friendlyApiError(data, t.connectFailed));
+        return;
+      }
+      setIntegrationsInfo(t.connectingHint);
+      // Poll while the browser is open; the OAuth callback lands server-side.
+      void (async () => {
+        for (let i = 0; i < 40; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          if (connectPollRef.current !== pollId || tokenRef.current !== token) return;
+          const merged = await loadIntegrations();
+          if (merged?.find((i) => i.key === item.key)?.connected) {
+            setIntegrationsInfo(`${item.label}: ${t.connected}.`);
+            void pullTasks(token);
+            return;
+          }
+        }
+      })();
+      await WebBrowser.openBrowserAsync(authUrl).catch(() => {
+        setIntegrationsError(t.couldNotOpen.replace('{url}', authUrl));
+      });
+      const merged = await loadIntegrations();
+      if (merged?.find((i) => i.key === item.key)?.connected) {
+        setIntegrationsInfo(`${item.label}: ${t.connected}.`);
+        void pullTasks(token);
+      }
+    } catch {
+      setIntegrationsError(networkError);
+    } finally {
+      setIntegrationsBusy(null);
+    }
+  };
+
+  const disconnectIntegration = async (item: IntegrationState) => {
+    const token = tokenRef.current;
+    if (!token || integrationsBusy) return;
+    connectPollRef.current += 1;
+    setIntegrationsBusy(item.key);
+    setIntegrationsError(null);
+    setIntegrationsInfo(null);
+    try {
+      const { status, data } = await apiFetch(
+        `/api/integrations/${encodeURIComponent(item.providerId)}`,
+        { method: 'DELETE', token },
+      );
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        setIntegrationsError(friendlyApiError(data, t.disconnectFailed));
+        return;
+      }
+      setIntegrations((v) =>
+        v.map((i) =>
+          i.key === item.key ? { ...i, connected: false, account: undefined } : i,
+        ),
+      );
+      await loadIntegrations();
+    } catch {
+      setIntegrationsError(networkError);
+    } finally {
+      setIntegrationsBusy(null);
+    }
+  };
+
+  const syncIntegration = async (item: IntegrationState) => {
+    const token = tokenRef.current;
+    if (!token || integrationsBusy) return;
+    setIntegrationsBusy(item.key);
+    setIntegrationsError(null);
+    setIntegrationsInfo(null);
+    try {
+      const { status, data } = await apiFetch(
+        `/api/integrations/${encodeURIComponent(item.providerId)}/sync`,
+        { method: 'POST', token, body: {} },
+      );
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (isNotConfigured(status, data)) {
+        setIntegrations((v) =>
+          v.map((i) => (i.key === item.key ? { ...i, configured: false } : i)),
+        );
+        setIntegrationsError(`${item.label}: ${t.notConfigured}.`);
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        setIntegrationsError(friendlyApiError(data, t.syncFailed));
+        return;
+      }
+      setIntegrationsInfo(`${item.label}: ${t.synced}`);
+      await loadIntegrations();
+      void pullTasks(token);
+    } catch {
+      setIntegrationsError(networkError);
+    } finally {
+      setIntegrationsBusy(null);
+    }
+  };
+
+  const selectedTasks = sortDayTasks(tasks.filter((task) => task.date === selectedDate));
+  const todayTasks = sortDayTasks(tasks.filter((task) => task.date === todayKey));
+  const done = selectedTasks.filter((task) => task.done).length;
+  const pct = selectedTasks.length ? Math.round((done / selectedTasks.length) * 100) : 0;
   const today = formatDateLabel(lang);
+  const detailTask = detailId ? tasks.find((task) => task.id === detailId) : undefined;
+  const moveTaskItem = moveId ? tasks.find((task) => task.id === moveId) : undefined;
+
+  /** One task row: circle ticks, title tap edits, long-press moves. Tags
+   *  deliberately never render here — they live in the detail modal. */
+  const renderTaskRow = (task: Task, i: number) => (
+    <View key={task.id} style={[styles.task, i > 0 && styles.taskDivider]}>
+      <Pressable
+        onPress={() => toggleTask(task.id)}
+        hitSlop={8}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: task.done }}
+        accessibilityLabel={task.title}
+        style={[styles.check, task.done && styles.checkOn]}
+      >
+        {task.done ? <Text style={styles.tick}>✓</Text> : null}
+      </Pressable>
+      <Pressable
+        onPress={() => openDetail(task)}
+        onLongPress={() => setMoveId(task.id)}
+        delayLongPress={350}
+        style={styles.taskBody}
+      >
+        <Text style={[styles.taskText, task.done && styles.taskDone]}>{task.title}</Text>
+        {task.source ? <Text style={styles.taskSource}>{task.source}</Text> : null}
+      </Pressable>
+    </View>
+  );
 
   if (authState !== 'ready') {
     const authMessages = (
@@ -1946,16 +2674,84 @@ export default function App() {
                 <Text style={styles.gearIcon}>⚙</Text>
               </Pressable>
             </View>
-            <Text style={styles.date}>{today}</Text>
-            <Text style={styles.title}>{t.today}</Text>
-            <View style={styles.progressRow}>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${pct}%` }]} />
+            <Text style={styles.date}>
+              {viewMode === 'week'
+                ? `${formatShortDay(lang, startOfWeekKey(selectedDate))} – ${formatShortDay(lang, addDaysKey(startOfWeekKey(selectedDate), 6))}`
+                : formatDayLabel(lang, selectedDate)}
+            </Text>
+            <Text style={styles.title}>
+              {viewMode === 'day'
+                ? selectedDate === todayKey
+                  ? t.today
+                  : parseDateKey(selectedDate).toLocaleDateString(localeFor(lang), {
+                      weekday: 'long',
+                    })
+                : viewMode === 'week'
+                  ? t.week
+                  : parseDateKey(selectedDate).toLocaleDateString(localeFor(lang), {
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+            </Text>
+            {viewMode === 'day' ? (
+              <View style={styles.progressRow}>
+                <View style={styles.progressTrack}>
+                  <View style={[styles.progressFill, { width: `${pct}%` }]} />
+                </View>
+                <Text style={styles.progressText}>
+                  {done}/{selectedTasks.length} {t.done}
+                </Text>
               </View>
-              <Text style={styles.progressText}>
-                {done}/{tasks.length} {t.done}
-              </Text>
-            </View>
+            ) : null}
+          </View>
+
+          <View style={styles.segmented}>
+            {(['day', 'week', 'month'] as ViewMode[]).map((mode) => (
+              <Pressable
+                key={mode}
+                onPress={() => setViewMode(mode)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: viewMode === mode }}
+                style={[styles.segment, viewMode === mode && styles.segmentOn]}
+              >
+                <Text style={[styles.segmentText, viewMode === mode && styles.segmentTextOn]}>
+                  {mode === 'day' ? t.day : mode === 'week' ? t.week : t.month}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <View style={styles.navRow}>
+            <Pressable
+              onPress={() => shiftPeriod(-1)}
+              hitSlop={8}
+              accessibilityLabel={t.previous}
+              style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.navBtnText}>‹</Text>
+            </Pressable>
+            <Text style={styles.navLabel}>
+              {viewMode === 'week'
+                  ? `${formatShortDay(lang, startOfWeekKey(selectedDate))} – ${formatShortDay(lang, addDaysKey(startOfWeekKey(selectedDate), 6))}`
+                  : formatShortDay(lang, selectedDate)}
+            </Text>
+            <Pressable
+              onPress={() => shiftPeriod(1)}
+              hitSlop={8}
+              accessibilityLabel={t.next}
+              style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.navBtnText}>›</Text>
+            </Pressable>
+            {selectedDate !== todayKey ? (
+              <Pressable
+                onPress={() => setSelectedDate(todayKey)}
+                hitSlop={8}
+                style={({ pressed }) => [styles.todayBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.todayBtnText}>{t.today}</Text>
+              </Pressable>
+            ) : null}
           </View>
 
           <View style={styles.addCard}>
@@ -1964,7 +2760,11 @@ export default function App() {
                 value={draft}
                 onChangeText={setDraft}
                 onSubmitEditing={add}
-                placeholder={t.addTask}
+                placeholder={
+                  selectedDate === todayKey
+                    ? t.addTask
+                    : t.addTaskFor.replace('{date}', formatShortDay(lang, selectedDate))
+                }
                 placeholderTextColor={c.faint}
                 returnKeyType="done"
                 style={styles.input}
@@ -1984,57 +2784,163 @@ export default function App() {
                 </Pressable>
               </View>
             </View>
-            <View style={styles.chips}>
-              {BOX_IDS.map((id) => (
-                <Pressable
-                  key={id}
-                  onPress={() => setBox(id)}
-                  style={[styles.chip, box === id && styles.chipOn]}
-                >
-                  <Text style={[styles.chipText, box === id && styles.chipTextOn]}>
-                    {t.boxes[id]}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
           </View>
 
-          <Pressable onPress={() => setPage('lock')} style={styles.previewLink} hitSlop={8}>
-            <Text style={styles.previewLinkText}>{t.previewLock}</Text>
-          </Pressable>
-
-          {BOX_IDS.map((id) => {
-            const items = tasks.filter((task) => task.box === id);
-            const open = items.filter((task) => !task.done).length;
-            return (
-              <View key={id} style={styles.box}>
-                <View style={styles.boxHeader}>
-                  <Text style={styles.boxLabel}>{t.boxes[id]}</Text>
-                  <Text style={styles.boxHint}>
-                    {items.length ? `${open} ${t.open}` : t.hints[id]}
-                  </Text>
+          <Animated.View
+            style={{
+              opacity: viewAnim,
+              transform: [
+                {
+                  translateX: viewAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [14, 0],
+                  }),
+                },
+              ],
+              gap: 14,
+            }}
+          >
+            {viewMode === 'day' && (
+              <>
+                <View style={styles.dayCard}>
+                  {selectedTasks.length === 0 ? (
+                    <Text style={styles.empty}>{t.nothing}</Text>
+                  ) : (
+                    selectedTasks.map((task, i) => renderTaskRow(task, i))
+                  )}
                 </View>
-                {items.length === 0 ? (
-                  <Text style={styles.empty}>{t.nothing}</Text>
-                ) : (
-                  items.map((task, i) => (
-                    <Pressable
-                      key={task.id}
-                      onPress={() => toggleTask(task.id)}
-                      style={[styles.task, i > 0 && styles.taskDivider]}
-                    >
-                      <View style={[styles.check, task.done && styles.checkOn]}>
-                        {task.done ? <Text style={styles.tick}>✓</Text> : null}
-                      </View>
-                      <Text style={[styles.taskText, task.done && styles.taskDone]}>
-                        {task.title}
+                <Text style={styles.moveHint}>{t.moveHint}</Text>
+                <Pressable onPress={() => setPage('lock')} style={styles.previewLink} hitSlop={8}>
+                  <Text style={styles.previewLinkText}>{t.previewLock}</Text>
+                </Pressable>
+              </>
+            )}
+
+            {viewMode === 'week' &&
+              Array.from({ length: 7 }, (_, i) =>
+                addDaysKey(startOfWeekKey(selectedDate), i),
+              ).map((date) => {
+                const items = sortDayTasks(tasks.filter((task) => task.date === date));
+                const shown = items.slice(0, 4);
+                return (
+                  <View
+                    key={date}
+                    style={[styles.dayCard, date === todayKey && styles.dayCardToday]}
+                  >
+                    <Pressable onPress={() => openDay(date)} style={styles.weekDayHeader}>
+                      <Text
+                        style={[
+                          styles.weekDayLabel,
+                          date === todayKey && styles.weekDayLabelToday,
+                        ]}
+                      >
+                        {formatShortDay(lang, date)}
+                        {date === todayKey ? ` · ${t.today}` : ''}
+                      </Text>
+                      <Text style={styles.weekDayCount}>
+                        {items.length
+                          ? `${items.filter((task) => !task.done).length} ${t.open}`
+                          : ''}
                       </Text>
                     </Pressable>
-                  ))
-                )}
-              </View>
-            );
-          })}
+                    {items.length === 0 ? (
+                      <Text style={styles.empty}>{t.nothing}</Text>
+                    ) : (
+                      <>
+                        {shown.map((task, i) => renderTaskRow(task, i))}
+                        {items.length > shown.length ? (
+                          <Pressable onPress={() => openDay(date)} hitSlop={6}>
+                            <Text style={styles.moreText}>
+                              {t.moreTasks.replace(
+                                '{count}',
+                                String(items.length - shown.length),
+                              )}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </>
+                    )}
+                  </View>
+                );
+              })}
+
+            {viewMode === 'month' &&
+              (() => {
+                const first = parseDateKey(selectedDate);
+                first.setDate(1);
+                const gridStart = startOfWeekKey(dateKey(first));
+                const cells = Array.from({ length: 42 }, (_, i) => addDaysKey(gridStart, i));
+                const month = first.getMonth();
+                return (
+                  <View style={styles.dayCard}>
+                    <View style={styles.monthWeekHeader}>
+                      {Array.from({ length: 7 }, (_, i) =>
+                        addDaysKey(startOfWeekKey(todayKey), i),
+                      ).map((date) => (
+                        <Text key={date} style={styles.monthWeekday}>
+                          {parseDateKey(date).toLocaleDateString(localeFor(lang), {
+                            weekday: 'narrow',
+                          })}
+                        </Text>
+                      ))}
+                    </View>
+                    <View style={styles.monthGrid}>
+                      {cells.map((date) => {
+                        const items = tasks.filter((task) => task.date === date);
+                        const open = items.filter((task) => !task.done).length;
+                        const inMonth = parseDateKey(date).getMonth() === month;
+                        const isToday = date === todayKey;
+                        const isSelected = date === selectedDate;
+                        return (
+                          <Pressable
+                            key={date}
+                            onPress={() => openDay(date)}
+                            accessibilityLabel={formatDayLabel(lang, date)}
+                            style={[
+                              styles.monthCell,
+                              isSelected && styles.monthCellSelected,
+                              isToday && !isSelected && styles.monthCellToday,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.monthDayNum,
+                                !inMonth && styles.monthDayNumMuted,
+                                isSelected && styles.monthDayNumSelected,
+                                isToday && !isSelected && styles.monthDayNumToday,
+                              ]}
+                            >
+                              {parseDateKey(date).getDate()}
+                            </Text>
+                            <View style={styles.monthDots}>
+                              {Array.from({ length: Math.min(open, 3) }, (_, i) => (
+                                <View
+                                  key={i}
+                                  style={[
+                                    styles.monthDot,
+                                    isSelected && styles.monthDotSelected,
+                                  ]}
+                                />
+                              ))}
+                              {open > 3 ? (
+                                <Text
+                                  style={[
+                                    styles.monthCount,
+                                    isSelected && styles.monthDayNumSelected,
+                                  ]}
+                                >
+                                  {open}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                );
+              })()}
+          </Animated.View>
         </ScrollView>
       )}
 
@@ -2050,23 +2956,76 @@ export default function App() {
           <Section label={t.profile} styles={styles}>
             <View style={styles.profileRow}>
               <View style={styles.avatar}>
-                <Image source={require('./assets/duck.png')} style={styles.avatarImg} resizeMode="cover" />
+                {user?.avatarUrl ? (
+                  <Image source={{ uri: user.avatarUrl }} style={styles.avatarImg} resizeMode="cover" />
+                ) : (
+                  <Image source={require('./assets/duck.png')} style={styles.avatarImg} resizeMode="cover" />
+                )}
               </View>
               <View style={styles.profileText}>
-                <TextInput
-                  value={name}
-                  onChangeText={setName}
-                  placeholder={t.yourName}
-                  placeholderTextColor={c.faint}
-                  style={styles.profileNameInput}
-                  returnKeyType="done"
-                />
+                {editingName ? (
+                  <TextInput
+                    value={nameDraft}
+                    onChangeText={setNameDraft}
+                    placeholder={t.yourName}
+                    placeholderTextColor={c.faint}
+                    style={styles.profileNameInput}
+                    returnKeyType="done"
+                    autoFocus
+                    onSubmitEditing={() => void saveName()}
+                  />
+                ) : (
+                  <Text style={styles.profileName} numberOfLines={1}>
+                    {name || t.yourName}
+                  </Text>
+                )}
                 <Text style={styles.profileSub}>
                   {user?.email ?? t.localProfile}
                   {isLifetime(user) ? ` · ${t.lifetime}` : ''}
                 </Text>
               </View>
+              {editingName ? (
+                <View style={styles.profileEditBtns}>
+                  <Pressable
+                    onPress={() => void saveName()}
+                    disabled={profileBusy}
+                    style={({ pressed }) => [
+                      styles.smallBtn,
+                      styles.smallBtnPrimary,
+                      (pressed || profileBusy) && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.smallBtnPrimaryText}>
+                      {profileBusy ? '…' : t.save}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setEditingName(false);
+                      setProfileMessage(null);
+                    }}
+                    disabled={profileBusy}
+                    style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.smallBtnText}>{t.cancel}</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable
+                  onPress={() => {
+                    setNameDraft(name);
+                    setProfileMessage(null);
+                    setEditingName(true);
+                  }}
+                  hitSlop={8}
+                  accessibilityLabel={t.editName}
+                  style={({ pressed }) => [styles.pencilBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.pencilIcon}>✎</Text>
+                </Pressable>
+              )}
             </View>
+            {profileMessage ? <Text style={styles.profileMessage}>{profileMessage}</Text> : null}
             <Pressable
               onPress={() => void logout()}
               style={({ pressed }) => [styles.logoutRow, pressed && styles.pressed]}
@@ -2139,6 +3098,90 @@ export default function App() {
           <Text style={styles.sectionNote}>{t.lockNoteSettings}</Text>
           <Text style={styles.sectionNote}>{t.widgetGuide}</Text>
           <Text style={styles.sectionNote}>{t.screensaverGuide}</Text>
+
+          <Section label={t.syncIntegrations} styles={styles}>
+            {integrations.map((item, i) => {
+              const busy = integrationsBusy === item.key;
+              const notConfigured = item.configured === false || integrationsUnavailable;
+              return (
+                <View
+                  key={item.key}
+                  style={[
+                    styles.integrationRow,
+                    i < integrations.length - 1 && styles.rowDivider,
+                  ]}
+                >
+                  <View style={styles.integrationText}>
+                    <Text style={styles.rowTitle}>{item.label}</Text>
+                    <Text style={styles.integrationStatus}>
+                      {item.connected
+                        ? `${t.connected}${item.account ? ` · ${item.account}` : ''}${
+                            item.lastSyncAt
+                              ? ` · ${t.lastSynced.replace(
+                                  '{date}',
+                                  new Date(item.lastSyncAt).toLocaleDateString(localeFor(lang), {
+                                    day: 'numeric',
+                                    month: 'short',
+                                  }),
+                                )}`
+                              : ''
+                          }`
+                        : notConfigured
+                          ? t.notConfigured
+                          : t.notConnected}
+                    </Text>
+                  </View>
+                  {item.connected ? (
+                    <View style={styles.integrationBtns}>
+                      <Pressable
+                        onPress={() => void syncIntegration(item)}
+                        disabled={busy || integrationsBusy !== null}
+                        style={({ pressed }) => [
+                          styles.smallBtn,
+                          styles.smallBtnPrimary,
+                          (pressed || integrationsBusy !== null) && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.smallBtnPrimaryText}>
+                          {busy ? '…' : t.syncNow}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void disconnectIntegration(item)}
+                        disabled={integrationsBusy !== null}
+                        style={({ pressed }) => [
+                          styles.smallBtn,
+                          (pressed || integrationsBusy !== null) && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.smallBtnText}>{t.disconnect}</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Pressable
+                      onPress={() => void connectIntegration(item)}
+                      disabled={notConfigured || integrationsBusy !== null}
+                      style={({ pressed }) => [
+                        styles.smallBtn,
+                        styles.smallBtnPrimary,
+                        (pressed || notConfigured || integrationsBusy !== null) &&
+                          styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.smallBtnPrimaryText}>
+                        {busy ? '…' : t.connect}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
+          </Section>
+          <Text style={styles.sectionNote}>{t.integrationsNote}</Text>
+          {integrationsInfo ? <Text style={styles.sectionNote}>{integrationsInfo}</Text> : null}
+          {integrationsError ? (
+            <Text style={styles.integrationsError}>{integrationsError}</Text>
+          ) : null}
 
           <Section label={t.notifications} styles={styles}>
             <Row styles={styles} title={t.morning} right={<Toggle styles={styles} on={settings.morningSummary} onPress={() => flip('morningSummary')} />} />
@@ -2218,22 +3261,18 @@ export default function App() {
           <View style={styles.wallpaperClockSpace} />
           <Text style={styles.wallpaperDate}>{today}</Text>
           <View style={styles.wallpaperCard}>
-            {BOX_IDS.map((id) => {
-              const items = tasks.filter((task) => task.box === id && !task.done);
-              if (!items.length) return null;
-              return (
-                <View key={id} style={styles.wallpaperGroup}>
-                  <Text style={styles.boxLabel}>{t.boxes[id]}</Text>
-                  {items.map((task) => (
-                    <Text key={task.id} style={styles.wallpaperTask}>
-                      ○&nbsp;&nbsp;{task.title}
-                    </Text>
-                  ))}
-                </View>
-              );
-            })}
-            {tasks.every((task) => task.done) ? (
+            {todayTasks
+              .filter((task) => !task.done)
+              .map((task) => (
+                <Text key={task.id} style={styles.wallpaperTask}>
+                  ○&nbsp;&nbsp;{task.title}
+                </Text>
+              ))}
+            {todayTasks.length > 0 && todayTasks.every((task) => task.done) ? (
               <Text style={styles.wallpaperTask}>{t.allDone}</Text>
+            ) : null}
+            {todayTasks.length === 0 ? (
+              <Text style={styles.wallpaperTask}>{t.nothing}</Text>
             ) : null}
           </View>
           <Text style={styles.wallpaperBrand}>YoloDay</Text>
@@ -2243,6 +3282,181 @@ export default function App() {
           <Text style={styles.wallpaperNote}>{t.lockNote}</Text>
         </View>
       )}
+
+      {/* Task detail: title, date, tags (tags live here, not on the day). */}
+      <Modal
+        visible={detailTask !== undefined}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDetailId(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalBackdropTouch}
+            onPress={() => setDetailId(null)}
+            accessibilityLabel={t.cancel}
+          />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{t.editTask}</Text>
+            <Text style={styles.modalLabel}>{t.title}</Text>
+            <TextInput
+              value={detailTitle}
+              onChangeText={setDetailTitle}
+              placeholder={t.addTask}
+              placeholderTextColor={c.faint}
+              returnKeyType="done"
+              style={styles.modalInput}
+            />
+            <Text style={styles.modalLabel}>
+              {t.date} · {formatDayLabel(lang, detailDate)}
+            </Text>
+            <View style={styles.chips}>
+              {detailTask
+                ? moveChips({ ...detailTask, date: detailDate }).map((chip) => (
+                    <Pressable
+                      key={chip.date}
+                      onPress={() => setDetailDate(chip.date)}
+                      style={[styles.chip, detailDate === chip.date && styles.chipOn]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          detailDate === chip.date && styles.chipTextOn,
+                        ]}
+                      >
+                        {chip.label}
+                      </Text>
+                    </Pressable>
+                  ))
+                : null}
+            </View>
+            <Text style={styles.modalLabel}>{t.tags}</Text>
+            {detailTags.length > 0 ? (
+              <View style={styles.chips}>
+                {detailTags.map((tag) => (
+                  <Pressable
+                    key={tag}
+                    onPress={() => setDetailTags((v) => v.filter((item) => item !== tag))}
+                    style={[styles.chip, styles.chipOn]}
+                    accessibilityLabel={`${tag} ✕`}
+                  >
+                    <Text style={[styles.chipText, styles.chipTextOn]}>{tag} ✕</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+            <View style={styles.addRow}>
+              <TextInput
+                value={tagDraft}
+                onChangeText={setTagDraft}
+                onSubmitEditing={addDetailTag}
+                placeholder={t.addTag}
+                placeholderTextColor={c.faint}
+                autoCapitalize="none"
+                returnKeyType="done"
+                style={styles.modalInputFlex}
+              />
+              <Pressable
+                onPress={addDetailTag}
+                style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, pressed && styles.pressed]}
+              >
+                <Text style={styles.smallBtnPrimaryText}>{t.add}</Text>
+              </Pressable>
+            </View>
+            {detailTask?.source ? (
+              <Text style={styles.taskSource}>
+                {t.source}: {detailTask.source}
+                {detailTask.externalId ? ` · ${detailTask.externalId}` : ''}
+              </Text>
+            ) : null}
+            <View style={styles.modalBtnRow}>
+              <Pressable
+                onPress={() => detailTask && toggleTask(detailTask.id)}
+                style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.smallBtnText}>
+                  {detailTask?.done ? t.markOpen : t.markDone}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => detailTask && deleteTask(detailTask.id)}
+                style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.deleteBtnText}>{t.deleteTask}</Text>
+              </Pressable>
+            </View>
+            <View style={styles.modalBtnRow}>
+              <Pressable
+                onPress={() => setDetailId(null)}
+                style={({ pressed }) => [styles.secondaryBtn, styles.modalBtnFlex, pressed && styles.pressed]}
+              >
+                <Text style={styles.secondaryBtnText}>{t.cancel}</Text>
+              </Pressable>
+              <Pressable
+                onPress={saveDetail}
+                disabled={!detailTitle.trim()}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  styles.modalBtnFlex,
+                  (pressed || !detailTitle.trim()) && styles.pressed,
+                ]}
+              >
+                <Text style={styles.primaryBtnText}>{t.save}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Long-press move sheet: explicit date pick (no drag). */}
+      <Modal
+        visible={moveTaskItem !== undefined}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMoveId(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalBackdropTouch}
+            onPress={() => setMoveId(null)}
+            accessibilityLabel={t.cancel}
+          />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{t.moveTask}</Text>
+            {moveTaskItem ? (
+              <>
+                <Text style={styles.moveTaskTitle} numberOfLines={2}>
+                  {moveTaskItem.title}
+                </Text>
+                <View style={styles.chips}>
+                  {moveChips(moveTaskItem).map((chip) => (
+                    <Pressable
+                      key={chip.date}
+                      onPress={() => moveTask(moveTaskItem.id, chip.date)}
+                      style={[styles.chip, chip.date === addDaysKey(todayKey, 1) && styles.chipOn]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          chip.date === addDaysKey(todayKey, 1) && styles.chipTextOn,
+                        ]}
+                      >
+                        {chip.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : null}
+            <Pressable
+              onPress={() => setMoveId(null)}
+              style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.secondaryBtnText}>{t.cancel}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -2286,7 +3500,7 @@ function makeStyles(c: Palette) {
       paddingHorizontal: 16,
       paddingTop: 16,
       paddingBottom: 16,
-      marginTop: 20,
+      marginTop: 4,
       shadowColor: c.shadow,
       shadowOpacity: 0.05,
       shadowRadius: 12,
@@ -2325,7 +3539,7 @@ function makeStyles(c: Palette) {
       justifyContent: 'center',
     },
     addBtnText: { fontSize: 16, fontWeight: '600', color: c.onYellow },
-    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
       borderRadius: 999,
       paddingHorizontal: 14,
@@ -2343,30 +3557,86 @@ function makeStyles(c: Palette) {
       fontSize: 14, fontWeight: '600', color: c.muted, textDecorationLine: 'underline',
     },
 
-    box: {
+    segmented: {
+      flexDirection: 'row',
+      backgroundColor: c.card,
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 999,
+      padding: 4,
+      gap: 4,
+    },
+    segment: {
+      flex: 1,
+      borderRadius: 999,
+      paddingVertical: 9,
+      alignItems: 'center',
+    },
+    segmentOn: { backgroundColor: c.yellow },
+    segmentText: { fontSize: 14, fontWeight: '600', color: c.muted },
+    segmentTextOn: { color: c.onYellow },
+    navRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    navBtn: {
+      width: 36, height: 36, borderRadius: 18,
+      backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    navBtnText: { fontSize: 20, fontWeight: '600', color: c.text, lineHeight: 22 },
+    navLabel: { flex: 1, fontSize: 15, fontWeight: '600', color: c.text, textAlign: 'center' },
+    todayBtn: {
+      borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8,
+      borderWidth: 1, borderColor: c.yellow,
+    },
+    todayBtnText: { fontSize: 13, fontWeight: '700', color: c.yellow },
+    moveHint: { fontSize: 13, lineHeight: 18, color: c.faint, textAlign: 'center' },
+    moreText: { fontSize: 14, fontWeight: '600', color: c.yellow, paddingVertical: 8 },
+    dayCard: {
       backgroundColor: c.card,
       borderRadius: 20,
       borderWidth: 1,
       borderColor: c.border,
       paddingHorizontal: 18,
-      paddingVertical: 16,
-      gap: 6,
+      paddingVertical: 10,
       shadowColor: c.shadow,
       shadowOpacity: 0.04,
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 3 },
       elevation: 1,
     },
-    boxHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    boxLabel: {
-      fontSize: 12,
-      fontWeight: '700',
-      letterSpacing: 1.2,
-      textTransform: 'uppercase',
-      color: c.muted,
+    dayCardToday: { borderColor: c.yellow },
+    weekDayHeader: {
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+      paddingVertical: 8,
     },
-    boxHint: { fontSize: 12, fontWeight: '600', color: c.faint },
-    empty: { fontSize: 15, color: c.faint, paddingVertical: 8 },
+    weekDayLabel: { fontSize: 15, fontWeight: '700', color: c.text },
+    weekDayLabelToday: { color: c.yellow },
+    weekDayCount: { fontSize: 12, fontWeight: '600', color: c.faint },
+    monthWeekHeader: { flexDirection: 'row', paddingTop: 8, paddingBottom: 4 },
+    monthWeekday: {
+      flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '700',
+      letterSpacing: 0.6, textTransform: 'uppercase', color: c.faint,
+    },
+    monthGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingBottom: 8 },
+    monthCell: {
+      width: '14.2857%',
+      minHeight: 54,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 14,
+      paddingVertical: 6,
+      gap: 3,
+    },
+    monthCellSelected: { backgroundColor: c.yellow },
+    monthCellToday: { borderWidth: 1, borderColor: c.yellow },
+    monthDayNum: { fontSize: 15, fontWeight: '600', color: c.text },
+    monthDayNumMuted: { color: c.faint },
+    monthDayNumSelected: { color: c.onYellow },
+    monthDayNumToday: { color: c.yellow },
+    monthDots: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 8 },
+    monthDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.yellow },
+    monthDotSelected: { backgroundColor: c.onYellow },
+    monthCount: { fontSize: 10, fontWeight: '700', color: c.yellow },
+    empty: { fontSize: 15, color: c.faint, paddingVertical: 12 },
     task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
     taskDivider: { borderTopWidth: 1, borderTopColor: c.border },
     check: {
@@ -2380,8 +3650,66 @@ function makeStyles(c: Palette) {
     },
     checkOn: { backgroundColor: c.yellow },
     tick: { fontSize: 13, fontWeight: '800', color: c.onYellow },
-    taskText: { flex: 1, fontSize: 16, color: c.text },
+    taskBody: { flex: 1, gap: 2 },
+    taskText: { fontSize: 16, color: c.text },
     taskDone: { color: c.faint, textDecorationLine: 'line-through' },
+    taskSource: { fontSize: 12, fontWeight: '600', color: c.faint },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.72)',
+      justifyContent: 'center',
+      paddingHorizontal: 20,
+    },
+    modalBackdropTouch: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+    },
+    modalCard: {
+      backgroundColor: c.card,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: c.border,
+      padding: 20,
+      gap: 12,
+    },
+    modalTitle: { fontSize: 20, fontWeight: '700', color: c.text },
+    modalLabel: {
+      fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
+      textTransform: 'uppercase', color: c.muted,
+    },
+    modalInput: {
+      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 14,
+      paddingHorizontal: 16, paddingVertical: 13, fontSize: 16, color: c.text,
+    },
+    modalInputFlex: {
+      flex: 1,
+      backgroundColor: c.input, borderWidth: 1, borderColor: c.border, borderRadius: 14,
+      paddingHorizontal: 16, paddingVertical: 11, fontSize: 15, color: c.text,
+    },
+    modalBtnRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+    modalBtnFlex: { flex: 1 },
+    moveTaskTitle: { fontSize: 16, color: c.text },
+    deleteBtnText: { fontSize: 14, fontWeight: '600', color: c.yellow },
+    smallBtn: {
+      borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9,
+      borderWidth: 1, borderColor: c.border, backgroundColor: c.bg,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    smallBtnPrimary: { backgroundColor: c.yellow, borderColor: c.yellow },
+    smallBtnText: { fontSize: 14, fontWeight: '600', color: c.text },
+    smallBtnPrimaryText: { fontSize: 14, fontWeight: '700', color: c.onYellow },
+    integrationRow: {
+      flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13,
+    },
+    integrationText: { flex: 1, gap: 2 },
+    integrationStatus: { fontSize: 13, color: c.muted },
+    integrationBtns: { flexDirection: 'row', gap: 8 },
+    integrationsError: {
+      fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow, marginHorizontal: 4,
+    },
 
     settingsHeader: { marginBottom: 4 },
     backRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -2444,7 +3772,19 @@ function makeStyles(c: Palette) {
     },
     avatarImg: { width: '100%', height: '100%' },
     profileText: { flex: 1, gap: 2 },
-    profileNameInput: { fontSize: 17, fontWeight: '700', color: c.text, padding: 0 },
+    profileName: { fontSize: 17, fontWeight: '700', color: c.text },
+    profileNameInput: {
+      fontSize: 17, fontWeight: '700', color: c.text, padding: 0,
+      borderBottomWidth: 1, borderBottomColor: c.yellow, paddingBottom: 2,
+    },
+    pencilBtn: {
+      width: 36, height: 36, borderRadius: 18,
+      backgroundColor: c.bg, borderWidth: 1, borderColor: c.border,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    pencilIcon: { fontSize: 16, color: c.yellow, lineHeight: 19 },
+    profileEditBtns: { flexDirection: 'row', gap: 8 },
+    profileMessage: { fontSize: 13, lineHeight: 18, color: c.muted, paddingBottom: 10 },
     profileSub: { fontSize: 14, color: c.muted },
     logoutRow: {
       borderTopWidth: 1, borderTopColor: c.border,
@@ -2555,9 +3895,8 @@ function makeStyles(c: Palette) {
       borderWidth: 1,
       borderColor: c.border,
       padding: 22,
-      gap: 16,
+      gap: 14,
     },
-    wallpaperGroup: { gap: 8 },
     wallpaperTask: { fontSize: 17, color: c.text },
     wallpaperBrand: {
       marginTop: 20,

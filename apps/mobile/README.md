@@ -3,6 +3,15 @@
 Expo SDK 58 / React Native app (Android-first). Single-screen app in
 `App.tsx`; the Android native bridge lives in `src/native.ts`.
 
+Tasks use the shared model `{id, title, done, date:'YYYY-MM-DD', tags,
+createdAt, source?, externalId?}` (legacy `box` tasks migrate to
+`tags:[box]`, `date=today`). The main screen is a calendar: Day view by
+default, with Week/Month views, add-to-selected-date, tap-to-edit (tags
+live in the task detail, never on the day list), and long-press to move a
+task to another day via date chips. Sync integrations (Google Calendar,
+Jira, Slack, Teams, Confluence, Notion, GitHub, Outlook) live in
+Settings and call `/api/integrations`.
+
 ## Wallpaper, widget & screensaver need a real build
 
 The lock-screen wallpaper, home-screen widget, and screensaver are native
@@ -45,20 +54,23 @@ signed-in Lifetime account.
   screensaver.
 - **Widget** — Long-press the home screen > Widgets > YoloDay, then place
   it. With the Widget toggle on in Settings, it refreshes whenever tasks
-  change. Turning the toggle off stops updates but does not remove a
-  widget already placed; remove it from the home screen manually.
+  change. Turning the toggle off blanks a placed widget's task list
+  (it does not remove the widget itself; remove it from the home screen
+  manually).
 - **Screensaver** — Android Settings > Display > Screen saver > YoloDay,
   and set it to start while charging (menu names vary by phone brand; on
-  some it is under Lock screen settings). The in-app screensaver toggle is
-  a preference only — Android requires this system selection before the
-  screensaver can appear.
+  some it is under Lock screen settings). Android requires this system
+  selection before the screensaver can appear, and the in-app screensaver
+  toggle must also be on for it to show tasks.
 
 ## Background sync (app suspended / killed)
 
 Foreground updates are realtime (SSE). When Android suspends or kills the
 app, JS stops running, so a native WorkManager worker takes over: JS
 stores the session token + lock-screen toggles in app-private native
-prefs on login (cleared on logout), and the worker pulls
+prefs on login, app start, and every foreground while signed in (so a
+config cleared after a rejected token, or lost to a reinstall, heals
+itself; cleared with the stored tasks on logout), and the worker pulls
 `GET /api/tasks`, then refreshes the widget/screensaver data and
 regenerates the lock wallpaper if those toggles are on.
 
@@ -103,6 +115,7 @@ stop the screensaver from starting. If updates look stale:
 - All return `Promise<{ ok: boolean; code?: 'unavailable' | 'native-error'; error?: string }>`.
 
 Payload sent to native is
-`JSON.stringify({ dateLabel, boxes: [{ name, tasks: [string] }] })` —
-the four boxes (Now / Important / Later / Someday, localized) with open
-tasks only.
+`JSON.stringify({ dateLabel, date: 'YYYY-MM-DD', tasks: [string] })` —
+today's open tasks only, one flat list with no box/tag headings. The
+Kotlin side still parses the legacy boxes payload (flattened) and the
+server task-object shape, filtering to today by `date`.

@@ -35,9 +35,10 @@ import com.facebook.react.bridge.ReactMethod
  *     // Asks the launcher to pin the widget (API 26+); false if unsupported.
  *
  * tasksJson is a JSON string, as built by src/native.ts:
- *   { dateLabel: string, boxes: [{ name: string, tasks: string[] }] }
- * with the four boxes in Now/Important/Later/Someday order, open tasks only.
- * A plain array of { id, title, box, done } task objects is also accepted.
+ *   { dateLabel: string, date: 'YYYY-MM-DD', tasks: string[] }
+ * with today's open tasks only, one flat list (no box headings).
+ * A plain array of { id, title, done, date, tags, createdAt } task
+ * objects is also accepted, as is the legacy boxes payload (flattened).
  * Every call also stores the tasks so the widget and screensaver stay in sync.
  */
 class YoloDayNativeModule(
@@ -184,17 +185,19 @@ class YoloDayNativeModule(
 
     /**
      * Stores background-sync credentials/toggles in native prefs and
-     * (re)arms WorkManager. JS calls this on login, entitlement grant and
-     * every relevant toggle/language change, so the worker can pull tasks
-     * and refresh wallpaper/widget/screensaver while the JS process is
-     * suspended or killed. configJson:
-     *   { token, apiUrl, deviceId, wallpaper, widget, screensaver,
-     *     lang, boxNames: { now, important, later, someday } }
+     * (re)arms WorkManager. JS calls this on login, entitlement grant,
+     * every relevant toggle/language change, and every app start/
+     * foreground while signed in (so a config the worker cleared after a
+     * 401, or one lost to a reinstall, self-heals; an identical rewrite
+     * only re-arms periodic work, no redundant pull), so the worker can
+     * pull tasks and refresh wallpaper/widget/screensaver while the JS
+     * process is suspended or killed. configJson:
+     *   { token, apiUrl, deviceId, wallpaper, widget, screensaver, lang }
      */
     @ReactMethod
     fun setSyncConfig(configJson: String, promise: Promise) {
         try {
-            val config = YoloDayTasks.storeSyncConfig(reactContext, configJson)
+            val (config, changed) = YoloDayTasks.storeSyncConfig(reactContext, configJson)
             if (config == null || config.token.isBlank()) {
                 YoloDaySyncScheduler.cancel(reactContext)
                 promise.resolve(Arguments.createMap().apply { putBoolean("scheduled", false) })
@@ -202,20 +205,43 @@ class YoloDayNativeModule(
             }
             YoloDaySyncScheduler.schedulePeriodic(reactContext)
             // One immediate pull so enabling a toggle / logging in does not
-            // wait for the first periodic window.
-            YoloDaySyncScheduler.enqueueOneTime(reactContext)
+            // wait for the first periodic window. Skipped for an identical
+            // rewrite (app start/foreground re-arm).
+            if (changed) YoloDaySyncScheduler.enqueueOneTime(reactContext)
             promise.resolve(Arguments.createMap().apply { putBoolean("scheduled", true) })
         } catch (e: Exception) {
             promise.reject("E_SYNC_CONFIG_FAILED", "Could not store sync config: ${e.message}", e)
         }
     }
 
-    /** Logout: drop credentials and cancel background work. */
+    /**
+     * Logout: drop credentials + stored tasks, cancel background work, and
+     * blank the widget/screensaver payload. If wallpaper auto-update was
+     * on, the lock wallpaper is ours and still shows the previous
+     * account's tasks, so it is re-rendered empty; a wallpaper the user
+     * set themselves (auto-update off) is left alone.
+     */
     @ReactMethod
     fun clearSyncConfig(promise: Promise) {
         try {
-            YoloDayTasks.clearSyncConfig(reactContext)
+            val previous = YoloDayTasks.clearSyncConfig(reactContext)
             YoloDaySyncScheduler.cancel(reactContext)
+            try {
+                YoloDayWidgetProvider.updateAll(reactContext)
+            } catch (e: Exception) {
+                // Widget refresh is best-effort; prefs are already cleared.
+            }
+            if (previous?.wallpaper == true) {
+                try {
+                    YoloDayWallpaper.apply(
+                        reactContext,
+                        YoloDayTasks.Day(emptyList(), null),
+                        "lock",
+                    )
+                } catch (e: Exception) {
+                    // Policy refusal: nothing more we can do from here.
+                }
+            }
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("E_SYNC_CONFIG_FAILED", "Could not clear sync config: ${e.message}", e)

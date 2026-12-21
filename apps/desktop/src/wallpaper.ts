@@ -6,7 +6,7 @@
 // Colours match packages/shared/src/theme.ts and src/styles.css.
 
 import { invoke } from '@tauri-apps/api/core';
-import type { Box, Task } from './api';
+import { todayKey, type Task } from './api';
 import duckPeek from './assets/duck-peek3.png';
 import { isTauri } from './external';
 
@@ -18,13 +18,6 @@ const MUTED = 'rgba(255, 255, 255, 0.62)';
 const BORDER = 'rgba(255, 255, 255, 0.14)';
 const FONT =
   "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
-
-const BOXES: { id: Box; label: string }[] = [
-  { id: 'now', label: 'Now' },
-  { id: 'important', label: 'Important' },
-  { id: 'later', label: 'Later' },
-  { id: 'someday', label: 'Someday' },
-];
 
 export interface WallpaperResult {
   method: string;
@@ -105,8 +98,9 @@ async function renderWallpaperPng(tasks: Task[]): Promise<Uint8Array> {
   ctx.textBaseline = 'alphabetic';
 
   // Header: eyebrow, date, open count. Duck peeks from the top right.
-  const open = tasks.filter((t) => !t.done);
-  const doneCount = tasks.length - open.length;
+  const todays = tasks.filter((t) => t.date === todayKey());
+  const open = todays.filter((t) => !t.done);
+  const doneCount = todays.length - open.length;
   let y = padTop;
   ctx.fillStyle = YELLOW;
   ctx.font = `800 ${Math.round(15 * u)}px ${FONT}`;
@@ -125,7 +119,7 @@ async function renderWallpaperPng(tasks: Task[]): Promise<Uint8Array> {
   ctx.font = `500 ${Math.round(18 * u)}px ${FONT}`;
   ctx.fillText(
     open.length === 0
-      ? tasks.length === 0
+      ? todays.length === 0
         ? 'Nothing planned. Add a task in YoloDay.'
         : 'All done. Nice day.'
       : `${open.length} open${doneCount > 0 ? ` · ${doneCount} done` : ''}`,
@@ -140,75 +134,58 @@ async function renderWallpaperPng(tasks: Task[]): Promise<Uint8Array> {
     ctx.drawImage(duck, width - padX - duckWidth, padTop - Math.round(10 * u), duckWidth, duckHeight);
   }
 
-  // The 4 boxes, same grouping as Today / mobile. Open tasks only.
-  const gap = Math.round(20 * u);
+  // Today's open tasks in one card, two columns. No grouping/tags.
   const gridTop = y + Math.round(36 * u);
-  const cardWidth = (width - padX * 2 - gap) / 2;
-  const cardHeight = (height - gridTop - padBottom - gap) / 2;
-  const cardPad = Math.round(24 * u);
-  const lineHeight = Math.round(31 * u);
+  const cardX = padX;
+  const cardY = gridTop;
+  const cardWidth = width - padX * 2;
+  const cardHeight = height - gridTop - padBottom;
+  const cardPad = Math.round(28 * u);
+  const lineHeight = Math.round(38 * u);
 
-  BOXES.forEach((box, index) => {
-    const cardX = padX + (index % 2) * (cardWidth + gap);
-    const cardY = gridTop + Math.floor(index / 2) * (cardHeight + gap);
-    const items = open.filter((t) => t.box === box.id);
+  ctx.fillStyle = SURFACE;
+  roundedRect(ctx, cardX, cardY, cardWidth, cardHeight, Math.round(18 * u));
+  ctx.fill();
+  ctx.strokeStyle = BORDER;
+  ctx.lineWidth = Math.max(1, u);
+  ctx.stroke();
 
-    ctx.fillStyle = SURFACE;
-    roundedRect(ctx, cardX, cardY, cardWidth, cardHeight, Math.round(18 * u));
-    ctx.fill();
-    ctx.strokeStyle = BORDER;
-    ctx.lineWidth = Math.max(1, u);
-    ctx.stroke();
-
-    const textX = cardX + cardPad;
-    const innerWidth = cardWidth - cardPad * 2;
-    let lineY = cardY + cardPad + Math.round(15 * u);
+  const colGap = Math.round(48 * u);
+  const colWidth = (cardWidth - cardPad * 2 - colGap) / 2;
+  const maxLines = Math.max(1, Math.floor((cardHeight - cardPad * 2) / lineHeight));
+  const capacity = maxLines * 2;
+  const overflow = open.length > capacity;
+  const shown = overflow ? open.slice(0, capacity - 1) : open;
+  ctx.font = `500 ${Math.round(20 * u)}px ${FONT}`;
+  if (open.length === 0) {
+    ctx.fillStyle = MUTED;
+    ctx.fillText('Nothing open today.', cardX + cardPad, cardY + cardPad + Math.round(20 * u));
+  }
+  shown.forEach((task, i) => {
+    const col = Math.floor(i / maxLines);
+    const row = i % maxLines;
+    const textX = cardX + cardPad + col * (colWidth + colGap);
+    const baseline = cardY + cardPad + (row + 1) * lineHeight - Math.round(10 * u);
     ctx.fillStyle = YELLOW;
-    ctx.font = `800 ${Math.round(14 * u)}px ${FONT}`;
-    ctx.fillText(box.label.toUpperCase(), textX, lineY);
-    if (items.length > 0) {
-      ctx.fillStyle = MUTED;
-      ctx.font = `600 ${Math.round(14 * u)}px ${FONT}`;
-      const count = String(items.length);
-      ctx.fillText(count, cardX + cardWidth - cardPad - ctx.measureText(count).width, lineY);
-    }
-    lineY += Math.round(16 * u);
-
-    const maxLines = Math.max(
-      1,
-      Math.floor((cardY + cardHeight - cardPad - lineY) / lineHeight),
-    );
-    ctx.font = `500 ${Math.round(19 * u)}px ${FONT}`;
-    if (items.length === 0) {
-      ctx.fillStyle = MUTED;
-      ctx.fillText('Nothing here.', textX, lineY + lineHeight - Math.round(8 * u));
-      return;
-    }
-    const overflow = items.length > maxLines;
-    const shown = overflow ? items.slice(0, Math.max(0, maxLines - 1)) : items;
-    shown.forEach((task, i) => {
-      const baseline = lineY + (i + 1) * lineHeight - Math.round(8 * u);
-      ctx.fillStyle = YELLOW;
-      ctx.beginPath();
-      ctx.arc(textX + Math.round(4 * u), baseline - Math.round(6 * u), Math.max(2, 3.5 * u), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = WHITE;
-      ctx.fillText(
-        truncate(ctx, task.title, innerWidth - Math.round(20 * u)),
-        textX + Math.round(20 * u),
-        baseline,
-      );
-    });
-    if (overflow) {
-      ctx.fillStyle = MUTED;
-      ctx.font = `500 ${Math.round(16 * u)}px ${FONT}`;
-      ctx.fillText(
-        `+${items.length - shown.length} more in YoloDay`,
-        textX + Math.round(20 * u),
-        lineY + (shown.length + 1) * lineHeight - Math.round(8 * u),
-      );
-    }
+    ctx.beginPath();
+    ctx.arc(textX + Math.round(4 * u), baseline - Math.round(6 * u), Math.max(2, 3.5 * u), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = WHITE;
+    ctx.fillText(truncate(ctx, task.title, colWidth - Math.round(22 * u)), textX + Math.round(22 * u), baseline);
   });
+  if (overflow) {
+    const i = shown.length;
+    const col = Math.floor(i / maxLines);
+    const row = i % maxLines;
+    const textX = cardX + cardPad + col * (colWidth + colGap);
+    ctx.fillStyle = MUTED;
+    ctx.font = `500 ${Math.round(16 * u)}px ${FONT}`;
+    ctx.fillText(
+      `+${open.length - shown.length} more in YoloDay`,
+      textX + Math.round(22 * u),
+      cardY + cardPad + (row + 1) * lineHeight - Math.round(10 * u),
+    );
+  }
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, 'image/png'),

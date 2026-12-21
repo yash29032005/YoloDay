@@ -1,13 +1,21 @@
 ---
+
 ---
 
-<header class="mx-auto flex max-w-5xl items-center justify-between px-6 py-6">
-  <a href="/" class="flex items-center gap-2 font-bold text-lg">
-    <img src="/duck.webp" alt="" class="h-9 w-9 rounded-full object-cover" />
-    YoloDay
-  </a>
-  <nav class="flex items-center gap-2 sm:gap-3">
-    <a href="/signin" class="rounded-full px-4 py-2.5 text-sm font-semibold text-white hover:bg-surface">Sign in</a>
-    <a href="/pricing" class="rounded-full bg-yellow px-5 py-2.5 text-sm font-semibold text-black">Pricing</a>
-  </nav>
+<header class="sticky top-0 z-40 border-b border-white/5 bg-black/85 backdrop-blur">
+  <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+    <a href="/" class="flex items-center gap-2.5 text-lg font-bold tracking-tight">
+      <img src="/duck.webp" alt="" class="h-9 w-9 rounded-full object-cover" />
+      YoloDay
+    </a>
+    <nav class="hidden items-center gap-7 text-sm font-medium text-white/70 md:flex" aria-label="Site">
+      <a href="/#features" class="transition hover:text-white">Features</a>
+      <a href="/#how" class="transition hover:text-white">How it works</a>
+      <a href="/#faq" class="transition hover:text-white">FAQ</a>
+    </nav>
+    <nav class="flex items-center gap-2 sm:gap-3" aria-label="Account">
+      <a href="/signin" class="rounded-full px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-surface">Sign in</a>
+      <a href="/pricing" class="rounded-full bg-yellow px-5 py-2.5 text-sm font-semibold text-black transition hover:brightness-105">Pricing</a>
+    </nav>
+  </div>
 </header>

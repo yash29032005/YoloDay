@@ -3,7 +3,10 @@
  * DATA_DIR with test secrets and exercises auth (legacy email code,
  * password signup/signin, code + link password reset, OAuth bounce
  * start/callback/session
- * polling) → entitlement → devices → tasks + realtime SSE stream
+ * polling) → entitlement → devices → tasks (canonical model +
+ * legacy box migration) + realtime SSE stream → integrations
+ * (status/connect/not-configured/callback page, encryption +
+ * mapper + dedupe unit checks)
  * (ready/tasks-updated/echo exclusion) → Razorpay verify/webhook
  * signatures → legacy profile API. A second instance without OAuth
  * env checks the 503 not-configured guards.
@@ -32,10 +35,20 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'yoloday-api-smoke-'));
 
 const API_PUBLIC_URL = 'https://api.yoloday.example';
 const env = { ...process.env };
+const INTEGRATION_ENV = [
+  'INTEGRATION_ENCRYPTION_KEY', 'GOOGLE_CALENDAR_CLIENT_ID', 'GOOGLE_CALENDAR_CLIENT_SECRET',
+  'JIRA_CLIENT_ID', 'JIRA_CLIENT_SECRET', 'JIRA_SLA_FIELD_ID',
+  'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'TEAMS_CLIENT_ID', 'TEAMS_CLIENT_SECRET',
+  'CONFLUENCE_CLIENT_ID', 'CONFLUENCE_CLIENT_SECRET', 'NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET',
+  'GITHUB_INTEGRATION_CLIENT_ID', 'GITHUB_INTEGRATION_CLIENT_SECRET',
+  'OUTLOOK_CLIENT_ID', 'OUTLOOK_CLIENT_SECRET',
+];
 for (const k of [
   'BREVO_API_KEY', 'EMAIL_FROM', 'RAZORPAY_KEY_ID', 'WEB_URL', 'API_PUBLIC_URL',
   'MONGO_URL', 'MONGODB_URI', 'DATABASE_URL', // smoke always uses JSON fallback
+  ...INTEGRATION_ENV,
 ]) delete env[k];
+const INT_KEY_HEX = '0123456789abcdef'.repeat(4); // 32 bytes hex
 Object.assign(env, {
   PORT: String(PORT),
   NODE_ENV: 'development',
@@ -48,6 +61,13 @@ Object.assign(env, {
   GITHUB_CLIENT_SECRET: 'dummy-github-client-secret',
   RAZORPAY_KEY_SECRET: RZP_SECRET,
   RAZORPAY_WEBHOOK_SECRET: WH_SECRET,
+  // Integrations: Google Calendar + Jira configured (dummy ids, no
+  // real provider calls); Slack/Teams/etc. deliberately unset.
+  INTEGRATION_ENCRYPTION_KEY: INT_KEY_HEX,
+  GOOGLE_CALENDAR_CLIENT_ID: 'dummy-gcal-client-id',
+  GOOGLE_CALENDAR_CLIENT_SECRET: 'dummy-gcal-client-secret',
+  JIRA_CLIENT_ID: 'dummy-jira-client-id',
+  JIRA_CLIENT_SECRET: 'dummy-jira-client-secret',
 });
 
 const server = spawn('node', ['dist/index.js'], { cwd: apiDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -149,6 +169,90 @@ async function login(email) {
 }
 
 try {
+  // Unit: encryption roundtrip, task migration, provider mappers,
+  // dedupe merge, result page — via the built modules.
+  const integrationsMod = await import('../dist/integrations.js');
+  const tasksMod = await import('../dist/tasks.js');
+  const pageMod = await import('../dist/resultPage.js');
+  const sampleTokens = {
+    accessToken: 'access-123', refreshToken: 'refresh-456',
+    expiresAt: null, scope: 'x', accountLabel: 'a@example.com',
+  };
+  const encrypted = integrationsMod.encryptTokens(sampleTokens, INT_KEY_HEX);
+  check('encryption ciphertext is v1 format, no plaintext token',
+    encrypted.startsWith('v1.') && !encrypted.includes('access-123'));
+  check('encryption roundtrip (hex key)',
+    integrationsMod.decryptTokens(encrypted, INT_KEY_HEX).accessToken === 'access-123');
+  const b64Key = Buffer.alloc(32, 7).toString('base64');
+  check('encryption roundtrip (base64 key)',
+    integrationsMod.decryptTokens(
+      integrationsMod.encryptTokens(sampleTokens, b64Key), b64Key,
+    ).refreshToken === 'refresh-456');
+  let wrongKeyThrew = false;
+  try { integrationsMod.decryptTokens(encrypted, Buffer.alloc(32, 9).toString('hex')); }
+  catch { wrongKeyThrew = true; }
+  check('decrypt with wrong key throws (GCM auth)', wrongKeyThrew);
+  check('missing/short encryption key rejected',
+    integrationsMod.parseEncryptionKey(undefined) === null &&
+    integrationsMod.parseEncryptionKey('abcd') === null &&
+    integrationsMod.parseEncryptionKey(INT_KEY_HEX)?.length === 32);
+  const legacy = tasksMod.normalizeTask(
+    { id: 'l1', title: 'Old task', box: 'important', done: false, updatedAt: 0 },
+    '2026-12-21',
+  );
+  check('legacy box migrates to tags:[box], date defaults, no box field',
+    legacy.tags.length === 1 && legacy.tags[0] === 'important' &&
+    legacy.date === '2026-12-21' && !('box' in legacy) &&
+    typeof legacy.createdAt === 'number');
+  const merged = tasksMod.mergeImportedTasks(
+    [{ id: 'jira:ABC-1', title: 'ABC-1: Old', done: true, date: '2026-12-21', tags: ['jira'], createdAt: 111, source: 'jira', externalId: 'ABC-1' }],
+    [
+      { id: 'jira:ABC-1', title: 'ABC-1: New', done: false, date: '2026-12-22', tags: ['jira', 'high'], createdAt: 222, source: 'jira', externalId: 'ABC-1' },
+      { id: 'jira:ABC-2', title: 'ABC-2: Fresh', done: false, date: '2026-12-21', tags: ['jira'], createdAt: 222, source: 'jira', externalId: 'ABC-2' },
+    ],
+  );
+  check('merge dedupes by source+externalId, keeps done/createdAt',
+    merged.counts.imported === 1 && merged.counts.updated === 1 && merged.counts.total === 2 &&
+    merged.tasks.length === 2 && merged.tasks[0].done === true &&
+    merged.tasks[0].createdAt === 111 && merged.tasks[0].title === 'ABC-1: New');
+  const calTask = integrationsMod.googleEventToTask(
+    { id: 'ev1', summary: 'Standup', status: 'confirmed' }, '2026-12-21',
+  );
+  check('google event -> calendar task today',
+    calTask.date === '2026-12-21' && calTask.tags[0] === 'calendar' &&
+    calTask.source === 'google-calendar' && calTask.externalId === 'ev1');
+  check('declined/cancelled google events skipped',
+    integrationsMod.googleEventToTask({ id: 'e2', status: 'cancelled' }, '2026-12-21') === null &&
+    integrationsMod.googleEventToTask(
+      { id: 'e3', summary: 'X', attendees: [{ self: true, responseStatus: 'declined' }] },
+      '2026-12-21',
+    ) === null);
+  const jiraTask = integrationsMod.jiraIssueToTask(
+    {
+      key: 'ABC-9',
+      fields: {
+        summary: 'Fix login', duedate: '2026-12-25',
+        priority: { name: 'High' },
+        customfield_10010: { ongoingCycle: { remainingTime: { millis: -1000 } } },
+      },
+    },
+    '2026-12-21',
+  );
+  check('jira issue -> task with due date, priority + sla-breached tags',
+    jiraTask.title === 'ABC-9: Fix login' && jiraTask.date === '2026-12-25' &&
+    jiraTask.tags.includes('jira') && jiraTask.tags.includes('high') &&
+    jiraTask.tags.includes('sla-breached') && jiraTask.externalId === 'ABC-9');
+  const jiraNoDue = integrationsMod.jiraIssueToTask(
+    { key: 'ABC-10', fields: { summary: 'No due', duedate: null } }, '2026-12-21',
+  );
+  check('jira issue without due date -> today', jiraNoDue.date === '2026-12-21');
+  const successPage = pageMod.resultPageHtml('Signed in', 'Signed in — you can close this tab.');
+  check('result page: YoloDay wordmark, theme colours, exact copy, no emoji',
+    successPage.includes('Yolo') && successPage.includes('#050505') &&
+    successPage.includes('#171717') && successPage.includes('#F7D774') &&
+    successPage.includes('Signed in — you can close this tab.') &&
+    !successPage.includes('🦆'));
+
   for (let i = 0; i < 50; i++) {
     try {
       const h = await call('GET', '/health');
@@ -177,6 +281,13 @@ try {
   check('/api/me user email', meA.json.user.email === 'a@example.com');
   const noAuth = await call('GET', '/api/me');
   check('/api/me without token 401', noAuth.status === 401);
+  const rename = await call('PUT', '/api/me', { token: tokenA, body: { name: '  Yash A  ' } });
+  check('PUT /api/me name updates (trimmed)',
+    rename.status === 200 && rename.json.user.name === 'Yash A', JSON.stringify(rename.json));
+  const meRenamed = await call('GET', '/api/me', { token: tokenA });
+  check('GET /api/me shows updated name', meRenamed.json.user.name === 'Yash A');
+  const renameBad = await call('PUT', '/api/me', { token: tokenA, body: { name: '   ' } });
+  check('PUT /api/me blank name 400', renameBad.status === 400 && renameBad.json.code === 'VALIDATION');
 
   // Devices: 1 mobile + 1 desktop, 409, replace
   const d1 = await call('POST', '/api/devices', { token: tokenA, body: { id: 'phone-1', platform: 'mobile', name: 'Pixel' } });
@@ -316,6 +427,107 @@ try {
     body: { tasks: [{ id: 't1', title: 'Ship YoloDay', done: true }], updatedAt: '2026-12-20T14:00:00.000Z', originDeviceId: 'lap-1' },
   });
   check('tasks PUT after stream close still ok', putAfterClose.status === 200 && putAfterClose.json.conflict === false);
+
+  // Canonical task model: legacy box migration + new-model roundtrip
+  const migPut = await call('PUT', '/api/tasks', {
+    token: tokenA,
+    body: {
+      updatedAt: '2026-12-20T15:00:00.000Z',
+      tasks: [
+        { id: 'legacy-1', title: 'Legacy box task', box: 'important', done: false, updatedAt: 0 },
+        { id: 'jira:ABC-1', title: 'ABC-1: Imported', done: false, date: '2026-12-25', tags: ['Jira', '#High'], createdAt: '2026-12-20T09:00:00.000Z', source: 'jira', externalId: 'ABC-1' },
+      ],
+    },
+  });
+  check('legacy + new-model tasks PUT accepted', migPut.status === 200 && migPut.json.conflict === false, JSON.stringify(migPut.json));
+  const migGet = await call('GET', '/api/tasks', { token: tokenA });
+  const migLegacy = migGet.json.tasks.find((t) => t.id === 'legacy-1');
+  const migJira = migGet.json.tasks.find((t) => t.id === 'jira:ABC-1');
+  check('stored legacy task migrated: tags:[important], date, createdAt number, no box',
+    migLegacy.tags.length === 1 && migLegacy.tags[0] === 'important' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(migLegacy.date) &&
+    typeof migLegacy.createdAt === 'number' && !('box' in migLegacy),
+    JSON.stringify(migLegacy));
+  check('new-model task preserved: date/tags normalized/source/externalId',
+    migJira.date === '2026-12-25' && migJira.tags.join(',') === 'jira,high' &&
+    migJira.source === 'jira' && migJira.externalId === 'ABC-1' &&
+    migJira.createdAt === Date.parse('2026-12-20T09:00:00.000Z'),
+    JSON.stringify(migJira));
+  const badTask = await call('PUT', '/api/tasks', {
+    token: tokenA,
+    body: { updatedAt: '2026-12-20T16:00:00.000Z', tasks: [{ id: 'x', done: false }] },
+  });
+  check('task without title 400 VALIDATION', badTask.status === 400 && badTask.json.code === 'VALIDATION');
+
+  // Integrations: status list, connect URLs, not-configured honesty
+  const intNoAuth = await call('GET', '/api/integrations');
+  check('integrations without token 401', intNoAuth.status === 401);
+  const intList = await call('GET', '/api/integrations', { token: tokenA });
+  const byProvider = Object.fromEntries(intList.json.integrations.map((i) => [i.provider, i]));
+  check('integrations list has all 8 providers + encryptionConfigured',
+    intList.status === 200 && intList.json.integrations.length === 8 &&
+    intList.json.encryptionConfigured === true, JSON.stringify(intList.json));
+  check('google-calendar configured, implemented, not_connected',
+    byProvider['google-calendar'].configured === true &&
+    byProvider['google-calendar'].implemented === true &&
+    byProvider['google-calendar'].status === 'not_connected' &&
+    byProvider['google-calendar'].connected === false);
+  check('jira configured + implemented; slack/teams/notion/github/outlook/confluence not_configured',
+    byProvider.jira.configured === true && byProvider.jira.implemented === true &&
+    ['slack', 'teams', 'confluence', 'notion', 'github', 'outlook'].every(
+      (id) => byProvider[id].status === 'not_configured' && byProvider[id].implemented === false,
+    ));
+  check('slack missingEnv names its client pair (key is set)',
+    byProvider.slack.missingEnv.includes('SLACK_CLIENT_ID') &&
+    byProvider.slack.missingEnv.includes('SLACK_CLIENT_SECRET') &&
+    !byProvider.slack.missingEnv.includes('INTEGRATION_ENCRYPTION_KEY'),
+    JSON.stringify(byProvider.slack));
+  const gcalConnect = await call('POST', '/api/integrations/google-calendar/connect', { token: tokenA, body: {} });
+  const gcalUrl = new URL(gcalConnect.json.authUrl ?? 'http://invalid');
+  check('google-calendar connect returns authUrl + redirectUri',
+    gcalConnect.status === 200 && gcalUrl.host === 'accounts.google.com' &&
+    gcalConnect.json.redirectUri === `${API_PUBLIC_URL}/api/integrations/google-calendar/callback` &&
+    gcalUrl.searchParams.get('redirect_uri') === gcalConnect.json.redirectUri &&
+    (gcalUrl.searchParams.get('scope') ?? '').includes('calendar.readonly') &&
+    gcalUrl.searchParams.get('access_type') === 'offline' &&
+    Boolean(gcalUrl.searchParams.get('state')),
+    JSON.stringify(gcalConnect.json));
+  const jiraConnect = await call('POST', '/api/integrations/jira/connect', { token: tokenA, body: {} });
+  const jiraUrl = new URL(jiraConnect.json.authUrl ?? 'http://invalid');
+  check('jira connect returns Atlassian authUrl with audience + scopes',
+    jiraConnect.status === 200 && jiraUrl.host === 'auth.atlassian.com' &&
+    jiraUrl.searchParams.get('audience') === 'api.atlassian.com' &&
+    (jiraUrl.searchParams.get('scope') ?? '').includes('read:jira-work') &&
+    jiraConnect.json.redirectUri === `${API_PUBLIC_URL}/api/integrations/jira/callback`,
+    JSON.stringify(jiraConnect.json));
+  const slackConnect = await call('POST', '/api/integrations/slack/connect', { token: tokenA, body: {} });
+  check('slack connect unconfigured 503 NOT_CONFIGURED + missingEnv',
+    slackConnect.status === 503 && slackConnect.json.code === 'NOT_CONFIGURED' &&
+    slackConnect.json.missingEnv.includes('SLACK_CLIENT_ID'), JSON.stringify(slackConnect.json));
+  const slackSync = await call('POST', '/api/integrations/slack/sync', { token: tokenA, body: {} });
+  check('slack sync unconfigured 503 NOT_CONFIGURED',
+    slackSync.status === 503 && slackSync.json.code === 'NOT_CONFIGURED');
+  const gcalSync = await call('POST', '/api/integrations/google-calendar/sync', { token: tokenA, body: {} });
+  check('google-calendar sync before connect 409 NOT_CONNECTED',
+    gcalSync.status === 409 && gcalSync.json.code === 'NOT_CONNECTED', JSON.stringify(gcalSync.json));
+  const unknownInt = await call('POST', '/api/integrations/myspace/connect', { token: tokenA, body: {} });
+  check('unknown provider 404 UNKNOWN_PROVIDER + list',
+    unknownInt.status === 404 && unknownInt.json.code === 'UNKNOWN_PROVIDER' &&
+    unknownInt.json.providers.includes('jira'));
+  const disconnect = await call('DELETE', '/api/integrations/google-calendar', { token: tokenA });
+  check('disconnect not-connected is idempotent ok',
+    disconnect.status === 200 && disconnect.json.ok === true &&
+    disconnect.json.integration.connected === false);
+  const intBadState = await call('GET', '/api/integrations/jira/callback?code=x&state=tampered.state', { redirect: 'manual' });
+  check('integration callback invalid state 400 branded HTML page',
+    intBadState.status === 400 && intBadState.text.includes('Connection failed') &&
+    intBadState.text.includes('Yolo') && intBadState.text.includes('close this tab') &&
+    (intBadState.headers.get('content-type') ?? '').includes('text/html'));
+  const intDenied = await call('GET',
+    `/api/integrations/google-calendar/callback?error=access_denied&state=${encodeURIComponent(gcalUrl.searchParams.get('state'))}`,
+    { redirect: 'manual' });
+  check('integration callback provider-denied 401 close-tab page',
+    intDenied.status === 401 && intDenied.text.includes('close this tab'));
 
   // Razorpay: order 503 without keys, verify signature grants lifetime
   const order = await call('POST', '/api/payments/razorpay/order', { token: tokenA, body: {} });
@@ -626,7 +838,7 @@ try {
   const BASE2 = `http://127.0.0.1:${PORT2}`;
   const dataDir2 = mkdtempSync(path.join(tmpdir(), 'yoloday-api-smoke2-'));
   const env2 = { ...env, PORT: String(PORT2), DATA_DIR: dataDir2 };
-  for (const k of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'API_PUBLIC_URL']) delete env2[k];
+  for (const k of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'API_PUBLIC_URL', ...INTEGRATION_ENV]) delete env2[k];
   const server2 = spawn('node', ['dist/index.js'], { cwd: apiDir, env: env2, stdio: ['ignore', 'pipe', 'pipe'] });
   server2.stdout.on('data', (d) => (serverLog += d));
   server2.stderr.on('data', (d) => (serverLog += d));
@@ -646,6 +858,26 @@ try {
     check('google start without env 503 JSON', gStart503.status === 503 && gStart503.json.code === 'GOOGLE_NOT_CONFIGURED');
     const ghStart503 = await call('GET', '/api/auth/github/start?platform=desktop', { base: BASE2, redirect: 'manual' });
     check('github start without env 503 JSON', ghStart503.status === 503 && ghStart503.json.code === 'GITHUB_NOT_CONFIGURED');
+    // Integrations with NO env at all: everything not_configured,
+    // connect/sync fail closed naming the missing vars incl. the key.
+    const req2 = await call('POST', '/api/auth/email/request', { base: BASE2, body: { email: 'int@example.com' } });
+    const ver2 = await call('POST', '/api/auth/email/verify', { base: BASE2, body: { email: 'int@example.com', code: req2.json.devCode } });
+    const intList2 = await call('GET', '/api/integrations', { base: BASE2, token: ver2.json.token });
+    check('no-env integrations all not_configured, encryptionConfigured=false',
+      intList2.json.encryptionConfigured === false &&
+      intList2.json.integrations.every((i) => i.status === 'not_configured' && i.configured === false),
+      JSON.stringify(intList2.json));
+    const gcal503 = await call('POST', '/api/integrations/google-calendar/connect', { base: BASE2, token: ver2.json.token, body: {} });
+    check('google-calendar connect no-env 503 + missingEnv incl. encryption key',
+      gcal503.status === 503 && gcal503.json.code === 'NOT_CONFIGURED' &&
+      gcal503.json.missingEnv.includes('GOOGLE_CALENDAR_CLIENT_ID') &&
+      gcal503.json.missingEnv.includes('GOOGLE_CALENDAR_CLIENT_SECRET') &&
+      gcal503.json.missingEnv.includes('INTEGRATION_ENCRYPTION_KEY'),
+      JSON.stringify(gcal503.json));
+    const jiraSync503 = await call('POST', '/api/integrations/jira/sync', { base: BASE2, token: ver2.json.token, body: {} });
+    check('jira sync no-env 503 NOT_CONFIGURED + missingEnv',
+      jiraSync503.status === 503 && jiraSync503.json.code === 'NOT_CONFIGURED' &&
+      jiraSync503.json.missingEnv.includes('JIRA_CLIENT_ID'));
   } finally {
     server2.kill('SIGTERM');
     rmSync(dataDir2, { recursive: true, force: true });

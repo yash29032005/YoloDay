@@ -40,7 +40,7 @@ Icons are the duck-peek on black — see `src-tauri/icons/README.md`.
 
 ## Desktop wallpaper
 
-Settings → **Desktop wallpaper**: renders today's open tasks (4 boxes, date,
+Settings → **Desktop wallpaper**: renders today's open tasks (by date, with
 duck) to a PNG at your screen resolution (capped at 2560×1600) and sets it
 as the desktop background. **Keep wallpaper updated** re-renders it
 (debounced) whenever tasks change — local edits and realtime updates from
@@ -89,7 +89,7 @@ Limits, honestly:
 ## YoloDay screensaver (Linux)
 
 Settings → **YoloDay screensaver** is YoloDay's own fullscreen overlay
-window: time, date, and today's open tasks grouped by box, sharp and
+window: time, date, and today's open tasks, sharp and
 readable, updated in realtime when tasks change on this computer or your
 phone. Toggle it on and pick an idle delay (1/5/10/15 minutes, default 5);
 **Preview screensaver** shows it immediately. Mouse move, key press, or
@@ -153,8 +153,13 @@ after every sign-in to confirm entitlement (401 logs out, offline keeps the
 cached session). The desktop registers itself via `POST /api/devices`
 (platform `desktop`; a 409 prompts to replace the other laptop). Tasks pull
 on login and push debounced (`GET`/`PUT /api/tasks`), with localStorage as
-the offline fallback. Today (4 boxes), Sync (integrations grid, OAuth coming
-soon), Settings (account email, desktop wallpaper, YoloDay
-screensaver overlay, logout). The duck-peek logo
+the offline fallback. Left menu: Today / Calendar / Settings. Tasks are
+{id,title,done,date,tags,createdAt,source?,externalId?} (legacy box migrates
+to a lowercase tag, missing date to today) with a Day/Week/Month calendar,
+drag-between-days in Week/Month, per-date add, and tags edited only in the
+task detail modal. Settings holds the profile (pencil edit via PUT /api/me),
+integrations (Google Calendar, Jira, Slack, Teams, Confluence, Notion,
+GitHub, Outlook via /api/integrations), desktop wallpaper, and the YoloDay
+screensaver overlay. The duck-peek logo
 (`src/assets/duck-peek3.png`) is used on login, paywall, sidebar, and the
 window/bundle icons.

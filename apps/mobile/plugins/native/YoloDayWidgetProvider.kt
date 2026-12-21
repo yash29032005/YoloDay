@@ -9,8 +9,8 @@ import android.content.Intent
 import android.widget.RemoteViews
 
 /**
- * Home-screen widget: YoloDay title, open count and the top open tasks
- * (grouped by box). Tapping anywhere opens the app. Tasks are read from the
+ * Home-screen widget: YoloDay title, open count and today's top open
+ * tasks as one flat list. Tapping anywhere opens the app. Tasks are read from the
  * SharedPreferences copy stored by YoloDayNative.updateWidget / setWallpaper.
  *
  * Note: tasks cannot be ticked from the widget — a tick here could not be
@@ -45,7 +45,14 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
         }
 
         private fun buildViews(context: Context): RemoteViews {
-            val day = YoloDayTasks.loadDay(context)
+            // The payload is shared with the screensaver; if the widget
+            // toggle is off, show nothing even though tasks are stored.
+            val config = YoloDayTasks.loadSyncConfig(context)
+            val day = if (config != null && !config.widget) {
+                YoloDayTasks.Day(emptyList(), null)
+            } else {
+                YoloDayTasks.loadDay(context)
+            }
             val tasks = day.tasks
             val open = YoloDayTasks.openCount(tasks)
             val views = RemoteViews(context.packageName, R.layout.yoloday_widget)
@@ -54,13 +61,21 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(
                 R.id.yoloday_widget_count,
                 when {
-                    tasks.isEmpty() -> "No tasks yet"
+                    config != null && !config.widget -> "Widget is off"
+                    tasks.isEmpty() && day.doneToday == 0 -> "No tasks yet"
                     open == 0 -> "All done"
                     open == 1 -> "1 open"
                     else -> "$open open"
                 },
             )
-            views.setTextViewText(R.id.yoloday_widget_tasks, tasksText(day))
+            views.setTextViewText(
+                R.id.yoloday_widget_tasks,
+                if (config != null && !config.widget) {
+                    "Turn the widget on in YoloDay Settings."
+                } else {
+                    tasksText(day)
+                },
+            )
 
             val launchIntent = context.packageManager
                 .getLaunchIntentForPackage(context.packageName)
@@ -80,33 +95,19 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
         }
 
         private fun tasksText(day: YoloDayTasks.Day): String {
-            val tasks = day.tasks
-            val groups = YoloDayTasks.openByBox(tasks, day.boxHeadings)
-            if (groups.isEmpty()) {
-                return if (tasks.isEmpty()) {
+            val open = YoloDayTasks.openToday(day.tasks)
+            if (open.isEmpty()) {
+                return if (day.tasks.isEmpty() && day.doneToday == 0) {
                     "Open YoloDay to add your first task."
                 } else {
                     "All done. Enjoy your day."
                 }
             }
             val lines = ArrayList<String>()
-            var shown = 0
-            var omitted = 0
-            for ((heading, boxTasks) in groups) {
-                if (shown >= MAX_TASK_LINES) {
-                    omitted += boxTasks.size
-                    continue
-                }
-                lines.add(heading.uppercase())
-                for (task in boxTasks) {
-                    if (shown >= MAX_TASK_LINES) {
-                        omitted++
-                    } else {
-                        lines.add("□  ${task.title}")
-                        shown++
-                    }
-                }
+            for (task in open.take(MAX_TASK_LINES)) {
+                lines.add("□  ${task.title}")
             }
+            val omitted = open.size - lines.size
             if (omitted > 0) lines.add("+$omitted more")
             return lines.joinToString("\n")
         }

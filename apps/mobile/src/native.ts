@@ -11,29 +11,35 @@ import { NativeModules, Platform } from 'react-native';
  *   NativeModules.YoloDayNative.clearSyncConfig(): Promise<any>
  *   NativeModules.YoloDayNative.requestBackgroundSync(): Promise<any>
  * where target is 'lock' | 'home' | 'both' and tasksJson is
- *   JSON.stringify({ dateLabel, boxes: [{ name, tasks: [string] }] })
- * with open (not done) tasks only.
+ *   JSON.stringify({ dateLabel, date: 'YYYY-MM-DD', tasks: [string],
+ *                    doneToday: number })
+ * with today's open (not done) tasks only, sorted by creation time;
+ * doneToday lets the native side tell "all done" from "nothing yet".
+ * There are no box headings: the lock surfaces show one flat day list.
+ * (The Kotlin side still parses the legacy boxes payload so a stored
+ * payload from an older build renders — flattened — until the next sync.)
  *
  * The module only exists in a YoloDay dev/production build. In Expo Go
  * (or on iOS/web) every call resolves to { ok: false, code: 'unavailable' }
  * instead of throwing, so callers can show an honest fallback message.
  */
 
-export type BoxId = 'now' | 'important' | 'later' | 'someday';
 export type WallpaperTarget = 'lock' | 'home' | 'both';
 
 /** The subset of App.tsx's Task shape the native payload needs. */
 export interface NativeTask {
   title: string;
-  box: BoxId;
   done: boolean;
+  /** 'YYYY-MM-DD' the task belongs to. */
+  date: string;
+  createdAt: number;
 }
 
 export interface NativePayloadOptions {
   /** e.g. "Monday, 21 December". Defaults to today, en-IN. */
   dateLabel?: string;
-  /** Localized box names, e.g. STRINGS[lang].boxes. Defaults to English. */
-  boxNames?: Record<BoxId, string>;
+  /** 'YYYY-MM-DD' the payload is for. Defaults to today (local). */
+  date?: string;
 }
 
 export interface NativeResult {
@@ -47,14 +53,11 @@ export interface NativeResult {
 export const NATIVE_UNAVAILABLE_MESSAGE =
   'Needs YoloDay dev/production build — not available in Expo Go';
 
-const BOX_IDS: BoxId[] = ['now', 'important', 'later', 'someday'];
-
-const DEFAULT_BOX_NAMES: Record<BoxId, string> = {
-  now: 'Now',
-  important: 'Important',
-  later: 'Later',
-  someday: 'Someday',
-};
+/** Local 'YYYY-MM-DD' for a Date (never UTC: the day is the user's day). */
+export function localDateKey(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 interface YoloDayNativeModule {
   setWallpaper(tasksJson: string, target: WallpaperTarget): Promise<unknown>;
@@ -70,8 +73,11 @@ interface YoloDayNativeModule {
 /**
  * Credentials + toggles the native WorkManager worker needs to pull tasks
  * and refresh wallpaper/widget/screensaver while the JS process is
- * suspended or killed. Written on login/entitlement/toggle change,
- * cleared on logout. Token stays in app-private native prefs.
+ * suspended or killed. Written on login/entitlement/toggle change and
+ * re-written on every app start/foreground while signed in (so a config
+ * the worker cleared after a 401, or one lost to a reinstall, is restored
+ * without waiting for a toggle flip); cleared on logout. Token stays in
+ * app-private native prefs.
  */
 export interface BackgroundSyncConfig {
   token: string;
@@ -81,7 +87,6 @@ export interface BackgroundSyncConfig {
   widget: boolean;
   screensaver: boolean;
   lang: string;
-  boxNames: Record<BoxId, string>;
 }
 
 function nativeModule(): YoloDayNativeModule | null {
@@ -99,15 +104,16 @@ export function isNativeAvailable(): boolean {
 }
 
 /**
- * Build the contract payload: all four boxes in fixed order, open tasks
- * only, titles in the order given. Empty boxes are kept (tasks: []) so the
- * native side can tell "box empty" from "box missing" and skip rendering it.
+ * Build the contract payload: one flat list of the given day's open tasks,
+ * oldest first. The `date` stamp lets the native side tell a stale stored
+ * payload (yesterday's, read after midnight before the worker runs) from
+ * today's, instead of showing yesterday's tasks as today's.
  */
 export function buildTasksPayload(
   tasks: NativeTask[],
   options: NativePayloadOptions = {},
-): { dateLabel: string; boxes: { name: string; tasks: string[] }[] } {
-  const names = options.boxNames ?? DEFAULT_BOX_NAMES;
+): { dateLabel: string; date: string; tasks: string[]; doneToday: number } {
+  const date = options.date ?? localDateKey();
   const dateLabel =
     options.dateLabel ??
     new Date().toLocaleDateString('en-IN', {
@@ -117,12 +123,12 @@ export function buildTasksPayload(
     });
   return {
     dateLabel,
-    boxes: BOX_IDS.map((id) => ({
-      name: names[id],
-      tasks: tasks
-        .filter((task) => task.box === id && !task.done && task.title.trim().length > 0)
-        .map((task) => task.title.trim()),
-    })),
+    date,
+    doneToday: tasks.filter((task) => task.date === date && task.done).length,
+    tasks: tasks
+      .filter((task) => task.date === date && !task.done && task.title.trim().length > 0)
+      .sort((a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title))
+      .map((task) => task.title.trim()),
   };
 }
 
@@ -172,7 +178,7 @@ export function setLockScreenWallpaper(
   return setWallpaper(tasks, 'lock', options);
 }
 
-/** Refresh the home-screen widget with the current open tasks. */
+/** Refresh the home-screen widget with today's open tasks. */
 export function updateWidget(
   tasks: NativeTask[],
   options: NativePayloadOptions = {},
@@ -198,8 +204,9 @@ export function openScreensaverSettings(): Promise<NativeResult> {
 
 /**
  * Store background-sync config natively and arm WorkManager (15-min
- * periodic + one immediate pull). Resolves unavailable in Expo Go / old
- * builds; foreground SSE sync keeps working either way.
+ * periodic + one immediate pull when the config actually changed).
+ * Resolves unavailable in Expo Go / old builds; foreground SSE sync keeps
+ * working either way.
  */
 export function setBackgroundSyncConfig(
   config: BackgroundSyncConfig,
@@ -211,7 +218,7 @@ export function setBackgroundSyncConfig(
   return callNative((m) => m.setSyncConfig!(JSON.stringify(config)));
 }
 
-/** Logout: drop native credentials and cancel background work. */
+/** Logout: drop native credentials/tasks and cancel background work. */
 export function clearBackgroundSyncConfig(): Promise<NativeResult> {
   const mod = nativeModule();
   if (!mod || typeof mod.clearSyncConfig !== 'function') {

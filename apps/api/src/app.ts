@@ -35,10 +35,13 @@ import {
   Device,
   DevicePlatform,
   Language,
+  IntegrationRecord,
+  loadIntegrations,
   loadOrders,
   loadTasks,
   loadUsers,
   publicUser,
+  saveIntegrations,
   saveOrders,
   saveTasks,
   saveUsers,
@@ -47,6 +50,31 @@ import {
   User,
 } from './store';
 import { databaseStatus } from './db';
+import { sendResultPage } from './resultPage';
+import {
+  mergeImportedTasks,
+  normalizeTasks,
+  Task,
+  todayInTimezone,
+} from './tasks';
+import {
+  buildAuthorizeUrl,
+  decryptTokens,
+  encryptTokens,
+  encryptionConfigured,
+  ensureFreshTokens,
+  exchangeIntegrationCode,
+  fetchGoogleCalendarTasks,
+  fetchJiraTasks,
+  INTEGRATION_PROVIDERS,
+  INTEGRATION_STATE_TTL_MS,
+  IntegrationError,
+  IntegrationProvider,
+  missingEnvFor,
+  parseIntegrationState,
+  resolveProvider,
+  signIntegrationState,
+} from './integrations';
 
 export {
   verifyRazorpayCheckoutSignature,
@@ -427,31 +455,9 @@ function webBaseUrl(): string {
   return DEFAULT_WEB_URL;
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
-  );
-}
-
-/** Simple black/yellow page shown in the browser after OAuth. */
+/** Professional black/light-yellow page shown after OAuth (resultPage.ts). */
 function oauthResultPage(res: Response, status: number, title: string, message: string) {
-  return res
-    .status(status)
-    .type('html')
-    .send(
-      '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-        '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-        `<title>${escapeHtml(title)} — YoloDay</title></head>` +
-        '<body style="margin:0;min-height:100vh;display:flex;align-items:center;' +
-        'justify-content:center;background:#0A0A0A;color:#F7D774;' +
-        'font-family:system-ui,-apple-system,sans-serif;text-align:center">' +
-        '<main style="background:#1C1C1C;border-radius:16px;padding:40px 32px;margin:16px">' +
-        '<div style="font-size:48px" aria-hidden="true">🦆</div>' +
-        `<h1 style="margin:16px 0 8px;font-size:24px">${escapeHtml(title)}</h1>` +
-        `<p style="margin:0;color:#F7D774;opacity:.85">${escapeHtml(message)}</p>` +
-        '</main></body></html>',
-    );
+  return sendResultPage(res, status, title, message);
 }
 
 /** Error with an HTTP status + API error code, for provider exchanges. */
@@ -614,6 +620,12 @@ app.get('/health', (_req, res) => {
       github: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
     },
     payments: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+    integrations: {
+      encryption: encryptionConfigured(),
+      configured: INTEGRATION_PROVIDERS.filter(
+        (provider) => missingEnvFor(provider).length === 0,
+      ).map((provider) => provider.id),
+    },
   });
 });
 
@@ -1373,7 +1385,7 @@ function oauthCallbackHandler(provider: OAuthProvider) {
         res,
         200,
         'Signed in',
-        'Signed in — you can close this tab and return to YoloDay.',
+        'Signed in — you can close this tab.',
       );
     } catch (err) {
       return next(err);
@@ -1603,7 +1615,7 @@ function writeSseEvent(res: Response, event: string, data: unknown): boolean {
 function broadcastTasksUpdated(
   userId: string,
   payload: {
-    tasks: unknown[];
+    tasks: Task[];
     updatedAt: string;
     originDeviceId: string | null;
     originConnectionId: string | null;
@@ -1721,12 +1733,16 @@ app.get(
 
 app.get('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
   try {
+    const user = req.user as User;
     const all = await loadTasks();
-    const record = all[(req.user as User).id];
-    return res.json({
-      tasks: record?.tasks ?? [],
-      updatedAt: record?.updatedAt ?? null,
-    });
+    const record = all[user.id];
+    // Normalize on read: legacy stored tasks ({box}, no date/tags)
+    // are migrated to the canonical model in the response.
+    const { tasks } = normalizeTasks(
+      Array.isArray(record?.tasks) ? record.tasks : [],
+      todayInTimezone(user.timezone),
+    );
+    return res.json({ tasks, updatedAt: record?.updatedAt ?? null });
   } catch (err) {
     return next(err);
   }
@@ -1741,6 +1757,21 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
     }
     if (body.tasks.length > 5000 || !body.tasks.every((t) => isPlainObject(t))) {
       return fail(res, 400, 'VALIDATION', 'tasks must be an array of task objects (max 5000).');
+    }
+    // Canonical model {id,title,done,date,tags,createdAt,source?,
+    // externalId?}; legacy box migrates to tags:[box], missing date
+    // becomes today (user timezone), unknown fields are dropped.
+    const { tasks: normalizedTasks, invalidIndex } = normalizeTasks(
+      body.tasks,
+      todayInTimezone(user.timezone),
+    );
+    if (invalidIndex !== -1) {
+      return fail(
+        res,
+        400,
+        'VALIDATION',
+        `tasks[${invalidIndex}].title is required (non-empty string).`,
+      );
     }
     let updatedAt = new Date().toISOString();
     if (body.updatedAt !== undefined) {
@@ -1762,24 +1793,406 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
     if (stored && Date.parse(updatedAt) < Date.parse(stored.updatedAt)) {
       // Stale write: keep the newer stored copy and tell the client.
       // No broadcast — nothing changed.
-      return res.json({ tasks: stored.tasks, updatedAt: stored.updatedAt, conflict: true });
+      const { tasks: storedTasks } = normalizeTasks(
+        Array.isArray(stored.tasks) ? stored.tasks : [],
+        todayInTimezone(user.timezone),
+      );
+      return res.json({ tasks: storedTasks, updatedAt: stored.updatedAt, conflict: true });
     }
-    all[user.id] = { tasks: body.tasks, updatedAt };
+    all[user.id] = { tasks: normalizedTasks, updatedAt };
     // Broadcast BEFORE the Mongo write: realtime clients (wallpaper,
     // screensaver, other device) must not wait on database latency.
     // Cache already holds the new state; persistence follows immediately.
     broadcastTasksUpdated(user.id, {
-      tasks: body.tasks,
+      tasks: normalizedTasks,
       updatedAt,
       originDeviceId,
       originConnectionId,
     });
     await saveTasks();
-    return res.json({ tasks: body.tasks, updatedAt, conflict: false });
+    return res.json({ tasks: normalizedTasks, updatedAt, conflict: false });
   } catch (err) {
     return next(err);
   }
 });
+
+
+// --- Sync integrations (Google Calendar / Jira sync; Slack, Teams,
+// Confluence, Notion, GitHub, Outlook registered connect-only) ---
+// See integrations.ts for the framework, encryption and provider
+// registry, README for per-provider app creation + redirect URIs.
+
+function integrationCallbackUrl(req: Request, provider: IntegrationProvider): string {
+  return `${apiPublicUrl(req)}/api/integrations/${provider.id}/callback`;
+}
+
+function integrationStatus(
+  provider: IntegrationProvider,
+  record: IntegrationRecord | undefined,
+) {
+  const missingEnv = missingEnvFor(provider);
+  const configured = missingEnv.length === 0;
+  return {
+    provider: provider.id,
+    id: provider.id,
+    name: provider.name,
+    configured,
+    connected: Boolean(record),
+    /** Sync imports tasks (Google Calendar, Jira); others connect-only. */
+    implemented: provider.syncImplemented,
+    syncImplemented: provider.syncImplemented,
+    status: record ? 'connected' : configured ? 'not_connected' : 'not_configured',
+    missingEnv,
+    accountLabel: record?.accountLabel ?? null,
+    connectedAt: record?.connectedAt ?? null,
+    lastSyncAt: record?.lastSyncAt ?? null,
+    lastSyncError: record?.lastSyncError ?? null,
+  };
+}
+
+function integrationNotConfigured(res: Response, provider: IntegrationProvider) {
+  const missingEnv = missingEnvFor(provider);
+  return res.status(503).json({
+    error:
+      `${provider.name} integration is not configured. ` +
+      `Set ${missingEnv.join(', ')} on the API service (see README).`,
+    code: 'NOT_CONFIGURED',
+    provider: provider.id,
+    missingEnv,
+  });
+}
+
+function unknownProvider(res: Response) {
+  return res.status(404).json({
+    error: 'Unknown integration provider.',
+    code: 'UNKNOWN_PROVIDER',
+    providers: INTEGRATION_PROVIDERS.map((provider) => provider.id),
+  });
+}
+
+async function userIntegrationRecord(
+  userId: string,
+  provider: IntegrationProvider,
+): Promise<IntegrationRecord | undefined> {
+  const records = await loadIntegrations();
+  return records.find((r) => r.userId === userId && r.provider === provider.id);
+}
+
+app.get('/api/integrations', requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const user = req.user as User;
+    const records = await loadIntegrations();
+    return res.json({
+      encryptionConfigured: encryptionConfigured(),
+      integrations: INTEGRATION_PROVIDERS.map((provider) =>
+        integrationStatus(
+          provider,
+          records.find((r) => r.userId === user.id && r.provider === provider.id),
+        ),
+      ),
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.post(
+  '/api/integrations/:provider/connect',
+  requireAuth,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const provider = resolveProvider(req.params.provider);
+      if (!provider) return unknownProvider(res);
+      // Fail closed: no provider credentials or no encryption key
+      // means no connect flow at all (tokens are never plaintext).
+      if (missingEnvFor(provider).length) return integrationNotConfigured(res, provider);
+      const secret = getJwtSecret();
+      if (!secret) {
+        return fail(res, 503, 'AUTH_NOT_CONFIGURED', 'JWT_SECRET is not configured.');
+      }
+      const user = req.user as User;
+      const state = signIntegrationState({ userId: user.id, provider: provider.id }, secret);
+      const redirectUri = integrationCallbackUrl(req, provider);
+      return res.json({
+        provider: provider.id,
+        authUrl: buildAuthorizeUrl(provider, redirectUri, state),
+        redirectUri,
+        expiresInSeconds: INTEGRATION_STATE_TTL_MS / 1000,
+      });
+    } catch (err) {
+      if (err instanceof IntegrationError) return fail(res, err.status, err.code, err.message);
+      return next(err);
+    }
+  },
+);
+
+app.get('/api/integrations/:provider/callback', async (req, res, next) => {
+  try {
+    const provider = resolveProvider(req.params.provider);
+    if (!provider) {
+      return oauthResultPage(res, 404, 'Connection failed', 'Unknown integration provider.');
+    }
+    const secret = getJwtSecret();
+    if (!secret) {
+      return oauthResultPage(res, 503, 'Connection unavailable', 'Auth is not configured.');
+    }
+    const stateParam = typeof req.query.state === 'string' ? req.query.state : '';
+    const state = stateParam ? parseIntegrationState(stateParam, secret) : null;
+    if (!state || state.provider !== provider.id) {
+      return oauthResultPage(
+        res,
+        400,
+        'Connection failed',
+        'This connection link is invalid or expired. You can close this tab and try again in YoloDay.',
+      );
+    }
+    const providerError = typeof req.query.error === 'string' ? req.query.error : '';
+    if (providerError) {
+      return oauthResultPage(
+        res,
+        401,
+        'Connection failed',
+        `${provider.name} connection was cancelled or denied. You can close this tab and try again in YoloDay.`,
+      );
+    }
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    if (!code) {
+      return oauthResultPage(
+        res,
+        400,
+        'Connection failed',
+        'Missing authorization code. You can close this tab and try again in YoloDay.',
+      );
+    }
+    if (missingEnvFor(provider).length) {
+      return oauthResultPage(
+        res,
+        503,
+        'Connection unavailable',
+        `${provider.name} integration is not configured on the server. You can close this tab.`,
+      );
+    }
+    const users = await loadUsers();
+    if (!users.some((u) => u.id === state.userId)) {
+      return oauthResultPage(
+        res,
+        400,
+        'Connection failed',
+        'This account no longer exists. You can close this tab.',
+      );
+    }
+    let encryptedTokens: string;
+    let accountLabel: string | null;
+    try {
+      const tokens = await exchangeIntegrationCode(
+        provider,
+        code,
+        integrationCallbackUrl(req, provider),
+      );
+      encryptedTokens = encryptTokens(tokens); // throws without a valid key
+      accountLabel = tokens.accountLabel;
+    } catch (err) {
+      if (err instanceof IntegrationError) {
+        return oauthResultPage(res, err.status, 'Connection failed', err.message);
+      }
+      console.error(err);
+      return oauthResultPage(
+        res,
+        502,
+        'Connection failed',
+        `Could not connect ${provider.name}. You can close this tab and try again in YoloDay.`,
+      );
+    }
+    const records = await loadIntegrations();
+    const now = new Date().toISOString();
+    const existing = records.find(
+      (r) => r.userId === state.userId && r.provider === provider.id,
+    );
+    if (existing) {
+      existing.encryptedTokens = encryptedTokens;
+      existing.accountLabel = accountLabel;
+      existing.updatedAt = now;
+      existing.lastSyncError = null;
+    } else {
+      records.push({
+        id: `${state.userId}:${provider.id}`,
+        userId: state.userId,
+        provider: provider.id,
+        encryptedTokens,
+        accountLabel,
+        connectedAt: now,
+        updatedAt: now,
+        lastSyncAt: null,
+        lastSyncError: null,
+      });
+    }
+    await saveIntegrations();
+    return oauthResultPage(
+      res,
+      200,
+      'Connected',
+      `${provider.name} connected — you can close this tab.`,
+    );
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.delete(
+  '/api/integrations/:provider',
+  requireAuth,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const provider = resolveProvider(req.params.provider);
+      if (!provider) return unknownProvider(res);
+      const user = req.user as User;
+      const records = await loadIntegrations();
+      const kept = records.filter(
+        (r) => !(r.userId === user.id && r.provider === provider.id),
+      );
+      if (kept.length !== records.length) {
+        records.length = 0;
+        records.push(...kept);
+        await saveIntegrations();
+      }
+      // Idempotent: disconnecting a not-connected provider is a no-op.
+      // Already-imported tasks are kept (they are the user's tasks now).
+      return res.json({
+        ok: true,
+        integration: integrationStatus(provider, undefined),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+app.post(
+  '/api/integrations/:provider/sync',
+  requireAuth,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const provider = resolveProvider(req.params.provider);
+      if (!provider) return unknownProvider(res);
+      if (missingEnvFor(provider).length) return integrationNotConfigured(res, provider);
+      if (!provider.syncImplemented) {
+        return res.status(501).json({
+          error: `${provider.name} sync is not implemented yet. Connecting stores the account, but no items are imported.`,
+          code: 'NOT_IMPLEMENTED',
+          provider: provider.id,
+        });
+      }
+      const user = req.user as User;
+      const record = await userIntegrationRecord(user.id, provider);
+      if (!record) {
+        return res.status(409).json({
+          error: `${provider.name} is not connected. Connect it first, then sync.`,
+          code: 'NOT_CONNECTED',
+          provider: provider.id,
+        });
+      }
+      let tokens;
+      try {
+        tokens = decryptTokens(record.encryptedTokens);
+      } catch (err) {
+        console.error(err);
+        return fail(
+          res,
+          500,
+          'INTEGRATION_TOKEN_INVALID',
+          `${provider.name} connection could not be read (encryption key changed?). Disconnect and reconnect ${provider.name}.`,
+        );
+      }
+
+      const persistTokens = async (fresh: typeof tokens) => {
+        record.encryptedTokens = encryptTokens(fresh);
+        record.accountLabel = fresh.accountLabel;
+        record.updatedAt = new Date().toISOString();
+        await saveIntegrations();
+      };
+      const fetchImported = (accessToken: string, cloudId?: string | null) =>
+        provider.id === 'google-calendar'
+          ? fetchGoogleCalendarTasks(accessToken, user.timezone)
+          : fetchJiraTasks(accessToken, cloudId, user.timezone);
+
+      let imported: Task[];
+      try {
+        let fresh = await ensureFreshTokens(provider, tokens);
+        if (fresh.changed) await persistTokens(fresh.tokens);
+        try {
+          imported = await fetchImported(fresh.tokens.accessToken, fresh.tokens.cloudId);
+        } catch (err) {
+          if (
+            err instanceof IntegrationError &&
+            err.code === 'INTEGRATION_EXPIRED' &&
+            fresh.tokens.refreshToken
+          ) {
+            fresh = await ensureFreshTokens(provider, fresh.tokens, true);
+            if (fresh.changed) await persistTokens(fresh.tokens);
+            imported = await fetchImported(fresh.tokens.accessToken, fresh.tokens.cloudId);
+          } else {
+            throw err;
+          }
+        }
+      } catch (err) {
+        if (err instanceof IntegrationError) {
+          record.lastSyncError = err.message;
+          record.updatedAt = new Date().toISOString();
+          await saveIntegrations().catch(() => undefined);
+          return res.status(err.status).json({
+            error: err.message,
+            code: err.code,
+            provider: provider.id,
+          });
+        }
+        throw err;
+      }
+
+      const all = await loadTasks();
+      const stored = all[user.id];
+      const today = todayInTimezone(user.timezone);
+      const { tasks: existing } = normalizeTasks(
+        Array.isArray(stored?.tasks) ? stored.tasks : [],
+        today,
+      );
+      const { tasks, counts } = mergeImportedTasks(existing, imported);
+      // Newer than any stored client write so last-write-wins clients
+      // (and the SSE broadcast) apply the imported state.
+      const updatedAt = new Date(
+        Math.max(Date.now(), (stored ? Date.parse(stored.updatedAt) : 0) + 1),
+      ).toISOString();
+      all[user.id] = { tasks, updatedAt };
+      broadcastTasksUpdated(user.id, {
+        tasks,
+        updatedAt,
+        originDeviceId: null,
+        originConnectionId: null,
+      });
+      await saveTasks();
+
+      const now = new Date().toISOString();
+      record.lastSyncAt = now;
+      record.lastSyncError = null;
+      record.updatedAt = now;
+      await saveIntegrations();
+
+      return res.json({
+        ok: true,
+        provider: provider.id,
+        imported: counts.imported,
+        updated: counts.updated,
+        skipped: counts.skipped,
+        total: counts.total,
+        counts,
+        tasks,
+        updatedAt,
+        lastSyncAt: now,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
 
 // --- Razorpay payments (₹99 lifetime) ---
 

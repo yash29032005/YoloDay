@@ -10,6 +10,8 @@ import { getDb, mongoConfigured } from './db';
  *   users.json   — accounts (auth identity + profile + entitlement + devices)
  *   tasks.json   — per-user task sync payloads { [userId]: { tasks, updatedAt } }
  *   orders.json  — Razorpay orders / claimed payments
+ *   integrations.json — per-user provider connections (tokens are
+ *                       AES-256-GCM encrypted; see integrations.ts)
  *
  * Route handlers keep the load/save cache API: records are loaded
  * once into memory and every save writes the full set back (upserts +
@@ -134,6 +136,22 @@ const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const LEGACY_PROFILES_FILE = path.join(DATA_DIR, 'profiles.json');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
+const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations.json');
+
+/** One provider connection. `encryptedTokens` is AES-256-GCM
+ * ciphertext (integrations.ts) — never plaintext, never returned. */
+export interface IntegrationRecord {
+  /** `${userId}:${provider}` */
+  id: string;
+  userId: string;
+  provider: string;
+  encryptedTokens: string;
+  accountLabel: string | null;
+  connectedAt: string;
+  updatedAt: string;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
+}
 
 /** Public view — never includes token/password material. */
 export function publicUser(u: User) {
@@ -379,6 +397,26 @@ const ordersStore = new CollectionStore<OrderRecord[]>(
   },
 );
 
+const integrationsStore = new CollectionStore<IntegrationRecord[]>(
+  INTEGRATIONS_FILE,
+  async () => [],
+  (parsed) => (Array.isArray(parsed) ? parsed : []),
+  {
+    fromMongo: async () => {
+      const db = await getDb();
+      if (!db) return [];
+      const docs = await db.collection('integrations').find({}).toArray();
+      return docs.map((doc) => {
+        const { _id, ...rest } = doc as any;
+        return { id: rest.id ?? String(_id), ...rest } as IntegrationRecord;
+      });
+    },
+    toMongo: (records) => syncIdCollection('integrations', records),
+  },
+);
+
+export const loadIntegrations = () => integrationsStore.load();
+export const saveIntegrations = () => integrationsStore.save();
 export const loadUsers = () => usersStore.load();
 export const saveUsers = () => usersStore.save();
 export const loadTasks = () => tasksStore.load();

@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
 
 // Build-time public config (Astro exposes PUBLIC_* to the browser).
 // PUBLIC_API_URL overrides the production API default in
@@ -11,20 +12,21 @@ import SiteHeader from '../components/SiteHeader.astro';
 const razorpayKeyId = import.meta.env.PUBLIC_RAZORPAY_KEY_ID ?? '';
 
 const features = [
-  'Today’s tasks on your lock screen, widget & screensaver',
-  'Notes and calendar strip for the day',
-  'Sync across your devices',
-  'English / Hindi',
+  'Lock screen wallpaper, widget & screensaver',
+  'Day / Week / Month calendar with tags',
+  'Realtime sync — 1 mobile + 1 laptop',
+  'Linux desktop wallpaper & screensaver',
+  'Integrations via app Settings (Google Calendar, Jira & more)',
 ];
 ---
 
 <Layout title="YoloDay pricing — ₹99 lifetime">
   <SiteHeader />
 
-  <main class="mx-auto max-w-5xl px-6 pb-20">
+  <main class="mx-auto max-w-6xl px-6 pb-20">
     <section class="mx-auto max-w-xl pt-10 text-center sm:pt-16">
-      <p class="text-sm font-semibold uppercase tracking-widest text-yellow">Pricing</p>
-      <p class="mt-4 text-6xl font-bold">₹99 <span class="text-xl font-medium opacity-70">once</span></p>
+      <p class="text-xs font-semibold uppercase tracking-[0.2em] text-yellow">Pricing</p>
+      <p class="mt-4 text-6xl font-bold tracking-tight">₹99 <span class="text-xl font-medium text-white/60">once</span></p>
       <p class="mt-4 opacity-70">
         Lifetime, on your account. 1 mobile + 1 laptop.<br />
         Pay first — no trial, no subscription.
@@ -32,14 +34,19 @@ const features = [
     </section>
 
     <section class="mx-auto mt-12 grid max-w-3xl gap-4 sm:grid-cols-2">
-      <div class="rounded-3xl bg-surface p-7">
+      <div class="rounded-3xl border border-white/5 bg-surface p-7">
         <h2 class="font-bold">Included</h2>
-        <ul class="mt-4 space-y-3 text-sm opacity-80">
-          {features.map((f) => <li>— {f}</li>)}
+        <ul class="mt-4 space-y-3.5 text-sm text-white/85">
+          {features.map((f) => (
+            <li class="flex items-start gap-3">
+              <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-yellow text-[10px] font-bold text-black" aria-hidden="true">✓</span>
+              {f}
+            </li>
+          ))}
         </ul>
       </div>
 
-      <div id="checkout" class="rounded-3xl bg-surface p-7" data-razorpay-key-id={razorpayKeyId}>
+      <div id="checkout" class="rounded-3xl border border-white/5 bg-surface p-7" data-razorpay-key-id={razorpayKeyId}>
         <!-- Signed out: sign in / create account, then come back here -->
         <div id="step-auth">
           <h2 class="font-bold">Unlock lifetime</h2>
@@ -48,13 +55,13 @@ const features = [
           </p>
           <a
             href="/signin?next=/pricing"
-            class="mt-5 block rounded-full bg-yellow px-6 py-3.5 text-center font-semibold text-black"
+            class="mt-5 block rounded-full bg-yellow px-6 py-3.5 text-center font-semibold text-black transition hover:brightness-105"
           >
             Sign in
           </a>
           <a
             href="/create-account?next=/pricing"
-            class="mt-3 block rounded-full border border-white/15 bg-black px-6 py-3.5 text-center font-semibold text-white"
+            class="mt-3 block rounded-full border border-white/15 bg-black px-6 py-3.5 text-center font-semibold text-white transition hover:border-white/30"
           >
             Create account
           </a>
@@ -73,7 +80,7 @@ const features = [
             Signed in as <span id="pay-email" class="text-white"></span>.
             ₹99 unlocks 1 mobile + 1 laptop on this account.
           </p>
-          <button id="pay" class="mt-5 w-full rounded-full bg-yellow px-6 py-3.5 font-semibold text-black">
+          <button id="pay" class="mt-5 w-full rounded-full bg-yellow px-6 py-3.5 font-semibold text-black transition hover:brightness-105 disabled:cursor-not-allowed">
             Pay ₹99 with Razorpay
           </button>
           <p class="mt-3 text-center text-xs opacity-50">UPI, cards &amp; netbanking via Razorpay.</p>
@@ -96,9 +103,7 @@ const features = [
     </section>
   </main>
 
-  <footer class="border-t border-yellow/15 py-8 text-center text-sm opacity-60">
-    YoloDay · Made in India
-  </footer>
+  <SiteFooter />
 </Layout>
 
 <script>

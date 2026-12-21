@@ -59,7 +59,7 @@ object YoloDayWallpaper {
 
 // ---------------------------------------------------------------------
 // Wallpaper rendering: black background, top ~35% left empty for the
-// lock-screen clock, then date + open tasks grouped by box.
+// lock-screen clock, then date + today's open tasks as one flat list.
 // ---------------------------------------------------------------------
 
 fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bitmap {
@@ -77,7 +77,6 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
 
     val eyebrowPaint = textPaint(13f * density, Color.parseColor("#F7D774"), bold = true)
     val datePaint = textPaint(30f * density, Color.WHITE, bold = true)
-    val headingPaint = textPaint(14f * density, Color.parseColor("#F7D774"), bold = true)
     val taskPaint = textPaint(19f * density, Color.WHITE, bold = false)
     val mutedPaint = textPaint(15f * density, Color.parseColor("#9A9A9A"), bold = false)
     val footerPaint = textPaint(14f * density, Color.parseColor("#9A9A9A"), bold = true)
@@ -102,13 +101,16 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
     val footerBaseline = h - h * 0.045f
     val contentBottom = footerBaseline - 34f * density
 
-    val groups = YoloDayTasks.openByBox(tasks, day.boxHeadings)
-    if (groups.isEmpty()) {
+    val open = YoloDayTasks.openToday(tasks)
+    if (open.isEmpty()) {
         y += lineHeight(taskPaint)
-        val message = if (tasks.isEmpty()) "Nothing here yet." else "All done. Enjoy your day."
+        val message = if (tasks.isEmpty() && day.doneToday == 0) {
+            "Nothing here yet."
+        } else {
+            "All done. Enjoy your day."
+        }
         canvas.drawText(message, margin, y, taskPaint)
     } else {
-        val headingStep = lineHeight(headingPaint) + 8f * density
         val taskStep = lineHeight(taskPaint) + 10f * density
         val overflowStep = lineHeight(mutedPaint) + 10f * density
         val checkboxSize = 17f * density
@@ -116,32 +118,21 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
         val taskTextWidth = contentWidth - (taskTextX - margin)
 
         var omitted = 0
-        for ((heading, boxTasks) in groups) {
-            // Only draw a heading if at least one of its tasks fits below it
-            // (reserving room for the "+N more" line).
-            if (y + headingStep + taskStep + overflowStep > contentBottom) {
-                omitted += boxTasks.size
+        for (task in open) {
+            if (y + taskStep + overflowStep > contentBottom) {
+                omitted++
                 continue
             }
-            y += headingStep
-            canvas.drawText(heading.uppercase(), margin, y, headingPaint)
-            for (task in boxTasks) {
-                if (y + taskStep + overflowStep > contentBottom) {
-                    omitted++
-                    continue
-                }
-                y += taskStep
-                val boxTop = y - checkboxSize + 3f * density
-                canvas.drawRoundRect(
-                    RectF(margin, boxTop, margin + checkboxSize, boxTop + checkboxSize),
-                    4f * density, 4f * density, checkboxPaint,
-                )
-                canvas.drawText(
-                    ellipsize(task.title, taskPaint, taskTextWidth),
-                    taskTextX, y, taskPaint,
-                )
-            }
-            y += 14f * density
+            y += taskStep
+            val boxTop = y - checkboxSize + 3f * density
+            canvas.drawRoundRect(
+                RectF(margin, boxTop, margin + checkboxSize, boxTop + checkboxSize),
+                4f * density, 4f * density, checkboxPaint,
+            )
+            canvas.drawText(
+                ellipsize(task.title, taskPaint, taskTextWidth),
+                taskTextX, y, taskPaint,
+            )
         }
         if (omitted > 0) {
             y += overflowStep

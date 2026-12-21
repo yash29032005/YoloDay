@@ -3,15 +3,20 @@ import duckPeek from './assets/duck-peek3.png';
 import {
   API_URL,
   ApiError,
+  Integration,
   Provider,
   Task,
   User,
   WEB_URL,
+  addDaysKey,
   api,
+  dateKey,
   isLifetime,
+  normalizeTags,
+  parseDateKey,
   parseTasksSnapshot,
   storage,
-  type Box,
+  todayKey,
   type TasksSnapshot,
 } from './api';
 import {
@@ -32,26 +37,119 @@ import ScreensaverOverlay from './ScreensaverOverlay';
 import { isTauri, openExternal } from './external';
 import { setWallpaper } from './wallpaper';
 
-type View = 'today' | 'sync' | 'settings';
+type View = 'today' | 'calendar' | 'settings';
 type Phase = 'loading' | 'login' | 'paywall' | 'ready';
+type CalMode = 'day' | 'week' | 'month';
 
-const BOXES: { id: Box; label: string }[] = [
-  { id: 'now', label: 'Now' },
-  { id: 'important', label: 'Important' },
-  { id: 'later', label: 'Later' },
-  { id: 'someday', label: 'Someday' },
+// Settings > Integrations. Ids are the API provider slugs; the server list
+// (GET /api/integrations) supplies connected/configured state per provider.
+const INTEGRATION_DEFS = [
+  { provider: 'google-calendar', name: 'Google Calendar', hint: 'Events into your day' },
+  { provider: 'jira', name: 'Jira', hint: 'Tickets assigned to you' },
+  { provider: 'slack', name: 'Slack', hint: 'Saved messages and reminders' },
+  { provider: 'teams', name: 'Teams', hint: 'Meetings and mentions' },
+  { provider: 'confluence', name: 'Confluence', hint: 'Pages you follow' },
+  { provider: 'notion', name: 'Notion', hint: 'Tasks and notes' },
+  { provider: 'github', name: 'GitHub', hint: 'PRs and reviews' },
+  { provider: 'outlook', name: 'Outlook', hint: 'Calendar events into your day' },
 ];
 
-const INTEGRATIONS = [
-  { name: 'Google Calendar', group: 'Calendar', hint: 'Events into Today' },
-  { name: 'Outlook Calendar', group: 'Calendar', hint: 'Events into Today' },
-  { name: 'Slack', group: 'Work', hint: 'Saved messages, reminders' },
-  { name: 'Microsoft Teams', group: 'Work', hint: 'Meetings, mentions' },
-  { name: 'Confluence', group: 'Work', hint: 'Pages you follow' },
-  { name: 'Notion', group: 'Work', hint: 'Tasks and notes' },
-  { name: 'Jira', group: 'Dev', hint: 'Tickets assigned to you' },
-  { name: 'GitHub', group: 'Dev', hint: 'PRs and reviews' },
-];
+/** Monday of the week containing `key`. */
+function mondayOf(key: string): string {
+  const d = parseDateKey(key);
+  const offset = (d.getDay() + 6) % 7;
+  return addDaysKey(key, -offset);
+}
+function monthLabel(key: string): string {
+  return parseDateKey(key).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+}
+function dayLabel(key: string): string {
+  return parseDateKey(key).toLocaleDateString('en-IN', {
+    weekday: 'long', day: 'numeric', month: 'long',
+  });
+}
+
+function PencilIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+    </svg>
+  );
+}
+
+/** Task detail: the only place tags are shown/edited. */
+function TaskDetailModal({ task, onClose, onSave, onDelete }: {
+  task: Task;
+  onClose: () => void;
+  onSave: (patch: Partial<Task>) => void;
+  onDelete: () => void;
+}) {
+  const [title, setTitle] = useState(task.title);
+  const [date, setDate] = useState(task.date);
+  const [done, setDone] = useState(task.done);
+  const [tags, setTags] = useState<string[]>(task.tags);
+  const [tagDraft, setTagDraft] = useState('');
+  const addTag = () => {
+    const next = normalizeTags([...tags, ...tagDraft.split(/[\s,]+/)]);
+    setTags(next);
+    setTagDraft('');
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Task details"
+        onClick={(e) => e.stopPropagation()}>
+        <input className="modal-title" value={title} autoFocus
+          onChange={(e) => setTitle(e.target.value)} placeholder="Task title" />
+        <label className="modal-row">
+          <span>Date</span>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <label className="modal-row modal-check">
+          <span>Done</span>
+          <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} />
+        </label>
+        <div className="modal-row modal-tags-row">
+          <span>Tags</span>
+          <div className="tag-editor">
+            {tags.map((tag) => (
+              <span key={tag} className="tag-chip">
+                {tag}
+                <button type="button" aria-label={`Remove tag ${tag}`}
+                  onClick={() => setTags(tags.filter((t) => t !== tag))}>×</button>
+              </span>
+            ))}
+            <input value={tagDraft} placeholder="Add tag"
+              onChange={(e) => setTagDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); }
+              }}
+              onBlur={addTag} />
+          </div>
+        </div>
+        {task.source && (
+          <p className="muted small">From {task.source}{task.externalId ? ` · ${task.externalId}` : ''}</p>
+        )}
+        <div className="modal-actions">
+          <button className="btn-danger" onClick={onDelete}>Delete</button>
+          <span className="modal-actions-right">
+            <button className="connect" onClick={onClose}>Cancel</button>
+            <button className="add-btn" disabled={!title.trim() || !date}
+              onClick={() => onSave({
+                title: title.trim(), date, done,
+                tags: normalizeTags([...tags, ...tagDraft.split(/[\s,]+/)]),
+              })}>Save</button>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const PRICE = '₹99';
 
@@ -63,7 +161,26 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>(() => storage.getTasks());
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState('');
-  const [box, setBox] = useState<Box>('now');
+  // Calendar task UI: Day (default, today) / Week / Month.
+  const [calMode, setCalMode] = useState<CalMode>('day');
+  const [anchor, setAnchor] = useState<string>(() => todayKey());
+  const [navDir, setNavDir] = useState(0);
+  const [addingDate, setAddingDate] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
+  // Settings: profile edit + integrations.
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileAvatar, setProfileAvatar] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileStatus, setProfileStatus] = useState('');
+  const [profileError, setProfileError] = useState(false);
+  const [integrations, setIntegrations] = useState<Integration[] | null>(null);
+  const [integrationsError, setIntegrationsError] = useState('');
+  const [integrationBusy, setIntegrationBusy] = useState('');
+  const [integrationNotice, setIntegrationNotice] = useState('');
+  const [pendingIntegration, setPendingIntegration] = useState<string | null>(null);
+  const [unconfigured, setUnconfigured] = useState<string[]>([]);
   const [syncStatus, setSyncStatus] = useState('');
   const [deviceConflict, setDeviceConflict] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1094,25 +1211,247 @@ export default function App() {
   };
 
   // --- Tasks -----------------------------------------------------------------
-  const done = tasks.filter((t) => t.done).length;
+  const tasksOn = useCallback(
+    (key: string) =>
+      tasks
+        .filter((t) => t.date === key)
+        .sort((a, b) => Number(a.done) - Number(b.done) || a.createdAt - b.createdAt),
+    [tasks],
+  );
 
-  const add = () => {
-    const title = draft.trim();
-    if (!title) return;
+  const addTask = (date: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
     setTasks((prev) => [
       ...prev,
       {
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        title,
-        box,
+        title: trimmed,
         done: false,
+        date,
+        tags: [],
+        createdAt: Date.now(),
       },
     ]);
+  };
+
+  const submitAdd = (date: string) => {
+    if (!draft.trim()) return;
+    addTask(date, draft);
     setDraft('');
+    if (addingDate) setAddingDate(null);
   };
 
   const toggle = (id: string) =>
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+
+  const moveTask = (id: string, date: string) =>
+    setTasks((prev) => prev.map((t) => (t.id === id && t.date !== date ? { ...t, date } : t)));
+
+  const updateTask = (id: string, patch: Partial<Task>) =>
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+
+  const deleteTask = (id: string) => {
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+    setDetailId(null);
+  };
+
+  const setMode = (mode: CalMode) => {
+    setNavDir(0);
+    setCalMode(mode);
+    setView(mode === 'day' && anchor === todayKey() ? 'today' : 'calendar');
+  };
+  const openToday = () => {
+    setAnchor(todayKey());
+    setCalMode('day');
+    setView('today');
+  };
+  const openCalendar = () => {
+    if (calMode === 'day') setCalMode('week');
+    setView('calendar');
+  };
+  const openDay = (key: string) => {
+    setAnchor(key);
+    setCalMode('day');
+    setView(key === todayKey() ? 'today' : 'calendar');
+  };
+  const navigate = (dir: 1 | -1) => {
+    setNavDir(dir);
+    if (calMode === 'day') {
+      const next = addDaysKey(anchor, dir);
+      setAnchor(next);
+      setView(next === todayKey() ? 'today' : 'calendar');
+    }
+    else if (calMode === 'week') setAnchor((a) => addDaysKey(a, dir * 7));
+    else {
+      const d = parseDateKey(anchor);
+      d.setDate(1);
+      d.setMonth(d.getMonth() + dir);
+      setAnchor(dateKey(d));
+    }
+  };
+
+  // --- Settings: profile -------------------------------------------------------
+  const startEditProfile = () => {
+    setProfileName(user?.name ?? '');
+    setProfileAvatar(user?.avatarUrl ?? '');
+    setProfileStatus('');
+    setProfileError(false);
+    setEditingProfile(true);
+  };
+  const saveProfile = async () => {
+    if (!token || !profileName.trim()) return;
+    setProfileBusy(true);
+    setProfileStatus('');
+    try {
+      const updated = await api.updateMe(token, {
+        name: profileName.trim(),
+        avatarUrl: profileAvatar.trim(),
+      });
+      const next: User = {
+        ...(user ?? {}),
+        ...(updated ?? {}),
+        name: updated?.name ?? profileName.trim(),
+        avatarUrl: updated?.avatarUrl ?? (profileAvatar.trim() || undefined),
+        email: updated?.email ?? user?.email,
+      };
+      setUser(next);
+      storage.setUser(next);
+      setEditingProfile(false);
+      setProfileError(false);
+      setProfileStatus('Profile saved.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) logout();
+      else {
+        setProfileError(true);
+        setProfileStatus(err instanceof Error ? err.message : 'Could not save your profile.');
+      }
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
+  // --- Settings: integrations --------------------------------------------------
+  const loadIntegrations = useCallback(async () => {
+    const currentToken = tokenRef.current;
+    if (!currentToken || phaseRef.current !== 'ready') return;
+    try {
+      const list = await api.listIntegrations(currentToken);
+      if (tokenRef.current !== currentToken) return;
+      setIntegrations(list);
+      setIntegrationsError('');
+      setPendingIntegration((pending) =>
+        pending && list.some((i) => i.provider === pending && i.connected) ? null : pending,
+      );
+    } catch (err) {
+      if (tokenRef.current !== currentToken) return;
+      if (err instanceof ApiError && err.status === 401) logout();
+      else {
+        setIntegrationsError(
+          err instanceof ApiError && (err.status === 404 || err.status === 501)
+            ? 'Integrations are not available on the server yet.'
+            : err instanceof Error ? err.message : 'Could not load integrations.',
+        );
+      }
+    }
+  }, [logout]);
+
+  // Poll status while Settings is open; faster while a connect is pending
+  // in the system browser.
+  useEffect(() => {
+    if (view !== 'settings' || phase !== 'ready' || !token) return;
+    void loadIntegrations();
+    const timer = setInterval(
+      () => void loadIntegrations(),
+      pendingIntegration ? 2000 : 5000,
+    );
+    return () => clearInterval(timer);
+  }, [view, phase, token, pendingIntegration, loadIntegrations]);
+
+  const integrationName = (provider: string) =>
+    INTEGRATION_DEFS.find((d) => d.provider === provider)?.name ?? provider;
+
+  const markUnconfigured = (provider: string) =>
+    setUnconfigured((prev) => (prev.includes(provider) ? prev : [...prev, provider]));
+
+  const connectIntegration = async (provider: string) => {
+    if (!token) return;
+    setIntegrationBusy(`${provider}:connect`);
+    setIntegrationNotice('');
+    try {
+      const { authUrl } = await api.connectIntegration(token, provider);
+      if (authUrl) {
+        await openExternal(authUrl);
+        setPendingIntegration(provider);
+        setIntegrationNotice(
+          `Finish connecting ${integrationName(provider)} in your browser. This updates automatically.`,
+        );
+        // Stop fast-polling after 3 minutes; status still refreshes in Settings.
+        setTimeout(() => setPendingIntegration((p) => (p === provider ? null : p)), 180_000);
+      } else {
+        setIntegrationNotice(`${integrationName(provider)} connected.`);
+      }
+      await loadIntegrations();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) logout();
+      else if (
+        err instanceof ApiError &&
+        (err.status === 404 || err.status === 501 || /not.?configured|not available/i.test(err.message))
+      ) {
+        markUnconfigured(provider);
+        setIntegrationNotice(`${integrationName(provider)} is not configured on the server yet.`);
+      } else {
+        setIntegrationNotice(
+          err instanceof Error ? err.message : `Could not connect ${integrationName(provider)}.`,
+        );
+      }
+    } finally {
+      setIntegrationBusy('');
+    }
+  };
+
+  const disconnectIntegration = async (provider: string) => {
+    if (!token) return;
+    setIntegrationBusy(`${provider}:disconnect`);
+    setIntegrationNotice('');
+    try {
+      await api.disconnectIntegration(token, provider);
+      setIntegrationNotice(`${integrationName(provider)} disconnected.`);
+      await loadIntegrations();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) logout();
+      else setIntegrationNotice(err instanceof Error ? err.message : 'Could not disconnect.');
+    } finally {
+      setIntegrationBusy('');
+    }
+  };
+
+  const syncIntegration = async (provider: string) => {
+    if (!token) return;
+    setIntegrationBusy(`${provider}:sync`);
+    setIntegrationNotice('');
+    try {
+      const result = await api.syncIntegration(token, provider);
+      setIntegrationNotice(
+        result.message ??
+          (result.imported != null
+            ? `${integrationName(provider)} synced — ${result.imported} item${result.imported === 1 ? '' : 's'} imported.`
+            : `${integrationName(provider)} synced.`),
+      );
+      await loadIntegrations();
+      await pullAndApply();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) logout();
+      else if (err instanceof ApiError && /not.?configured|not connected/i.test(err.message)) {
+        setIntegrationNotice(`${integrationName(provider)} is not connected yet.`);
+        await loadIntegrations();
+      } else {
+        setIntegrationNotice(err instanceof Error ? err.message : 'Sync failed. Try again.');
+      }
+    } finally {
+      setIntegrationBusy('');
+    }
+  };
 
   // --- Gate screens ------------------------------------------------------------
   if (phase === 'loading') {
@@ -1416,6 +1755,202 @@ export default function App() {
   }
 
   // --- Main app ---------------------------------------------------------------
+  const detailTask = detailId ? tasks.find((t) => t.id === detailId) ?? null : null;
+  const initials = (user?.name || user?.email || 'Y')
+    .trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'Y';
+
+  const dropProps = (key: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (dragOver !== key) setDragOver(key);
+    },
+    onDragLeave: () => setDragOver((cur) => (cur === key ? null : cur)),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      const id = e.dataTransfer.getData('text/plain');
+      if (id) moveTask(id, key);
+      setDragOver(null);
+    },
+  });
+
+  const renderTask = (t: Task, compact = false) => (
+    <div
+      key={t.id}
+      className={compact ? 'cal-task' : 'task'}
+      draggable={compact}
+      onDragStart={compact ? (e) => {
+        e.dataTransfer.setData('text/plain', t.id);
+        e.dataTransfer.effectAllowed = 'move';
+      } : undefined}
+    >
+      <input
+        type="checkbox"
+        checked={t.done}
+        onChange={() => toggle(t.id)}
+        aria-label={t.done ? `Mark ${t.title} not done` : `Mark ${t.title} done`}
+      />
+      <button type="button" className={t.done ? 'task-title done' : 'task-title'}
+        onClick={() => setDetailId(t.id)} title={t.title}>
+        {t.title}
+      </button>
+    </div>
+  );
+
+  const renderAddForDate = (key: string) =>
+    addingDate === key ? (
+      <div className="cal-add">
+        <input
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') submitAdd(key);
+            if (e.key === 'Escape') { setAddingDate(null); setDraft(''); }
+          }}
+          placeholder="Add a task…"
+        />
+        <button type="button" className="cal-add-btn" onClick={() => submitAdd(key)}>Add</button>
+      </div>
+    ) : (
+      <button type="button" className="cal-add-link"
+        onClick={() => { setDraft(''); setAddingDate(key); }}>
+        + Add
+      </button>
+    );
+
+  const rangeLabel =
+    calMode === 'day'
+      ? dayLabel(anchor)
+      : calMode === 'week'
+        ? (() => {
+            const start = mondayOf(anchor);
+            const end = addDaysKey(start, 6);
+            const fmt = (k: string) => parseDateKey(k).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+            return `${fmt(start)} – ${fmt(end)}`;
+          })()
+        : monthLabel(anchor);
+
+  const visibleKeys =
+    calMode === 'day'
+      ? [anchor]
+      : calMode === 'week'
+        ? Array.from({ length: 7 }, (_, i) => addDaysKey(mondayOf(anchor), i))
+        : Array.from({ length: 42 }, (_, i) =>
+            addDaysKey(mondayOf(`${anchor.slice(0, 7)}-01`), i));
+  const visibleTasks = tasks.filter((t) => visibleKeys.includes(t.date));
+  const visibleDone = visibleTasks.filter((t) => t.done).length;
+
+  const renderCalendar = () => (
+    <>
+      <header className="head cal-head">
+        <div>
+          <h1>{calMode === 'day' && anchor === todayKey() ? 'Today' : calMode === 'day' ? 'Day' : calMode === 'week' ? 'Week' : 'Month'}</h1>
+          <p className="muted small">{rangeLabel} · {visibleDone}/{visibleTasks.length} done</p>
+        </div>
+        <div className="cal-toolbar">
+          <div className="cal-nav">
+            <button type="button" className="icon-btn" aria-label="Previous" onClick={() => navigate(-1)}>‹</button>
+            <button type="button" className="connect" onClick={openToday}>Today</button>
+            <button type="button" className="icon-btn" aria-label="Next" onClick={() => navigate(1)}>›</button>
+          </div>
+          <div className="segmented" role="tablist" aria-label="Calendar view">
+            {(['day', 'week', 'month'] as CalMode[]).map((mode) => (
+              <button key={mode} type="button" role="tab" aria-selected={calMode === mode}
+                className={calMode === mode ? 'segment segment-on' : 'segment'}
+                onClick={() => setMode(mode)}>
+                {mode[0].toUpperCase() + mode.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <div key={`${calMode}-${anchor}`}
+        className={`cal-anim${navDir > 0 ? ' cal-from-right' : navDir < 0 ? ' cal-from-left' : ''}`}>
+        {calMode === 'day' && (
+          <>
+            <div className="add-row">
+              <input
+                value={addingDate ? '' : draft}
+                onChange={(e) => { setAddingDate(null); setDraft(e.target.value); }}
+                onKeyDown={(e) => e.key === 'Enter' && submitAdd(anchor)}
+                placeholder={anchor === todayKey() ? 'Add a task for today…' : `Add a task for ${dayLabel(anchor)}…`}
+              />
+              <span className="add-btn-wrap">
+                <img src={duckPeek} alt="" className="duck-peek" />
+                <button className="add-btn" onClick={() => submitAdd(anchor)}>Add</button>
+              </span>
+            </div>
+            <section className="card day-card">
+              {tasksOn(anchor).length === 0
+                ? <p className="muted small">Nothing planned. Add your first task above.</p>
+                : tasksOn(anchor).map((t) => renderTask(t))}
+            </section>
+          </>
+        )}
+
+        {calMode === 'week' && (
+          <div className="week-grid">
+            {visibleKeys.map((key) => {
+              const d = parseDateKey(key);
+              const isToday = key === todayKey();
+              return (
+                <section key={key}
+                  className={`week-day${isToday ? ' is-today' : ''}${dragOver === key ? ' drag-over' : ''}`}
+                  {...dropProps(key)}>
+                  <button type="button" className="week-day-head" onClick={() => openDay(key)}>
+                    <span>{d.toLocaleDateString('en-IN', { weekday: 'short' })}</span>
+                    <span className={isToday ? 'date-badge date-badge-today' : 'date-badge'}>{d.getDate()}</span>
+                  </button>
+                  <div className="week-tasks">
+                    {tasksOn(key).map((t) => renderTask(t, true))}
+                  </div>
+                  {renderAddForDate(key)}
+                </section>
+              );
+            })}
+          </div>
+        )}
+
+        {calMode === 'month' && (
+          <div className="month-wrap">
+            <div className="month-weekdays">
+              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d}>{d}</span>)}
+            </div>
+            <div className="month-grid">
+              {visibleKeys.map((key) => {
+                const d = parseDateKey(key);
+                const inMonth = key.slice(0, 7) === anchor.slice(0, 7);
+                const isToday = key === todayKey();
+                const items = tasksOn(key);
+                return (
+                  <section key={key}
+                    className={`month-day${inMonth ? '' : ' other-month'}${dragOver === key ? ' drag-over' : ''}`}
+                    {...dropProps(key)}>
+                    <button type="button" className="month-day-head" onClick={() => openDay(key)}
+                      aria-label={dayLabel(key)}>
+                      <span className={isToday ? 'date-badge date-badge-today' : 'date-badge'}>{d.getDate()}</span>
+                    </button>
+                    <div className="month-tasks">
+                      {items.slice(0, 3).map((t) => renderTask(t, true))}
+                      {items.length > 3 && (
+                        <button type="button" className="cal-more" onClick={() => openDay(key)}>
+                          +{items.length - 3} more
+                        </button>
+                      )}
+                    </div>
+                    {renderAddForDate(key)}
+                  </section>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -1423,23 +1958,10 @@ export default function App() {
           <img src={duckPeek} alt="" className="wordmark-duck" /> YoloDay
         </div>
         <nav>
-          {(
-            [
-              ['today', 'Today'],
-              ['sync', 'Sync'],
-              ['settings', 'Settings'],
-            ] as [View, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              className={view === id ? 'nav active' : 'nav'}
-              onClick={() => setView(id)}
-            >
-              {label}
-            </button>
-          ))}
+          <button className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>Today</button>
+          <button className={view === 'calendar' ? 'nav active' : 'nav'} onClick={openCalendar}>Calendar</button>
+          <button className={view === 'settings' ? 'nav active' : 'nav'} onClick={() => setView('settings')}>Settings</button>
         </nav>
-        {syncStatus && <p className="side-sync">{syncStatus}</p>}
         <p className="side-date">{today}</p>
       </aside>
 
@@ -1454,118 +1976,132 @@ export default function App() {
               <button className="add-btn" onClick={replaceDevice} disabled={busy}>
                 {busy ? 'Replacing…' : 'Replace other laptop'}
               </button>
-              <button className="connect" onClick={logout}>
-                Log out
-              </button>
+              <button className="connect" onClick={logout}>Log out</button>
             </div>
           </div>
         )}
+        {notice && view === 'settings' && <div className="notice">{notice}</div>}
 
-        {view === 'today' && (
-          <>
-            <header className="head">
-              <div>
-                <h1>Today</h1>
-                <p className="muted small">{today}</p>
-              </div>
-              <span className="muted">
-                {done}/{tasks.length} done
-              </span>
-            </header>
-            <div className="add-row">
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && add()}
-                placeholder="Add a task…"
-              />
-              <span className="add-btn-wrap">
-                <img src={duckPeek} alt="" className="duck-peek" />
-                <button className="add-btn" onClick={add}>
-                  Add
-                </button>
-              </span>
-            </div>
-            <div className="chips">
-              {BOXES.map((b) => (
-                <button
-                  key={b.id}
-                  className={box === b.id ? 'chip chip-on' : 'chip'}
-                  onClick={() => setBox(b.id)}
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
-            <div className="boxes">
-              {BOXES.map((b) => {
-                const items = tasks.filter((t) => t.box === b.id);
-                return (
-                  <section key={b.id} className="card">
-                    <h2>{b.label}</h2>
-                    {items.length === 0 && <p className="muted small">Nothing here.</p>}
-                    {items.map((t) => (
-                      <label key={t.id} className="task">
-                        <input type="checkbox" checked={t.done} onChange={() => toggle(t.id)} />
-                        <span className={t.done ? 'done' : ''}>{t.title}</span>
-                      </label>
-                    ))}
-                  </section>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {view === 'sync' && (
-          <>
-            <header className="head">
-              <h1>Sync</h1>
-              <span className="muted">Connect your work apps.</span>
-            </header>
-            {notice && <div className="notice">{notice}</div>}
-            <div className="grid">
-              {INTEGRATIONS.map((i) => (
-                <section key={i.name} className="card integration">
-                  <div>
-                    <h2>{i.name}</h2>
-                    <p className="muted small">
-                      {i.group} · {i.hint}
-                    </p>
-                  </div>
-                  <button
-                    className="connect"
-                    onClick={() =>
-                      setNotice(
-                        `Coming soon — secure OAuth connect for ${i.name} is in development. No account is linked yet.`,
-                      )
-                    }
-                  >
-                    Connect
-                  </button>
-                </section>
-              ))}
-            </div>
-            <p className="muted small foot">Official OAuth only. YoloDay never sees your password.</p>
-          </>
-        )}
+        {(view === 'today' || view === 'calendar') && renderCalendar()}
 
         {view === 'settings' && (
           <>
-            <header className="head">
-              <h1>Settings</h1>
-            </header>
+            <header className="head"><h1>Settings</h1></header>
+
             <section className="card settings-card">
-              <h2>Account</h2>
-              {user?.email && <p className="small">{user.email}</p>}
-              <p className="muted small">
-                Lifetime plan · {PRICE} once · 1 phone + 1 laptop
-              </p>
-              {syncStatus && <p className="muted small">{syncStatus}</p>}
-              <button className="connect" onClick={logout}>
-                Log out
-              </button>
+              <div className="profile-head">
+                {user?.avatarUrl
+                  ? <img className="avatar" src={user.avatarUrl} alt="" />
+                  : <span className="avatar avatar-fallback" aria-hidden="true">{initials}</span>}
+                <div className="profile-meta">
+                  <h2>{user?.name || 'Your profile'}</h2>
+                  {user?.email && <p className="muted small">{user.email}</p>}
+                  <p className="muted small">Lifetime plan · {PRICE} once · 1 phone + 1 laptop</p>
+                </div>
+                {!editingProfile && (
+                  <button type="button" className="icon-btn" aria-label="Edit profile"
+                    title="Edit profile" onClick={startEditProfile}>
+                    <PencilIcon />
+                  </button>
+                )}
+              </div>
+              {editingProfile ? (
+                <div className="profile-form">
+                  <label>
+                    <span>Name</span>
+                    <input value={profileName} autoFocus
+                      onChange={(e) => setProfileName(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && void saveProfile()}
+                      placeholder="Your name" />
+                  </label>
+                  <label>
+                    <span>Avatar URL</span>
+                    <input value={profileAvatar}
+                      onChange={(e) => setProfileAvatar(e.target.value)}
+                      placeholder="https://…" />
+                  </label>
+                  <div className="screensaver-actions">
+                    <button className="add-btn" onClick={() => void saveProfile()}
+                      disabled={profileBusy || !profileName.trim()}>
+                      {profileBusy ? 'Saving…' : 'Save'}
+                    </button>
+                    <button className="connect" onClick={() => setEditingProfile(false)}
+                      disabled={profileBusy}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <button className="connect" onClick={logout}>Log out</button>
+              )}
+              {syncStatus && syncStatus !== 'Synced' && <p className="muted small">{syncStatus}</p>}
+              {profileStatus && (
+                <p className={profileError ? 'gate-error' : 'muted small'}>{profileStatus}</p>
+              )}
             </section>
+
+            <section className="card settings-card">
+              <h2>Integrations</h2>
+              <p className="muted small">Connect your work apps. Official OAuth only — YoloDay never sees your password.</p>
+              {integrationNotice && <p className="muted small">{integrationNotice}</p>}
+              {integrationsError && (
+                <p className="gate-error">
+                  {integrationsError}{' '}
+                  <button type="button" className="gate-link" onClick={() => void loadIntegrations()}>Retry</button>
+                </p>
+              )}
+              <div className="integration-list">
+                {INTEGRATION_DEFS.map((def) => {
+                  const entry = integrations?.find((i) => i.provider === def.provider);
+                  const connected = entry?.connected === true;
+                  const notConfigured = entry?.configured === false || unconfigured.includes(def.provider);
+                  const pending = pendingIntegration === def.provider;
+                  const busyHere = integrationBusy.startsWith(`${def.provider}:`);
+                  const status = pending
+                    ? 'Waiting for browser…'
+                    : notConfigured
+                      ? 'Not configured on server'
+                      : connected
+                        ? entry?.account ? `Connected · ${entry.account}` : 'Connected'
+                        : integrations === null && !integrationsError
+                          ? 'Checking…'
+                          : 'Not connected';
+                  return (
+                    <div key={def.provider} className="integration-row">
+                      <div className="integration-meta">
+                        <h3>{def.name}</h3>
+                        <p className="muted small">{def.hint}</p>
+                        <p className="muted small">
+                          {status}
+                          {connected && entry?.lastSyncAt
+                            ? ` · Last synced ${new Date(entry.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="integration-actions">
+                        {connected ? (
+                          <>
+                            <button className="connect" disabled={busyHere}
+                              onClick={() => void syncIntegration(def.provider)}>
+                              {integrationBusy === `${def.provider}:sync` ? 'Syncing…' : 'Sync now'}
+                            </button>
+                            <button className="connect" disabled={busyHere}
+                              onClick={() => void disconnectIntegration(def.provider)}>
+                              {integrationBusy === `${def.provider}:disconnect` ? 'Disconnecting…' : 'Disconnect'}
+                            </button>
+                          </>
+                        ) : (
+                          <button className="connect"
+                            disabled={busyHere || pending || notConfigured || integrations === null}
+                            onClick={() => void connectIntegration(def.provider)}>
+                            {pending ? 'Waiting…' : integrationBusy === `${def.provider}:connect` ? 'Connecting…' : 'Connect'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
             <section className="card settings-card">
               <h2>Desktop wallpaper</h2>
               <p className="muted small">
@@ -1573,26 +2109,18 @@ export default function App() {
                 tasks change, including from your phone.
               </p>
               <label className="wallpaper-toggle">
-                <input
-                  type="checkbox"
-                  checked={wallpaperOn}
-                  onChange={(e) => toggleWallpaper(e.target.checked)}
-                />
+                <input type="checkbox" checked={wallpaperOn}
+                  onChange={(e) => toggleWallpaper(e.target.checked)} />
                 <span>Keep wallpaper updated</span>
               </label>
-              <button
-                className="connect"
-                onClick={() => void applyWallpaper()}
-                disabled={wallpaperBusy}
-              >
+              <button className="connect" onClick={() => void applyWallpaper()} disabled={wallpaperBusy}>
                 {wallpaperBusy ? 'Setting…' : 'Set wallpaper now'}
               </button>
               {wallpaperStatus && (
-                <p className={wallpaperError ? 'gate-error' : 'muted small'}>
-                  {wallpaperStatus}
-                </p>
+                <p className={wallpaperError ? 'gate-error' : 'muted small'}>{wallpaperStatus}</p>
               )}
             </section>
+
             <section className="card settings-card">
               <h2>YoloDay screensaver</h2>
               <p className="muted small">
@@ -1600,26 +2128,17 @@ export default function App() {
                 or press a key to dismiss.
               </p>
               <label className="wallpaper-toggle">
-                <input
-                  type="checkbox"
-                  checked={overlayPrefs.on}
-                  onChange={(e) =>
-                    updateOverlayPrefs({ ...overlayPrefs, on: e.target.checked })
-                  }
-                />
+                <input type="checkbox" checked={overlayPrefs.on}
+                  onChange={(e) => updateOverlayPrefs({ ...overlayPrefs, on: e.target.checked })} />
                 <span>Show screensaver when idle</span>
               </label>
               <label className="screensaver-delay">
                 <span>Idle delay</span>
-                <select
-                  value={overlayPrefs.minutes}
-                  onChange={(e) =>
-                    updateOverlayPrefs({
-                      ...overlayPrefs,
-                      minutes: Number(e.target.value) as ScreensaverDelayMinutes,
-                    })
-                  }
-                >
+                <select value={overlayPrefs.minutes}
+                  onChange={(e) => updateOverlayPrefs({
+                    ...overlayPrefs,
+                    minutes: Number(e.target.value) as ScreensaverDelayMinutes,
+                  })}>
                   {SCREENSAVER_DELAY_OPTIONS.map((minutes) => (
                     <option key={minutes} value={minutes}>
                       {minutes} minute{minutes === 1 ? '' : 's'}
@@ -1628,22 +2147,13 @@ export default function App() {
                 </select>
               </label>
               <div className="screensaver-actions">
-                <button className="connect" onClick={previewOverlay}>
-                  Preview screensaver
-                </button>
-                <button
-                  className="connect"
-                  onClick={() => void openSystemLockSettings()}
-                  disabled={lockSettingsBusy}
-                >
-                  {lockSettingsBusy
-                    ? 'Opening…'
-                    : 'Open GNOME Screen Lock settings'}
+                <button className="connect" onClick={previewOverlay}>Preview screensaver</button>
+                <button className="connect" onClick={() => void openSystemLockSettings()}
+                  disabled={lockSettingsBusy}>
+                  {lockSettingsBusy ? 'Opening…' : 'Open GNOME Screen Lock settings'}
                 </button>
               </div>
-              <p className="muted small">
-                Keep GNOME Blank Screen Delay longer than this, or off.
-              </p>
+              <p className="muted small">{'Settings > Privacy & Security > Screen Lock > Blank Screen Delay to Never'}</p>
               {idleSource === 'app' && overlayPrefs.on && (
                 <p className="muted small">
                   System idle detection isn't available here, so the
@@ -1651,16 +2161,13 @@ export default function App() {
                 </p>
               )}
               {overlayStatus && (
-                <p className={overlayError ? 'gate-error' : 'muted small'}>
-                  {overlayStatus}
-                </p>
+                <p className={overlayError ? 'gate-error' : 'muted small'}>{overlayStatus}</p>
               )}
               {lockSettingsStatus && (
-                <p className={lockSettingsError ? 'gate-error' : 'muted small'}>
-                  {lockSettingsStatus}
-                </p>
+                <p className={lockSettingsError ? 'gate-error' : 'muted small'}>{lockSettingsStatus}</p>
               )}
             </section>
+
             <section className="card">
               <h2>YoloDay Desktop</h2>
               <p className="muted small">Version 0.1.0 · Sync hub for your phone.</p>
@@ -1668,11 +2175,18 @@ export default function App() {
           </>
         )}
       </main>
-      {browserOverlayOpen && (
-        <ScreensaverOverlay
-          initialTasks={tasks}
-          onDismiss={() => void hideOverlay()}
+
+      {detailTask && (
+        <TaskDetailModal
+          key={detailTask.id}
+          task={detailTask}
+          onClose={() => setDetailId(null)}
+          onSave={(patch) => { updateTask(detailTask.id, patch); setDetailId(null); }}
+          onDelete={() => deleteTask(detailTask.id)}
         />
+      )}
+      {browserOverlayOpen && (
+        <ScreensaverOverlay initialTasks={tasks} onDismiss={() => void hideOverlay()} />
       )}
     </div>
   );

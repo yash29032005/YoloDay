@@ -1,44 +1,264 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+
+// Line icons (stroke, currentColor) — no emoji, matches the app's minimal look.
+const icon = (paths: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="h-6 w-6" aria-hidden="true">${paths}</svg>`;
+
 const features = [
-  { title: 'Lock screen day', text: 'Today’s tasks, always visible.' },
-  { title: 'Widget & screensaver', text: 'Glance. Tick. Done.' },
-  { title: '₹99 lifetime', text: 'Pay once. 1 mobile + 1 laptop.' },
+  {
+    title: 'Lock screen wallpaper',
+    text: 'Today’s tasks on your Android lock screen. Every unlock is a reminder.',
+    svg: icon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  },
+  {
+    title: 'Home widget',
+    text: 'Your day on the home screen too. Glance, tick, done.',
+    svg: icon('<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>'),
+  },
+  {
+    title: 'Screensaver',
+    text: 'Phone charging or idle — your tasks stay in view.',
+    svg: icon('<path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5Z"/>'),
+  },
+  {
+    title: 'Realtime sync',
+    text: 'Add on your phone, see it on your laptop. Tick anywhere, updated everywhere.',
+    svg: icon('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/>'),
+  },
+  {
+    title: 'Linux desktop',
+    text: 'Desktop wallpaper and screensaver for your Linux laptop, same account.',
+    svg: icon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
+  },
+  {
+    title: 'Calendar with tags',
+    text: 'Day, Week and Month views. Tag tasks — work, home, gym — and find them fast.',
+    svg: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="8" cy="14" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="14" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="14" r="1" fill="currentColor" stroke="none"/>'),
+  },
+];
+
+const steps = [
+  { title: 'Unlock once', text: 'Create your account and pay ₹99. Lifetime, no subscription.' },
+  { title: 'Add your day', text: 'Type today’s tasks, or connect your tools in app Settings.' },
+  { title: 'Just look', text: 'Your lock screen, widget and laptop show the day. Tick as you go.' },
+];
+
+const included = [
+  'Lock screen wallpaper, widget & screensaver',
+  'Day / Week / Month calendar with tags',
+  'Realtime sync — 1 mobile + 1 laptop',
+  'Linux desktop wallpaper & screensaver',
+  'Integrations via app Settings',
+];
+
+const faqs = [
+  {
+    q: 'Is it a subscription?',
+    a: 'No. ₹99 once, lifetime on your account. No trial, no renewals.',
+  },
+  {
+    q: 'Which devices does it cover?',
+    a: '1 Android phone + 1 laptop (Linux desktop wallpaper and screensaver included), signed in with the same account.',
+  },
+  {
+    q: 'How do integrations work?',
+    a: 'Connect Google Calendar, Jira and more in app Settings. Their tasks land on your lock screen with the rest of your day.',
+  },
+  {
+    q: 'Do I pay before I can use it?',
+    a: 'Yes — pay first, then sign in with the same account in the app and everything is unlocked.',
+  },
+  {
+    q: 'What if I change phones?',
+    a: 'Your lifetime is tied to your account, not the device. Sign in on the new phone and your day is there.',
+  },
+];
+
+// Sample day shown in the hero phone — illustrative, not live data.
+const today = [
+  { time: '9:00', title: 'Team standup', tag: 'Work', done: true },
+  { time: '11:30', title: 'Design review', tag: 'Work', done: false },
+  { time: '18:00', title: 'Gym — legs', tag: 'Health', done: false },
+  { time: '20:30', title: 'Call home', tag: 'Home', done: false },
 ];
 ---
+
 <Layout>
   <SiteHeader />
 
-  <main class="mx-auto max-w-5xl px-6">
-    <section class="py-16 text-center sm:py-24">
-      <img src="/duck.webp" alt="YoloDay duck" class="mx-auto h-44 w-44 rounded-[2rem] object-cover sm:h-56 sm:w-56" />
-      <h1 class="mx-auto mt-10 max-w-2xl text-4xl font-bold tracking-tight sm:text-6xl">Your day, on your lock screen.</h1>
-      <p class="mx-auto mt-5 max-w-md text-lg opacity-70">Tasks you actually see. No app-opening needed.</p>
-      <div id="download" class="mt-9">
-        <a href="/pricing" class="inline-block rounded-full bg-yellow px-8 py-4 font-semibold text-black">Get lifetime — ₹99</a>
-        <p class="mt-3 text-sm opacity-60">Android app coming soon · Pay once, no trial</p>
+  <main class="overflow-x-clip">
+    <!-- Hero -->
+    <section class="mx-auto grid max-w-6xl items-center gap-14 px-6 pb-20 pt-14 sm:pt-20 lg:grid-cols-2 lg:gap-10 lg:pb-28">
+      <div class="text-center lg:text-left">
+        <p class="inline-block rounded-full border border-yellow/30 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-yellow">
+          Android · ₹99 lifetime
+        </p>
+        <h1 class="mt-6 text-4xl font-bold leading-[1.08] tracking-tight sm:text-6xl">
+          Your day, on your lock screen.
+        </h1>
+        <p class="mx-auto mt-5 max-w-md text-lg leading-relaxed text-white/70 lg:mx-0">
+          Tasks you actually see — no app-opening needed. Synced with your laptop, in realtime.
+        </p>
+        <div class="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+          <a href="/pricing" class="rounded-full bg-yellow px-8 py-4 font-semibold text-black transition hover:brightness-105">
+            Get lifetime — ₹99
+          </a>
+          <a href="/signin" class="rounded-full border border-white/15 px-8 py-4 font-semibold text-white transition hover:bg-surface">
+            Sign in
+          </a>
+        </div>
+        <p class="mt-4 text-sm text-white/50">Pay once · 1 mobile + 1 laptop · No subscription</p>
+      </div>
+
+      <!-- Lock-screen mockup, duck peeking from behind -->
+      <div class="relative mx-auto w-full max-w-sm">
+        <div class="absolute inset-8 rounded-full bg-yellow/15 blur-3xl" aria-hidden="true"></div>
+        <img
+          src="/duck.webp"
+          alt="YoloDay duck peeking out"
+          class="absolute -right-8 -top-12 z-0 h-32 w-32 rotate-6 rounded-full object-cover sm:-right-16 sm:-top-14 sm:h-40 sm:w-40"
+        />
+        <div class="relative z-10 mx-auto w-72 rounded-[2.75rem] border border-white/10 bg-surface p-2.5 shadow-2xl shadow-black/60 sm:w-80">
+          <div class="rounded-[2.25rem] bg-black px-5 pb-7 pt-6">
+            <div class="mx-auto h-1.5 w-16 rounded-full bg-white/15" aria-hidden="true"></div>
+            <p class="mt-7 text-center text-sm font-medium text-white/60">Today</p>
+            <p class="text-center text-5xl font-bold tracking-tight">8:30</p>
+
+            <div class="mt-8 rounded-3xl bg-surface p-4">
+              <p class="text-xs font-semibold uppercase tracking-[0.16em] text-yellow">Your day</p>
+              <ul class="mt-3 space-y-3">
+                {today.map((t) => (
+                  <li class="flex items-center gap-3 text-sm">
+                    <span
+                      class:list={[
+                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold',
+                        t.done ? 'border-yellow bg-yellow text-black' : 'border-white/30 text-transparent',
+                      ]}
+                      aria-hidden="true"
+                    >
+                      ✓
+                    </span>
+                    <span class:list={['min-w-0 flex-1 truncate', t.done ? 'text-white/40 line-through' : 'text-white']}>
+                      {t.title}
+                    </span>
+                    <span class="shrink-0 text-xs text-white/50">{t.time}</span>
+                  </li>
+                ))}
+              </ul>
+              <div class="mt-4 flex gap-1.5">
+                {['Work', 'Health', 'Home'].map((tag) => (
+                  <span class="rounded-full border border-yellow/30 px-2.5 py-0.5 text-[11px] font-medium text-yellow">{tag}</span>
+                ))}
+              </div>
+            </div>
+            <p class="mt-6 text-center text-xs text-white/40">Swipe up to unlock</p>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="grid gap-4 pb-20 sm:grid-cols-3">
-      {features.map((f) => (
-        <div class="rounded-3xl bg-surface p-7">
-          <h2 class="font-bold text-lg">{f.title}</h2>
-          <p class="mt-2 opacity-70">{f.text}</p>
+    <!-- Features -->
+    <section id="features" class="mx-auto max-w-6xl px-6 py-16 sm:py-20">
+      <p class="text-center text-xs font-semibold uppercase tracking-[0.2em] text-yellow">Features</p>
+      <h2 class="mx-auto mt-4 max-w-xl text-center text-3xl font-bold tracking-tight sm:text-4xl">
+        Every screen you already look at.
+      </h2>
+
+      <div class="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {features.map((f) => (
+          <article class="rounded-3xl border border-white/5 bg-surface p-7 transition hover:border-yellow/25">
+            <div class="text-yellow" set:html={f.svg} />
+            <h3 class="mt-5 text-lg font-bold tracking-tight">{f.title}</h3>
+            <p class="mt-2 leading-relaxed text-white/65">{f.text}</p>
+          </article>
+        ))}
+      </div>
+
+      <!-- Integrations -->
+      <article class="mt-4 flex flex-col items-start gap-6 rounded-3xl border border-yellow/20 bg-surface p-7 sm:p-9 lg:flex-row lg:items-center lg:justify-between">
+        <div class="max-w-lg">
+          <h3 class="text-lg font-bold tracking-tight">Your tools, on your lock screen</h3>
+          <p class="mt-2 leading-relaxed text-white/65">
+            Connect Google Calendar, Jira and more in app Settings — their tasks join your day automatically.
+          </p>
         </div>
-      ))}
+        <div class="flex flex-wrap gap-2">
+          {['Google Calendar', 'Jira', 'More in app Settings'].map((name) => (
+            <span class="rounded-full border border-white/15 bg-black px-4 py-2 text-sm font-medium">{name}</span>
+          ))}
+        </div>
+      </article>
     </section>
 
-    <section id="pricing" class="mb-20 rounded-[2rem] bg-surface px-8 py-14 text-center text-white">
-      <p class="text-sm font-semibold uppercase tracking-widest text-yellow">Pricing</p>
-      <p class="mt-4 text-5xl font-bold">₹99 <span class="text-xl font-medium opacity-70">once</span></p>
-      <p class="mx-auto mt-4 max-w-sm opacity-70">Lifetime on your account. 1 mobile + 1 laptop. Pay first — no trial, no subscription.</p>
-      <a href="/pricing" class="mt-8 inline-block rounded-full bg-yellow px-8 py-3.5 font-semibold text-black">Unlock lifetime</a>
+    <!-- How it works -->
+    <section id="how" class="mx-auto max-w-6xl px-6 py-16 sm:py-20">
+      <p class="text-center text-xs font-semibold uppercase tracking-[0.2em] text-yellow">How it works</p>
+      <h2 class="mt-4 text-center text-3xl font-bold tracking-tight sm:text-4xl">Set up in minutes.</h2>
+
+      <ol class="mt-12 grid gap-4 sm:grid-cols-3">
+        {steps.map((s, i) => (
+          <li class="rounded-3xl border border-white/5 bg-surface p-7">
+            <span class="flex h-10 w-10 items-center justify-center rounded-full bg-yellow font-bold text-black">{i + 1}</span>
+            <h3 class="mt-5 text-lg font-bold tracking-tight">{s.title}</h3>
+            <p class="mt-2 leading-relaxed text-white/65">{s.text}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+
+    <!-- Pricing teaser -->
+    <section id="pricing" class="mx-auto max-w-6xl px-6 py-16 sm:py-20">
+      <div class="grid items-center gap-10 rounded-[2rem] border border-white/5 bg-surface px-8 py-12 sm:px-12 lg:grid-cols-2">
+        <div class="text-center lg:text-left">
+          <p class="text-xs font-semibold uppercase tracking-[0.2em] text-yellow">Pricing</p>
+          <p class="mt-4 text-6xl font-bold tracking-tight">₹99 <span class="text-xl font-medium text-white/60">once</span></p>
+          <p class="mx-auto mt-4 max-w-sm leading-relaxed text-white/65 lg:mx-0">
+            Lifetime on your account. 1 mobile + 1 laptop. Pay first — no trial, no subscription.
+          </p>
+          <a href="/pricing" class="mt-8 inline-block rounded-full bg-yellow px-8 py-4 font-semibold text-black transition hover:brightness-105">
+            Unlock lifetime
+          </a>
+        </div>
+        <ul class="mx-auto w-full max-w-sm space-y-3.5 lg:mx-0 lg:justify-self-end">
+          {included.map((item) => (
+            <li class="flex items-start gap-3 text-[15px] text-white/85">
+              <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-yellow text-[10px] font-bold text-black" aria-hidden="true">✓</span>
+              {item}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="mx-auto max-w-3xl px-6 py-16 sm:py-20">
+      <p class="text-center text-xs font-semibold uppercase tracking-[0.2em] text-yellow">FAQ</p>
+      <h2 class="mt-4 text-center text-3xl font-bold tracking-tight sm:text-4xl">Good questions.</h2>
+
+      <div class="mt-10">
+        {faqs.map((f) => (
+          <details class="group border-b border-white/10">
+            <summary class="flex items-center justify-between gap-4 py-5 font-semibold">
+              {f.q}
+              <span class="shrink-0 text-xl font-normal text-yellow transition group-open:rotate-45" aria-hidden="true">+</span>
+            </summary>
+            <p class="pb-5 leading-relaxed text-white/65">{f.a}</p>
+          </details>
+        ))}
+      </div>
+
+      <div class="mt-14 text-center">
+        <img src="/duck.webp" alt="" class="mx-auto h-20 w-20 rounded-full object-cover" />
+        <p class="mt-5 text-xl font-bold tracking-tight">See your day. Finish your day.</p>
+        <a href="/pricing" class="mt-6 inline-block rounded-full bg-yellow px-8 py-4 font-semibold text-black transition hover:brightness-105">
+          Get lifetime — ₹99
+        </a>
+      </div>
     </section>
   </main>
 
-  <footer class="border-t border-yellow/15 py-8 text-center text-sm opacity-60">
-    YoloDay · Made in India
-  </footer>
+  <SiteFooter />
 </Layout>

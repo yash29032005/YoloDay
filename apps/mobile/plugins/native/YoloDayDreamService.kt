@@ -122,18 +122,30 @@ class YoloDayDreamService : DreamService() {
         addText("TODAY", 13f, yellow, bold = true)
         addText(YoloDayTasks.todayLabel(), 30f, Color.WHITE, bold = true, topMarginDp = 4)
 
-        val groups = YoloDayTasks.openByBox(tasks, day.boxHeadings)
-        if (groups.isEmpty()) {
+        // The payload is shared with the widget; if the screensaver
+        // toggle is off, show no tasks even though some are stored.
+        val config = YoloDayTasks.loadSyncConfig(this)
+        val open = if (config != null && !config.screensaver) {
+            emptyList()
+        } else {
+            YoloDayTasks.openToday(tasks)
+        }
+        if (open.isEmpty()) {
             addText(
-                if (tasks.isEmpty()) "Nothing here yet." else "All done. Enjoy your day.",
+                when {
+                    config != null && !config.screensaver ->
+                        "Screensaver is off in YoloDay Settings."
+                    tasks.isEmpty() && day.doneToday == 0 -> "Nothing here yet."
+                    else -> "All done. Enjoy your day."
+                },
                 19f, Color.WHITE, topMarginDp = 28,
             )
         } else {
-            for ((heading, boxTasks) in groups) {
-                addText(heading.uppercase(), 14f, yellow, bold = true, topMarginDp = 26)
-                for (task in boxTasks) {
-                    addText("□  ${task.title}", 19f, Color.WHITE, topMarginDp = 10)
-                }
+            var first = true
+            for (task in open) {
+                addText("□  ${task.title}", 19f, Color.WHITE,
+                    topMarginDp = if (first) 28 else 12)
+                first = false
             }
         }
 

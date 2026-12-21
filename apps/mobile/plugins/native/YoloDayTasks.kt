@@ -4,6 +4,8 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.Date
 import java.util.Locale
 
@@ -11,14 +13,23 @@ import java.util.Locale
  * Shared task parsing / storage for the wallpaper renderer, the home-screen
  * widget and the screensaver (DreamService).
  *
- * The JS side passes tasks as a JSON string. Primary shape (src/native.ts):
- *   {"dateLabel":"Monday, 21 December",
- *    "boxes":[{"name":"Now","tasks":["Review PRs"]}, ... x4 in box order]}
- * with open (not done) tasks only; box names may be localized, so boxes are
- * matched to now/important/later/someday by position, not by name.
- * Also accepted:
- *   [{"id":"1","title":"Review PRs","box":"now","done":false}, ...]
- *   {"tasks":[ ...same objects... ]}
+ * Task model (shared with JS/backend): {id, title, done, date:'YYYY-MM-DD',
+ * tags:[...], createdAt, source?, externalId?}. The lock surfaces show one
+ * flat list — today's open tasks, oldest first — with no box/tag headings.
+ *
+ * Payloads accepted:
+ *   Primary (src/native.ts):
+ *     {"dateLabel":"Monday, 21 December","date":"2026-12-21",
+ *      "tasks":["Review PRs", ...]}            // today's open titles only
+ *   Server shape (YoloDaySyncWorker pull):
+ *     {"tasks":[{"id":"1","title":"Review PRs","done":false,
+ *                "date":"2026-12-21","tags":["work"],"createdAt":...}, ...],
+ *      "updatedAt": ...}
+ *     or a bare array of the same objects. Legacy objects with a `box`
+ *     (now/important/later/someday) and no `date` migrate to today.
+ *   Legacy stored payload (older builds):
+ *     {"dateLabel":..., "boxes":[{"name":"Now","tasks":[...]}, ...]}
+ *     Flattened in box order; headings are dropped.
  * Extra fields are ignored. `title` may also be sent as `text`;
  * `done` may also be sent as `completed`.
  */
@@ -27,16 +38,11 @@ object YoloDayTasks {
     data class Task(
         val id: String,
         val title: String,
-        val box: String,
         val done: Boolean,
-    )
-
-    /** Box id -> heading shown on wallpaper / widget / screensaver, in order. */
-    val BOXES: List<Pair<String, String>> = listOf(
-        "now" to "Now",
-        "important" to "Important",
-        "later" to "Later",
-        "someday" to "Someday",
+        /** 'YYYY-MM-DD', or null when a legacy task carried no date (= today). */
+        val date: String?,
+        /** Epoch ms; 0 when unknown. Sort key for the day list. */
+        val createdAt: Long,
     )
 
     const val PREFS_NAME = "yoloday_native"
@@ -45,20 +51,23 @@ object YoloDayTasks {
     private const val KEY_REMOTE_UPDATED_AT = "remote_updated_at_ms"
     private const val KEY_SYNC_CONFIG = "sync_config_json"
 
-    /** Parsed payload: tasks plus the optional localized date / box headings. */
+    /**
+     * Parsed payload: tasks, the optional localized date label, and how
+     * many of today's tasks are already done (the JS payload carries open
+     * titles only, so this is what separates "all done" from "nothing").
+     */
     data class Day(
         val tasks: List<Task>,
         val dateLabel: String?,
-        /** Box id -> localized heading, when the payload provided one. */
-        val boxHeadings: Map<String, String>,
+        val doneToday: Int = 0,
     )
 
     /** Parses [json]; throws IllegalArgumentException on malformed input. */
     fun parse(json: String?): List<Task> = parseDay(json).tasks
 
-    /** Parses [json] keeping dateLabel / localized box headings. */
+    /** Parses [json] keeping the dateLabel. */
     fun parseDay(json: String?): Day {
-        if (json.isNullOrBlank()) return Day(emptyList(), null, emptyMap())
+        if (json.isNullOrBlank()) return Day(emptyList(), null)
         val trimmed = json.trim()
         if (!trimmed.startsWith("[")) {
             val obj = try {
@@ -66,34 +75,44 @@ object YoloDayTasks {
             } catch (e: Exception) {
                 throw IllegalArgumentException("tasksJson is not valid JSON: ${e.message}", e)
             }
+            val dateLabel = obj.optString("dateLabel").trim().ifBlank { null }
             val boxes = obj.optJSONArray("boxes")
-            if (boxes != null) return parseBoxesPayload(obj, boxes)
+            if (boxes != null) return Day(parseLegacyBoxes(boxes), dateLabel)
             val tasksArray = obj.optJSONArray("tasks")
                 ?: throw IllegalArgumentException(
-                    "tasksJson object must contain a \"boxes\" or \"tasks\" array"
+                    "tasksJson object must contain a \"tasks\" array"
                 )
-            return Day(
-                tasks = parseTaskArray(tasksArray),
-                dateLabel = obj.optString("dateLabel").trim().ifBlank { null },
-                boxHeadings = emptyMap(),
-            )
+            // Primary payload stamps the day its titles belong to. A stale
+            // stored payload (yesterday's, read after midnight before the
+            // worker runs) reads as an empty today instead of posing as
+            // today or as "all done".
+            val payloadDate = obj.optString("date").trim().ifBlank { null }
+            if (payloadDate != null && isDateKey(payloadDate) && payloadDate != todayKey()) {
+                return Day(emptyList(), dateLabel)
+            }
+            val tasks = parseTaskArray(tasksArray, payloadDate)
+            val doneToday = if (obj.has("doneToday")) {
+                obj.optInt("doneToday", 0).coerceAtLeast(0)
+            } else {
+                // Server shape: count today's done tasks directly.
+                tasks.count { it.done && (it.date == null || it.date == todayKey()) }
+            }
+            return Day(tasks, dateLabel, doneToday)
         }
         val array = try {
             JSONArray(trimmed)
         } catch (e: Exception) {
             throw IllegalArgumentException("tasksJson is not valid JSON: ${e.message}", e)
         }
-        return Day(parseTaskArray(array), null, emptyMap())
+        return Day(parseTaskArray(array, null), null)
     }
 
-    /** {"dateLabel":..., "boxes":[{"name":..., "tasks":["...", ...]}, ...]} */
-    private fun parseBoxesPayload(obj: JSONObject, boxes: JSONArray): Day {
+    /** Legacy {"boxes":[{"name":...,"tasks":["...", ...]}, ...]} -> flat list. */
+    private fun parseLegacyBoxes(boxes: JSONArray): List<Task> {
         val tasks = ArrayList<Task>()
-        val headings = HashMap<String, String>()
+        var order = 0L
         for (i in 0 until boxes.length()) {
-            val boxId = BOXES.getOrNull(i)?.first ?: break
             val box = boxes.optJSONObject(i) ?: continue
-            box.optString("name").trim().ifBlank { null }?.let { headings[boxId] = it }
             val boxTasks = box.optJSONArray("tasks") ?: continue
             for (j in 0 until boxTasks.length()) {
                 val title = when (val entry = boxTasks.opt(j)) {
@@ -103,36 +122,73 @@ object YoloDayTasks {
                     else -> ""
                 }
                 if (title.isEmpty()) continue
-                // The boxes payload contains open tasks only.
-                tasks.add(Task(id = "$boxId-$j", title = title, box = boxId, done = false))
+                // The boxes payload contained open tasks only, undated.
+                tasks.add(
+                    Task(id = "legacy-$order", title = title, done = false,
+                        date = null, createdAt = order)
+                )
+                order += 1
             }
         }
-        return Day(
-            tasks = tasks,
-            dateLabel = obj.optString("dateLabel").trim().ifBlank { null },
-            boxHeadings = headings,
-        )
+        return tasks
     }
 
-    private fun parseTaskArray(array: JSONArray): List<Task> {
+    private fun parseTaskArray(array: JSONArray, payloadDate: String?): List<Task> {
         val tasks = ArrayList<Task>(array.length())
         for (i in 0 until array.length()) {
-            val item = array.optJSONObject(i) ?: continue
-            val title = item.optString("title").ifBlank { item.optString("text") }.trim()
-            if (title.isEmpty()) continue
-            val rawBox = item.optString("box").ifBlank { item.optString("category") }
-                .trim().lowercase(Locale.US)
-            val box = if (BOXES.any { it.first == rawBox }) rawBox else "later"
-            tasks.add(
-                Task(
-                    id = item.optString("id").ifBlank { i.toString() },
-                    title = title,
-                    box = box,
-                    done = readBoolean(item, "done") ?: readBoolean(item, "completed") ?: false,
-                )
-            )
+            when (val entry = array.opt(i)) {
+                is String -> {
+                    // Primary payload: today's open titles, in display order.
+                    val title = entry.trim()
+                    if (title.isEmpty()) continue
+                    tasks.add(
+                        Task(id = "title-$i", title = title, done = false,
+                            date = payloadDate, createdAt = i.toLong())
+                    )
+                }
+                is JSONObject -> {
+                    val title = entry.optString("title")
+                        .ifBlank { entry.optString("text") }.trim()
+                    if (title.isEmpty()) continue
+                    val rawDate = entry.optString("date").trim()
+                    tasks.add(
+                        Task(
+                            id = entry.optString("id").ifBlank { i.toString() },
+                            title = title,
+                            done = readBoolean(entry, "done")
+                                ?: readBoolean(entry, "completed") ?: false,
+                            // Legacy box tasks have no date: they belong to
+                            // today (same migration as JS/backend).
+                            date = if (isDateKey(rawDate)) rawDate else null,
+                            createdAt = parseStampMs(entry.opt("createdAt")),
+                        )
+                    )
+                }
+                else -> continue
+            }
         }
         return tasks
+    }
+
+    private fun isDateKey(value: String): Boolean =
+        Regex("""\d{4}-\d{2}-\d{2}""").matches(value)
+
+    /** Epoch ms from a number or ISO-8601 string; 0 when absent/unparseable. */
+    fun parseStampMs(raw: Any?): Long = when (raw) {
+        is Number -> raw.toLong()
+        is String -> {
+            val value = raw.trim()
+            value.toLongOrNull() ?: try {
+                Instant.parse(value).toEpochMilli()
+            } catch (e: Exception) {
+                try {
+                    OffsetDateTime.parse(value).toInstant().toEpochMilli()
+                } catch (e2: Exception) {
+                    0L
+                }
+            }
+        }
+        else -> 0L
     }
 
     private fun readBoolean(item: JSONObject, key: String): Boolean? {
@@ -157,37 +213,41 @@ object YoloDayTasks {
     /** Tasks last stored by the app; empty if the app has never synced. */
     fun load(context: Context): List<Task> = loadDay(context).tasks
 
-    /** Full payload last stored by the app, incl. localized headings. */
+    /** Full payload last stored by the app. */
     fun loadDay(context: Context): Day {
         val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_TASKS_JSON, null)
         return try {
             parseDay(json)
         } catch (e: Exception) {
-            Day(emptyList(), null, emptyMap())
+            Day(emptyList(), null)
         }
     }
 
-    /** Open (not done) tasks grouped by box, in box order, empty boxes omitted. */
-    fun openByBox(
-        tasks: List<Task>,
-        boxHeadings: Map<String, String> = emptyMap(),
-    ): List<Pair<String, List<Task>>> =
-        BOXES.mapNotNull { (boxId, defaultHeading) ->
-            val inBox = tasks.filter { it.box == boxId && !it.done }
-            if (inBox.isEmpty()) null else (boxHeadings[boxId] ?: defaultHeading) to inBox
-        }
+    /** Local 'YYYY-MM-DD' for today (the user's day, never UTC). */
+    fun todayKey(date: Date = Date()): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date)
 
-    fun openCount(tasks: List<Task>): Int = tasks.count { !it.done }
+    /**
+     * Today's open tasks, oldest first — the one flat list every lock
+     * surface renders. Undated legacy tasks count as today's; tasks dated
+     * any other day (including a stale stored payload) are excluded.
+     */
+    fun openToday(tasks: List<Task>, today: String = todayKey()): List<Task> =
+        tasks.filter { !it.done && (it.date == null || it.date == today) }
+            .sortedWith(compareBy<Task> { it.createdAt }.thenBy { it.title.lowercase() })
+
+    fun openCount(tasks: List<Task>): Int = openToday(tasks).size
 
     /** e.g. "Monday, 21 December" in the device locale. */
     fun todayLabel(date: Date = Date()): String =
         SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(date)
+
     // ---------------------------------------------------------------------
-    // Background sync config (written by JS on login / toggle change, read
-    // by YoloDaySyncWorker when the JS process is suspended or killed).
-    // The token lives in app-private SharedPreferences, same trust level
-    // as the AsyncStorage copy JS already keeps; cleared on logout.
+    // Background sync config (written by JS on login / toggle change / app
+    // start, read by YoloDaySyncWorker when the JS process is suspended or
+    // killed). The token lives in app-private SharedPreferences, same trust
+    // level as the AsyncStorage copy JS already keeps; cleared on logout.
     // ---------------------------------------------------------------------
 
     data class SyncConfig(
@@ -198,20 +258,26 @@ object YoloDayTasks {
         val widget: Boolean,
         val screensaver: Boolean,
         val lang: String,
-        /** Box id -> localized heading. */
-        val boxNames: Map<String, String>,
     )
 
-    /** Parses + persists [json]; returns null when token/apiUrl are absent. */
-    fun storeSyncConfig(context: Context, json: String): SyncConfig? {
+    /**
+     * Parses + persists [json]; returns the config (null when token/apiUrl
+     * are absent) and whether the stored JSON actually changed. JS rewrites
+     * the config on every app start/foreground so a worker-cleared or
+     * reinstall-lost config self-heals; the changed flag lets the caller
+     * skip enqueueing a redundant immediate pull for an identical rewrite.
+     */
+    fun storeSyncConfig(context: Context, json: String): Pair<SyncConfig?, Boolean> {
         val config = parseSyncConfig(json)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (config == null) {
+            val had = prefs.contains(KEY_SYNC_CONFIG)
             prefs.edit().remove(KEY_SYNC_CONFIG).apply()
-            return null
+            return null to had
         }
-        prefs.edit().putString(KEY_SYNC_CONFIG, json).apply()
-        return config
+        val changed = prefs.getString(KEY_SYNC_CONFIG, null) != json
+        if (changed) prefs.edit().putString(KEY_SYNC_CONFIG, json).apply()
+        return config to changed
     }
 
     fun loadSyncConfig(context: Context): SyncConfig? {
@@ -220,12 +286,22 @@ object YoloDayTasks {
         return parseSyncConfig(json)
     }
 
-    fun clearSyncConfig(context: Context) {
+    /**
+     * Drops credentials, the remote stamp AND the stored task payload, so
+     * logout / a rejected token never leaves the previous account's tasks
+     * on the widget or screensaver. Returns the config that was cleared
+     * (the caller blanks the wallpaper too if auto-update was on).
+     */
+    fun clearSyncConfig(context: Context): SyncConfig? {
+        val previous = loadSyncConfig(context)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_SYNC_CONFIG)
             .remove(KEY_REMOTE_UPDATED_AT)
+            .remove(KEY_TASKS_JSON)
+            .remove(KEY_UPDATED_AT)
             .apply()
+        return previous
     }
 
     private fun parseSyncConfig(json: String): SyncConfig? {
@@ -237,11 +313,7 @@ object YoloDayTasks {
         val token = obj.optString("token").trim()
         val apiUrl = obj.optString("apiUrl").trim().trimEnd('/')
         if (token.isEmpty() || apiUrl.isEmpty()) return null
-        val names = HashMap<String, String>()
-        val rawNames = obj.optJSONObject("boxNames")
-        for ((boxId, defaultHeading) in BOXES) {
-            names[boxId] = rawNames?.optString(boxId)?.trim()?.ifBlank { null } ?: defaultHeading
-        }
+        // Legacy configs carried localized boxNames; ignored now.
         return SyncConfig(
             token = token,
             apiUrl = apiUrl,
@@ -250,7 +322,6 @@ object YoloDayTasks {
             widget = obj.optBoolean("widget", true),
             screensaver = obj.optBoolean("screensaver", false),
             lang = obj.optString("lang").trim().ifBlank { "en" },
-            boxNames = names,
         )
     }
 
@@ -273,28 +344,22 @@ object YoloDayTasks {
             .getString(KEY_TASKS_JSON, null)
 
     /**
-     * Builds the same boxes payload JS sends (open tasks only, localized
-     * headings) from a server task list, so worker-written prefs are
+     * Builds the same payload JS sends (today's open titles, flat, dated)
+     * from a server task list, so worker-written prefs are
      * indistinguishable from JS-written ones.
      */
     fun buildPayloadJson(tasks: List<Task>, config: SyncConfig, dateLabel: String): String {
-        val boxes = JSONArray()
-        for ((boxId, defaultHeading) in BOXES) {
-            val titles = JSONArray()
-            for (task in tasks) {
-                if (task.box == boxId && !task.done && task.title.isNotBlank()) {
-                    titles.put(task.title.trim())
-                }
-            }
-            boxes.put(
-                JSONObject()
-                    .put("name", config.boxNames[boxId] ?: defaultHeading)
-                    .put("tasks", titles)
-            )
+        val titles = JSONArray()
+        for (task in openToday(tasks)) {
+            if (task.title.isNotBlank()) titles.put(task.title.trim())
         }
         return JSONObject()
             .put("dateLabel", dateLabel)
-            .put("boxes", boxes)
+            .put("date", todayKey())
+            .put("doneToday", tasks.count {
+                it.done && (it.date == null || it.date == todayKey())
+            })
+            .put("tasks", titles)
             .toString()
     }
 

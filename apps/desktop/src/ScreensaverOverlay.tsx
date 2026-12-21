@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import duckPeek from './assets/duck-peek3.png';
-import { storage, type Box, type Task } from './api';
+import { normalizeTask, storage, todayKey, type Task } from './api';
 import { isTauri } from './external';
 import {
   SCREENSAVER_DISMISSED_EVENT,
@@ -20,14 +20,7 @@ import {
 // mouse move (past a small threshold, after a short grace period), key
 // press, or click.
 
-const BOXES: { id: Box; label: string }[] = [
-  { id: 'now', label: 'Now' },
-  { id: 'important', label: 'Important' },
-  { id: 'later', label: 'Later' },
-  { id: 'someday', label: 'Someday' },
-];
-
-const MAX_PER_BOX = 6;
+const MAX_TASKS = 12;
 
 export default function ScreensaverOverlay({
   initialTasks,
@@ -100,8 +93,10 @@ export default function ScreensaverOverlay({
           firstMouse.current = null;
         };
         const offs = await Promise.all([
-          listen<Task[]>(SCREENSAVER_TASKS_EVENT, (event) => {
-            if (Array.isArray(event.payload)) setTasks(event.payload);
+          listen<unknown>(SCREENSAVER_TASKS_EVENT, (event) => {
+            if (Array.isArray(event.payload)) {
+              setTasks(event.payload.map(normalizeTask).filter(Boolean) as Task[]);
+            }
           }),
           listen(SCREENSAVER_SHOWN_EVENT, resetShowState),
         ]);
@@ -173,8 +168,9 @@ export default function ScreensaverOverlay({
     };
   }, [dismiss]);
 
-  const open = tasks.filter((t) => !t.done);
-  const doneCount = tasks.length - open.length;
+  const todays = tasks.filter((t) => t.date === todayKey());
+  const open = todays.filter((t) => !t.done);
+  const doneCount = todays.length - open.length;
   const time = now.toLocaleTimeString('en-IN', {
     hour: 'numeric',
     minute: '2-digit',
@@ -199,30 +195,19 @@ export default function ScreensaverOverlay({
         </div>
       </header>
       {open.length > 0 && (
-        <div className="screensaver-boxes">
-          {BOXES.map((box) => {
-            const boxTasks = open.filter((t) => t.box === box.id);
-            if (boxTasks.length === 0) return null;
-            return (
-              <section key={box.id} className="screensaver-box">
-                <h2>{box.label}</h2>
-                <ul>
-                  {boxTasks.slice(0, MAX_PER_BOX).map((task) => (
-                    <li key={task.id}>
-                      <span className="screensaver-check" aria-hidden="true" />
-                      <span>{task.title}</span>
-                    </li>
-                  ))}
-                </ul>
-                {boxTasks.length > MAX_PER_BOX && (
-                  <p className="screensaver-more">
-                    +{boxTasks.length - MAX_PER_BOX} more in YoloDay
-                  </p>
-                )}
-              </section>
-            );
-          })}
-        </div>
+        <section className="screensaver-list">
+          <ul>
+            {open.slice(0, MAX_TASKS).map((task) => (
+              <li key={task.id}>
+                <span className="screensaver-check" aria-hidden="true" />
+                <span>{task.title}</span>
+              </li>
+            ))}
+          </ul>
+          {open.length > MAX_TASKS && (
+            <p className="screensaver-more">+{open.length - MAX_TASKS} more in YoloDay</p>
+          )}
+        </section>
       )}
       <footer className="screensaver-foot">
         YoloDay · move the mouse or press a key to dismiss

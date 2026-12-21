@@ -68,6 +68,9 @@ async function ensureIndexes(database: Db): Promise<void> {
     database
       .collection('orders')
       .createIndex({ paymentId: 1 }, { unique: true, sparse: true }),
+    database
+      .collection('integrations')
+      .createIndex({ userId: 1, provider: 1 }, { unique: true }),
   ]);
 }
 

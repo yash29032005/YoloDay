@@ -8,20 +8,44 @@ export const WEB_URL = (import.meta.env.VITE_WEB_URL || 'https://yoloday.onrende
 // through a backend auth session (see createAuthSession below), so the
 // provider secrets and callback live server-side only.
 
-export type Box = 'now' | 'important' | 'later' | 'someday';
 export type Provider = 'google' | 'github';
 
+/** Shared task model (all surfaces). `date` is a local YYYY-MM-DD day. */
 export interface Task {
   id: string;
   title: string;
-  box: Box;
   done: boolean;
+  date: string;
+  tags: string[];
+  createdAt: number;
+  source?: string;
+  externalId?: string;
+}
+
+// --- Local date helpers (YYYY-MM-DD keys, local timezone) -------------------
+export function dateKey(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+export const todayKey = (): string => dateKey(new Date());
+export function isDateKey(v: unknown): v is string {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T12:00:00`));
+}
+export function parseDateKey(key: string): Date {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d, 12);
+}
+export function addDaysKey(key: string, days: number): string {
+  const d = parseDateKey(key);
+  d.setDate(d.getDate() + days);
+  return dateKey(d);
 }
 
 export interface User {
   id?: string;
   email?: string;
   name?: string;
+  avatarUrl?: string;
   // Entitlement may arrive in any of these shapes from the backend.
   lifetime?: boolean;
   plan?: string;
@@ -110,19 +134,44 @@ export function isLifetime(user: User | null): boolean {
   return false;
 }
 
-const BOXES: Box[] = ['now', 'important', 'later', 'someday'];
+export function normalizeTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const v of raw) {
+    if (typeof v !== 'string') continue;
+    const tag = v.trim().toLowerCase().replace(/^#+/, '');
+    if (tag && !out.includes(tag)) out.push(tag);
+  }
+  return out;
+}
 
 export function normalizeTask(raw: unknown): Task | null {
   if (!raw || typeof raw !== 'object') return null;
   const t = raw as Record<string, unknown>;
   const title = typeof t.title === 'string' ? t.title : typeof t.text === 'string' ? t.text : '';
   if (!title) return null;
-  const boxRaw = (t.box ?? t.category) as string;
+  const id = String(t.id ?? t._id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  // Legacy migration: box/category -> tags:[lowercase box]; missing date -> today.
+  let tags = normalizeTags(t.tags);
+  const legacyBox = typeof t.box === 'string' ? t.box : typeof t.category === 'string' ? t.category : '';
+  if (tags.length === 0 && legacyBox.trim()) tags = [legacyBox.trim().toLowerCase()];
+  const createdRaw = t.createdAt ?? t.created_at;
+  let createdAt = 0;
+  if (typeof createdRaw === 'number' && Number.isFinite(createdRaw)) createdAt = createdRaw;
+  else if (typeof createdRaw === 'string' && createdRaw) createdAt = Date.parse(createdRaw) || 0;
+  if (!createdAt) {
+    const fromId = Number(id.split('-')[0]);
+    if (Number.isFinite(fromId) && fromId > 1e11) createdAt = fromId;
+  }
   return {
-    id: String(t.id ?? t._id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+    id,
     title,
-    box: BOXES.includes(boxRaw as Box) ? (boxRaw as Box) : 'now',
     done: Boolean(t.done ?? t.completed ?? false),
+    date: isDateKey(t.date) ? t.date : todayKey(),
+    tags,
+    createdAt,
+    ...(typeof t.source === 'string' && t.source ? { source: t.source } : {}),
+    ...(t.externalId != null && String(t.externalId) ? { externalId: String(t.externalId) } : {}),
   };
 }
 
@@ -195,6 +244,8 @@ function normalizeUser(raw: unknown): User | null {
     id: inner.id != null ? String(inner.id) : inner._id != null ? String(inner._id) : undefined,
     email: typeof inner.email === 'string' ? inner.email : undefined,
     name: typeof inner.name === 'string' ? inner.name : undefined,
+    avatarUrl: [inner.avatarUrl, inner.avatar, inner.picture, inner.photoURL, inner.image]
+      .find((v): v is string => typeof v === 'string' && v.length > 0),
   } as User;
 }
 
@@ -250,6 +301,72 @@ export type AuthSessionStatus =
   | { status: 'pending' }
   | { status: 'complete'; token: string; user: User | null }
   | { status: 'error'; error: string };
+
+export interface Integration {
+  provider: string;
+  name?: string;
+  connected: boolean;
+  /** False when the server has no OAuth credentials for this provider. */
+  configured?: boolean;
+  account?: string;
+  status?: string;
+  lastSyncAt?: string;
+  message?: string;
+}
+
+const PROVIDER_ALIASES: Record<string, string> = {
+  google: 'google-calendar',
+  google_calendar: 'google-calendar',
+  gcal: 'google-calendar',
+  microsoft_teams: 'teams',
+  'microsoft-teams': 'teams',
+  outlook_calendar: 'outlook',
+  'outlook-calendar': 'outlook',
+  microsoft: 'outlook',
+};
+export const normalizeProviderId = (raw: string): string => {
+  const id = raw.trim().toLowerCase();
+  return PROVIDER_ALIASES[id] ?? id;
+};
+
+/** Accept [], {integrations:[]}, {providers:[]}, or a single integration. */
+export function parseIntegrations(body: unknown): Integration[] {
+  let list: unknown[] = [];
+  if (Array.isArray(body)) list = body;
+  else if (body && typeof body === 'object') {
+    const o = body as Record<string, unknown>;
+    if (Array.isArray(o.integrations)) list = o.integrations;
+    else if (Array.isArray(o.providers)) list = o.providers;
+    else if (o.integration && typeof o.integration === 'object') list = [o.integration];
+    else if (typeof o.provider === 'string' || typeof o.id === 'string') list = [o];
+  }
+  const out: Integration[] = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const o = raw as Record<string, unknown>;
+    const providerRaw = typeof o.provider === 'string' ? o.provider : typeof o.id === 'string' ? o.id : '';
+    if (!providerRaw) continue;
+    const status = typeof o.status === 'string' ? o.status : undefined;
+    const configured =
+      typeof o.configured === 'boolean' ? o.configured
+      : status === 'not_configured' || status === 'not-configured' ? false
+      : undefined;
+    out.push({
+      provider: normalizeProviderId(providerRaw),
+      name: typeof o.name === 'string' ? o.name : typeof o.label === 'string' ? o.label : undefined,
+      connected: o.connected === true || status === 'connected' || status === 'active',
+      configured,
+      account: [o.account, o.accountEmail, o.email, o.username, o.workspace]
+        .find((v): v is string => typeof v === 'string' && v.length > 0),
+      status,
+      lastSyncAt: typeof o.lastSyncAt === 'string' ? o.lastSyncAt
+        : typeof o.lastSyncedAt === 'string' ? o.lastSyncedAt : undefined,
+      message: typeof o.message === 'string' ? o.message
+        : typeof o.error === 'string' ? o.error : undefined,
+    });
+  }
+  return out;
+}
 
 export const api = {
   // --- Browser (Google / GitHub) sign-in -----------------------------------
@@ -361,6 +478,53 @@ export const api = {
     const snapshot = parseTasksSnapshot(body);
     if (!snapshot) return { tasks, updatedAt: null, tasksIncluded: true };
     return snapshot.tasksIncluded ? snapshot : { ...snapshot, tasks, tasksIncluded: true };
+  },
+
+  updateMe: async (
+    token: string,
+    patch: { name?: string; avatarUrl?: string },
+  ): Promise<User | null> =>
+    normalizeUser(
+      await request('/api/me', { method: 'PUT', body: JSON.stringify(patch) }, token),
+    ),
+
+  // --- Integrations (Settings) ---------------------------------------------
+  listIntegrations: async (token: string): Promise<Integration[]> =>
+    parseIntegrations(await request<unknown>('/api/integrations', { method: 'GET' }, token)),
+
+  connectIntegration: async (
+    token: string,
+    provider: string,
+  ): Promise<{ authUrl?: string; integration?: Integration }> => {
+    const body = await request<Record<string, unknown>>(
+      `/api/integrations/${encodeURIComponent(provider)}/connect`,
+      { method: 'POST', body: JSON.stringify({}) },
+      token,
+    );
+    const authUrl = [body?.authUrl, body?.url, body?.authorizationUrl, body?.redirectUrl]
+      .find((v): v is string => typeof v === 'string' && /^https?:\/\//.test(v));
+    const list = parseIntegrations(body);
+    return { authUrl, integration: list.find((i) => i.provider === provider) ?? list[0] };
+  },
+
+  disconnectIntegration: (token: string, provider: string) =>
+    request(`/api/integrations/${encodeURIComponent(provider)}`, { method: 'DELETE' }, token),
+
+  syncIntegration: async (
+    token: string,
+    provider: string,
+  ): Promise<{ message?: string; imported?: number }> => {
+    const body = await request<Record<string, unknown>>(
+      `/api/integrations/${encodeURIComponent(provider)}/sync`,
+      { method: 'POST', body: JSON.stringify({}) },
+      token,
+    );
+    const imported = [body?.imported, body?.count, body?.synced, body?.tasksImported]
+      .find((v): v is number => typeof v === 'number');
+    return {
+      imported,
+      message: typeof body?.message === 'string' ? body.message : undefined,
+    };
   },
 
   // Server-sent events endpoint. EventSource cannot set an Authorization

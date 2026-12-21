@@ -17,8 +17,6 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
-import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
 
 /**
@@ -64,10 +62,29 @@ class YoloDaySyncWorker(
         when {
             response.status == 401 || response.status == 403 -> {
                 // Token rejected: stop hammering with dead credentials.
-                // JS rewrites the config on next login/foreground.
+                // clearSyncConfig also drops the stored tasks; JS rewrites
+                // the config on next app start/foreground while signed in.
                 Log.w(TAG, "Background sync unauthorized (${response.status}); clearing config")
                 YoloDayTasks.clearSyncConfig(context)
                 YoloDaySyncScheduler.cancel(context)
+                // Stored tasks are gone; make the widget/screensaver show
+                // it now, and blank our wallpaper if auto-update was on.
+                try {
+                    YoloDayWidgetProvider.updateAll(context)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Widget refresh failed: ${e.message}")
+                }
+                if (config.wallpaper) {
+                    try {
+                        YoloDayWallpaper.apply(
+                            context,
+                            YoloDayTasks.Day(emptyList(), null),
+                            "lock",
+                        )
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Wallpaper blank failed: ${e.message}")
+                    }
+                }
                 return Result.success()
             }
             response.status !in 200..299 -> {
@@ -104,14 +121,14 @@ class YoloDaySyncWorker(
         YoloDayTasks.store(context, payload)
         YoloDayTasks.storeRemoteUpdatedAt(context, stampMs)
 
-        if (config.widget || config.screensaver) {
-            // DreamService reads prefs directly (listener + 15s re-read);
-            // the widget needs an explicit RemoteViews refresh.
-            try {
-                YoloDayWidgetProvider.updateAll(context)
-            } catch (e: Exception) {
-                Log.w(TAG, "Widget refresh failed: ${e.message}")
-            }
+        // DreamService reads prefs directly (listener + 15s re-read); the
+        // widget needs an explicit RemoteViews refresh. Always refresh:
+        // with the widget toggle off the widget blanks itself from the
+        // config, which only happens when it re-renders.
+        try {
+            YoloDayWidgetProvider.updateAll(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Widget refresh failed: ${e.message}")
         }
         if (config.wallpaper) {
             try {
@@ -156,21 +173,11 @@ class YoloDaySyncWorker(
 
     private fun parseStampMs(body: String): Long {
         val raw = try {
-            JSONObject(body).optString("updatedAt").trim()
+            JSONObject(body).opt("updatedAt")
         } catch (e: Exception) {
-            ""
+            null
         }
-        if (raw.isEmpty()) return 0L
-        raw.toLongOrNull()?.let { return it }
-        return try {
-            Instant.parse(raw).toEpochMilli()
-        } catch (e: Exception) {
-            try {
-                OffsetDateTime.parse(raw).toInstant().toEpochMilli()
-            } catch (e2: Exception) {
-                0L
-            }
-        }
+        return YoloDayTasks.parseStampMs(raw)
     }
 
     private companion object {
@@ -216,6 +223,9 @@ object YoloDaySyncScheduler {
      * Regular (non-expedited) one-time pull: runs as soon as constraints
      * allow without a foreground service. Expedited work pre-Android-12
      * needs a foreground service + notification, which we avoid.
+     * APPEND_OR_REPLACE, not KEEP: a pull requested after a config/token
+     * change must not be dropped just because an older pull is queued or
+     * running with the previous config — the new one runs right after it.
      */
     fun enqueueOneTime(context: Context) {
         val request = OneTimeWorkRequestBuilder<YoloDaySyncWorker>()
@@ -224,7 +234,7 @@ object YoloDaySyncScheduler {
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             ONE_TIME_WORK,
-            ExistingWorkPolicy.KEEP,
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
             request,
         )
     }

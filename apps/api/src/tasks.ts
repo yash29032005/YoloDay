@@ -1,0 +1,259 @@
+import { randomUUID } from 'crypto';
+
+/**
+ * Canonical task model shared by every surface:
+ *   { id, title, done, date: 'YYYY-MM-DD', tags: string[],
+ *     createdAt: epoch-ms number, source?, externalId? }
+ *
+ * `createdAt` is epoch milliseconds (the desktop client's model);
+ * ISO strings are accepted on input and normalized to epoch ms.
+ * Legacy tasks ({ box: 'now'|'important'|'later'|'someday', ... },
+ * no date/tags) are migrated on read and write: box -> tags:[box]
+ * (only when tags is empty, matching the desktop client) and a
+ * missing/invalid date -> today in the user's timezone. Unknown
+ * fields are dropped so stored tasks always match the model above.
+ */
+
+export interface Task {
+  id: string;
+  title: string;
+  done: boolean;
+  /** Local day key, YYYY-MM-DD. */
+  date: string;
+  tags: string[];
+  /** Epoch milliseconds. */
+  createdAt: number;
+  /** Import origin, e.g. 'google-calendar' | 'jira'. */
+  source?: string;
+  /** Id in the source system; (source, externalId) is the dedupe key. */
+  externalId?: string;
+}
+
+export function isDateKey(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** Today's YYYY-MM-DD in an IANA timezone (falls back to UTC). */
+export function todayInTimezone(timezone: string, now: Date = new Date()): string {
+  try {
+    // en-CA formats as YYYY-MM-DD.
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+/** UTC instants bounding a local day in `timezone` (for calendar queries). */
+export function zonedDayRange(
+  dateKey: string,
+  timezone: string,
+): { start: Date; end: Date } {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const start = zonedMidnightUtc(y, m, d, timezone);
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  const end = zonedMidnightUtc(
+    next.getUTCFullYear(),
+    next.getUTCMonth() + 1,
+    next.getUTCDate(),
+    timezone,
+  );
+  return { start, end };
+}
+
+function zonedMidnightUtc(y: number, m: number, d: number, timezone: string): Date {
+  // Guess UTC midnight, measure the zone offset at that instant via
+  // Intl parts, then shift. Two passes settle DST-transition days.
+  let utc = Date.UTC(y, m - 1, d);
+  for (let i = 0; i < 2; i++) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(utc));
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    const offset = asUtc - utc; // zone offset east of UTC, ms
+    const corrected = Date.UTC(y, m - 1, d) - offset;
+    if (corrected === utc) break;
+    utc = corrected;
+  }
+  return new Date(utc);
+}
+
+export function normalizeTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const v of raw) {
+    if (typeof v !== 'string') continue;
+    const tag = v.trim().toLowerCase().replace(/^#+/, '').slice(0, 40);
+    if (tag && !out.includes(tag)) out.push(tag);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+function normalizeCreatedAt(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    // Epoch seconds (pre-2001 in ms) -> ms.
+    return raw < 1e11 ? Math.round(raw * 1000) : Math.round(raw);
+  }
+  if (typeof raw === 'string' && raw) {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return Date.now();
+}
+
+/**
+ * Normalize one raw task. Returns null when there is no usable title
+ * (callers decide: PUT rejects, stored-data reads drop).
+ */
+export function normalizeTask(raw: unknown, today: string): Task | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const t = raw as Record<string, unknown>;
+  const titleRaw = typeof t.title === 'string' ? t.title : typeof t.text === 'string' ? t.text : '';
+  const title = titleRaw.trim().slice(0, 500);
+  if (!title) return null;
+
+  let tags = normalizeTags(t.tags);
+  const legacyBox =
+    typeof t.box === 'string' ? t.box : typeof t.category === 'string' ? t.category : '';
+  if (tags.length === 0 && legacyBox.trim()) {
+    tags = [legacyBox.trim().toLowerCase().slice(0, 40)];
+  }
+
+  const id =
+    typeof t.id === 'string' && t.id.trim()
+      ? t.id.trim().slice(0, 128)
+      : typeof t.id === 'number' && Number.isFinite(t.id)
+        ? String(t.id)
+        : randomUUID();
+
+  const source =
+    typeof t.source === 'string' && t.source.trim() ? t.source.trim().slice(0, 64) : undefined;
+  const externalId =
+    t.externalId != null && String(t.externalId).trim()
+      ? String(t.externalId).trim().slice(0, 256)
+      : undefined;
+
+  return {
+    id,
+    title,
+    done: Boolean(t.done ?? t.completed ?? false),
+    date: isDateKey(t.date) ? t.date : today,
+    tags,
+    createdAt: normalizeCreatedAt(t.createdAt ?? t.created_at),
+    ...(source ? { source } : {}),
+    ...(externalId ? { externalId } : {}),
+  };
+}
+
+/**
+ * Normalize a task list, deduping by id and by (source, externalId)
+ * — last write wins, first position kept. `invalidIndex` is the
+ * first entry with no usable title, or -1.
+ */
+export function normalizeTasks(
+  raw: unknown[],
+  today: string,
+): { tasks: Task[]; invalidIndex: number } {
+  const byKey = new Map<string, Task>();
+  const order: string[] = [];
+  let invalidIndex = -1;
+  raw.forEach((entry, i) => {
+    const task = normalizeTask(entry, today);
+    if (!task) {
+      if (invalidIndex === -1) invalidIndex = i;
+      return;
+    }
+    const keys = [`id:${task.id}`];
+    if (task.source && task.externalId) keys.push(`ext:${task.source}:${task.externalId}`);
+    const existingKey = keys.find((k) => byKey.has(k));
+    if (existingKey) {
+      byKey.set(existingKey, task);
+      for (const k of keys) byKey.set(k, task);
+    } else {
+      order.push(keys[0]);
+      for (const k of keys) byKey.set(k, task);
+    }
+  });
+  const seen = new Set<Task>();
+  const tasks: Task[] = [];
+  for (const key of order) {
+    const task = byKey.get(key) as Task;
+    if (!seen.has(task)) {
+      seen.add(task);
+      tasks.push(task);
+    }
+  }
+  return { tasks, invalidIndex };
+}
+
+export interface MergeCounts {
+  imported: number;
+  updated: number;
+  skipped: number;
+  total: number;
+}
+
+/**
+ * Merge imported tasks into the existing list, deduped by
+ * (source, externalId). Existing tasks keep their id, done state and
+ * createdAt; title/date/tags follow the source system. Unchanged
+ * imports count as skipped. Pure — exported for smoke tests.
+ */
+export function mergeImportedTasks(
+  existing: Task[],
+  imported: Task[],
+): { tasks: Task[]; counts: MergeCounts } {
+  const tasks = [...existing];
+  const indexByExternal = new Map<string, number>();
+  tasks.forEach((t, i) => {
+    if (t.source && t.externalId) indexByExternal.set(`${t.source}:${t.externalId}`, i);
+  });
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  for (const incoming of imported) {
+    const key =
+      incoming.source && incoming.externalId
+        ? `${incoming.source}:${incoming.externalId}`
+        : null;
+    const idx = key ? indexByExternal.get(key) : undefined;
+    if (idx === undefined) {
+      if (key) indexByExternal.set(key, tasks.length);
+      tasks.push(incoming);
+      created += 1;
+      continue;
+    }
+    const current = tasks[idx];
+    const changed =
+      current.title !== incoming.title ||
+      current.date !== incoming.date ||
+      current.tags.join('\n') !== incoming.tags.join('\n');
+    if (!changed) {
+      skipped += 1;
+      continue;
+    }
+    tasks[idx] = {
+      ...current,
+      title: incoming.title,
+      date: incoming.date,
+      tags: incoming.tags,
+    };
+    updated += 1;
+  }
+  return {
+    tasks,
+    counts: { imported: created, updated, skipped, total: imported.length },
+  };
+}
