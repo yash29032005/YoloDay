@@ -1,20 +1,18 @@
 ---
-
 ---
-
-<header class="sticky top-0 z-40 bg-black/80 backdrop-blur-xl">
-  <div class="wrap flex h-16 items-center justify-between">
+<header class="fixed inset-x-0 top-3 z-40 px-3 sm:top-4 sm:px-5">
+  <div class="mx-auto flex h-14 max-w-[80rem] items-center justify-between rounded-full border border-white/10 bg-black/70 py-2 pl-5 pr-2 shadow-2xl shadow-black/50 backdrop-blur-xl">
     <a href="/" class="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
-      <img src="/duck.webp" alt="" class="h-7 w-7 rounded-lg object-cover" />
-      YoloDay
+      <img src="/duck.webp" alt="" class="h-7 w-7 rounded-lg object-cover" />YoloDay
     </a>
     <nav class="hidden items-center gap-7 text-sm text-white/55 md:flex" aria-label="Site">
       <a href="/#features" class="transition hover:text-white">Features</a>
+      <a href="/#integrations" class="transition hover:text-white">Integrations</a>
       <a href="/pricing" class="transition hover:text-white">Pricing</a>
     </nav>
-    <nav class="flex items-center gap-2" aria-label="Account">
+    <nav class="flex items-center gap-1" aria-label="Account">
       <a href="/signin" class="rounded-full px-3.5 py-2 text-sm font-medium text-white/80 transition hover:text-white">Sign in</a>
-      <a href="/pricing" title="₹99 lifetime" class="rounded-full bg-yellow px-4 py-2 text-sm font-semibold text-black transition hover:brightness-105">Get YoloDay</a>
+      <a href="/pricing" title="₹99 lifetime" class="rounded-full bg-yellow px-4 py-2.5 text-sm font-semibold text-black transition hover:brightness-105">Get YoloDay</a>
     </nav>
   </div>
 </header>
