@@ -59,7 +59,8 @@ object YoloDayWallpaper {
 
 // ---------------------------------------------------------------------
 // Wallpaper rendering: black background, top ~35% left empty for the
-// lock-screen clock, then date + today's open tasks as one flat list.
+// lock-screen clock, then date + today's tasks (done included, ticked
+// and dimmed) as one flat list with coloured tag chips.
 // ---------------------------------------------------------------------
 
 fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bitmap {
@@ -78,7 +79,14 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
     val eyebrowPaint = textPaint(13f * density, Color.parseColor("#F7D774"), bold = true)
     val datePaint = textPaint(30f * density, Color.WHITE, bold = true)
     val taskPaint = textPaint(19f * density, Color.WHITE, bold = false)
-    val tagPaint = textPaint(13f * density, Color.parseColor("#9A9A9A"), bold = false)
+    val tagPaint = textPaint(12f * density, Color.WHITE, bold = false)
+    val doneTaskPaint = textPaint(19f * density, Color.parseColor("#8A8A8A"), bold = false)
+        .apply { flags = flags or Paint.STRIKE_THRU_TEXT_FLAG }
+    val tickPaint = textPaint(12f * density, Color.parseColor("#0A0A0A"), bold = true)
+    val checkboxFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#F7D774")
+    }
     val countdownPaint = textPaint(16f * density, Color.parseColor("#F7D774"), bold = true)
     val pinnedPaint = textPaint(15f * density, Color.WHITE, bold = false)
     val mutedPaint = textPaint(15f * density, Color.parseColor("#9A9A9A"), bold = false)
@@ -125,68 +133,121 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
     val footerBaseline = h - h * 0.045f
     val contentBottom = footerBaseline - 34f * density
 
-    // Today's open tasks only; "+N more" below counts hidden items
-    // from this list and nothing else (never lifetime/other days).
-    val open = YoloDayTasks.openToday(tasks)
-    if (open.isEmpty()) {
+    // Today's tasks, done included: ticked tasks stay visible (filled
+    // checkbox + tick, dimmed struck-through title). "+N more" counts
+    // hidden items from this list and nothing else (never lifetime /
+    // other days).
+    val todays = YoloDayTasks.todayTasks(tasks)
+    if (todays.isEmpty()) {
         y += lineHeight(taskPaint)
-        val message = if (!YoloDayTasks.hasTasksToday(day)) {
-            "Nothing here yet."
-        } else {
-            "All done. Enjoy your day."
-        }
-        canvas.drawText(message, margin, y, taskPaint)
+        canvas.drawText("Nothing here yet.", margin, y, taskPaint)
     } else {
         val taskStep = lineHeight(taskPaint) + 10f * density
         val overflowStep = lineHeight(mutedPaint) + 10f * density
         val checkboxSize = 17f * density
         val taskTextX = margin + checkboxSize + 14f * density
         val taskTextWidth = contentWidth - (taskTextX - margin)
-        val tagGap = 10f * density
+        val chipGap = 6f * density
+        val chipPadX = 8f * density
+        val chipHeight = 20f * density
+        val dotRadius = 3f * density
+        val dotGap = 5f * density
 
         var shown = 0
-        for ((index, task) in open.withIndex()) {
+        for ((index, task) in todays.withIndex()) {
             // Reserve room for the "+N more" line only when tasks
             // would actually remain hidden after this one.
-            val reserve = if (index < open.lastIndex) overflowStep else 0f
+            val reserve = if (index < todays.lastIndex) overflowStep else 0f
             if (y + taskStep + reserve > contentBottom) break
             y += taskStep
             shown++
             val boxTop = y - checkboxSize + 3f * density
-            canvas.drawRoundRect(
-                RectF(margin, boxTop, margin + checkboxSize, boxTop + checkboxSize),
-                4f * density, 4f * density, checkboxPaint,
-            )
-            // Small muted tags inline after the title. The title is
-            // ellipsized into the width the tags leave behind; if the
-            // tags would crowd out the title, drop to one tag, then
-            // to none, rather than squeezing the title away.
-            var tagText = YoloDayTasks.inlineTags(task, maxTags = 2)
-            var tagWidth = if (tagText.isEmpty()) 0f else tagPaint.measureText(tagText)
-            if (tagWidth + tagGap > taskTextWidth * 0.45f) {
-                tagText = YoloDayTasks.inlineTags(task, maxTags = 1)
-                tagWidth = if (tagText.isEmpty()) 0f else tagPaint.measureText(tagText)
-            }
-            if (tagWidth + tagGap > taskTextWidth * 0.45f) {
-                tagText = ""
-                tagWidth = 0f
-            }
-            val titleWidth = if (tagText.isEmpty()) {
-                taskTextWidth
-            } else {
-                taskTextWidth - tagWidth - tagGap
-            }
-            val titleText = ellipsize(task.title, taskPaint, titleWidth)
-            canvas.drawText(titleText, taskTextX, y, taskPaint)
-            if (tagText.isNotEmpty()) {
+            val box = RectF(margin, boxTop, margin + checkboxSize, boxTop + checkboxSize)
+            if (task.done) {
+                canvas.drawRoundRect(box, 4f * density, 4f * density, checkboxFillPaint)
+                val tick = "✓"
                 canvas.drawText(
-                    tagText,
-                    taskTextX + taskPaint.measureText(titleText) + tagGap,
-                    y, tagPaint,
+                    tick,
+                    margin + (checkboxSize - tickPaint.measureText(tick)) / 2f,
+                    boxTop + checkboxSize - 4f * density,
+                    tickPaint,
                 )
+            } else {
+                canvas.drawRoundRect(box, 4f * density, 4f * density, checkboxPaint)
             }
+            // Coloured tag chips like the app: tinted pill, colour dot,
+            // name (no '#'). Measure chips first so the title truncates
+            // around them; if chips would crowd out the title, drop to
+            // one chip, then none, rather than squeezing the title away.
+            // Done tasks' chips render dimmed with the title.
+            fun chipLabel(tag: YoloDayTasks.Tag): String =
+                ellipsize(tag.name, tagPaint, 72f * density)
+            fun chipsFor(maxTags: Int): List<Pair<YoloDayTasks.Tag, String>> =
+                task.tags.take(maxTags).map { it to chipLabel(it) }
+            fun chipsWidth(chips: List<Pair<YoloDayTasks.Tag, String>>): Float =
+                chips.sumOf {
+                    (chipPadX * 2 + dotRadius * 2 + dotGap +
+                        tagPaint.measureText(it.second)).toDouble()
+                }.toFloat() +
+                    if (chips.isEmpty()) 0f else chipGap * chips.size
+            var chips = chipsFor(2)
+            if (chipsWidth(chips) > taskTextWidth * 0.45f) chips = chipsFor(1)
+            if (chipsWidth(chips) > taskTextWidth * 0.45f) chips = emptyList()
+            val titlePaint = if (task.done) doneTaskPaint else taskPaint
+            val titleWidth = taskTextWidth - chipsWidth(chips)
+            val titleText = ellipsize(task.title, titlePaint, titleWidth)
+            canvas.drawText(titleText, taskTextX, y, titlePaint)
+            var chipX = taskTextX + titlePaint.measureText(titleText) + chipGap
+            val chipTop = y - chipHeight + 4f * density
+            for ((tag, label) in chips) {
+                val hex = YoloDayTasks.tagColorHex(tag)
+                val base = Color.parseColor(hex)
+                val width = chipPadX * 2 + dotRadius * 2 + dotGap +
+                    tagPaint.measureText(label)
+                val pill = RectF(chipX, chipTop, chipX + width, chipTop + chipHeight)
+                val alphaScale = if (task.done) 0.55f else 1f
+                canvas.drawRoundRect(pill, chipHeight / 2f, chipHeight / 2f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.FILL
+                        color = Color.argb(
+                            (0x26 * alphaScale).toInt(),
+                            Color.red(base), Color.green(base), Color.blue(base),
+                        )
+                    })
+                canvas.drawRoundRect(pill, chipHeight / 2f, chipHeight / 2f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1f * density
+                        color = Color.argb(
+                            (0x59 * alphaScale).toInt(),
+                            Color.red(base), Color.green(base), Color.blue(base),
+                        )
+                    })
+                canvas.drawCircle(
+                    chipX + chipPadX + dotRadius, chipTop + chipHeight / 2f,
+                    dotRadius,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.FILL
+                        color = Color.argb(
+                            (255 * alphaScale).toInt(),
+                            Color.red(base), Color.green(base), Color.blue(base),
+                        )
+                    },
+                )
+                tagPaint.color = Color.argb(
+                    (255 * alphaScale).toInt(), 255, 255, 255,
+                )
+                canvas.drawText(
+                    label,
+                    chipX + chipPadX + dotRadius * 2 + dotGap,
+                    chipTop + chipHeight - 6f * density,
+                    tagPaint,
+                )
+                chipX += width + chipGap
+            }
+            tagPaint.color = Color.WHITE
         }
-        val omitted = open.size - shown
+        val omitted = todays.size - shown
         if (omitted > 0) {
             y += overflowStep
             canvas.drawText("+$omitted more in YoloDay", margin, y, mutedPaint)

@@ -192,9 +192,8 @@ const STRINGS = {
     wallpaperFailed: 'Could not set wallpaper.',
     nativeUnavailable: 'Needs YoloDay dev/production build — not available in Expo Go',
     widgetGuide: 'Widget: long-press home screen > Widgets > YoloDay',
-    screensaverGuide: 'Screensaver: Android Settings > Display > Screen saver > YoloDay',
-    openScreensaverSettings: 'Open screen saver settings',
     selectScreensaver: 'Select YoloDay as screen saver',
+    deselectScreensaver: 'Turn off the screen saver, or select None',
     screensaverSettingsFailed: 'Could not open screen saver settings.',
     notifications: 'Notifications',
     morning: 'Daily morning summary',
@@ -380,7 +379,7 @@ const STRINGS = {
       { h: 'Tags', b: 'Tags are colored labels like work or home. Tap a tag on a task to filter by it, and create, rename or recolor tags from Tags, next to Notes. Tasks from Jira, Slack, Notion and Calendar are tagged automatically.' },
       { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app — tapping the widget or screensaver opens YoloDay. The wallpaper refreshes automatically when your tasks change.' },
       { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance. Tap it to open YoloDay and tick tasks. Long-press your home screen, choose Widgets, and select YoloDay.' },
-      { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. Tap it to open YoloDay and tick tasks. Turn it on in Android Settings > Display > Screen saver > YoloDay.' },
+      { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. Tap it to open YoloDay and tick tasks. Turn on the Screensaver toggle in Settings and select YoloDay in the Android screen saver settings it opens.' },
       { h: 'Language', b: 'Open Settings, then Appearance. Choose English or Hindi language. Changes apply immediately and are remembered.' },
       { h: 'Troubleshooting', b: 'Wallpaper not updating? Check that Auto-update wallpaper is on in Settings and that YoloDay is allowed to set wallpaper in your phone settings. Widget not refreshing? Remove and re-add the widget, and make sure battery optimisation is not restricting YoloDay.' },
       { h: 'Contact', b: 'Still stuck? Reach us from the YoloDay website with your phone model and Android version, and we will help.' },
@@ -483,9 +482,8 @@ const STRINGS = {
     wallpaperFailed: 'वॉलपेपर सेट नहीं हो सका।',
     nativeUnavailable: 'YoloDay dev/production build चाहिए — Expo Go में उपलब्ध नहीं है',
     widgetGuide: 'विजेट: होम स्क्रीन को देर तक दबाएँ > Widgets > YoloDay',
-    screensaverGuide: 'स्क्रीनसेवर: Android Settings > Display > Screen saver > YoloDay',
-    openScreensaverSettings: 'स्क्रीन सेवर सेटिंग्स खोलें',
     selectScreensaver: 'YoloDay को स्क्रीन सेवर के रूप में चुनें',
+    deselectScreensaver: 'स्क्रीन सेवर बंद करें, या None चुनें',
     screensaverSettingsFailed: 'स्क्रीन सेवर सेटिंग्स नहीं खुल सकीं।',
     notifications: 'सूचनाएँ',
     morning: 'रोज़ सुबह का सारांश',
@@ -1300,6 +1298,11 @@ function lockCountdownLabel(
   return t.countdownLabel
     .replace('{title}', next.title.trim())
     .replace('{when}', countdownWhen(t, daysBetween(today, next.targetDate)));
+}
+
+/** Tag registry colours for the native payload: name -> colour key. */
+function lockTagColors(tagDefs: TagDef[]): Record<string, string> {
+  return Object.fromEntries(tagDefs.map((def) => [def.name, def.color]));
 }
 
 function lockPinnedNote(notes: Note[]): string | undefined {
@@ -2936,6 +2939,7 @@ export default function App() {
           date: dateKey(),
           countdownLabel: lockCountdownLabel(countdowns, t, dateKey()),
           pinnedNote: lockPinnedNote(notes),
+          tagColors: lockTagColors(tagDefs),
         };
         // Widget/screensaver SharedPreferences and wallpaper render run
         // concurrently: screensaver must not wait on bitmap rendering.
@@ -2957,7 +2961,7 @@ export default function App() {
     // notes/countdowns re-arm it too: the countdown label / pinned note
     // on every lock surface regenerates when either collection changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, notes, countdowns, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable, todayKey]);
+  }, [tasks, notes, countdowns, tagDefs, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable, todayKey]);
 
   // Background sync config for the native WorkManager worker: SSE/poll
   // die when Android suspends or kills the JS process, which is exactly
@@ -3459,35 +3463,37 @@ export default function App() {
     setSettings((v) => ({ ...v, [key]: !v[key] }));
 
   /**
-   * Android cannot enable a screensaver for the user, so turning the
-   * toggle on (or tapping the button) opens the system screen saver
-   * settings and tells the user to pick YoloDay there. In Expo Go the
-   * native module is absent and the honest fallback message shows instead.
+   * The screensaver is ONE toggle. Android cannot enable/disable a
+   * screensaver for the user, so flipping it either way opens the
+   * system screen saver settings with the instruction for that
+   * direction: select YoloDay (on) / turn it off or select None (off).
+   * The stored toggle drives background-sync refresh; the DreamService
+   * itself shows the day whenever Android has YoloDay selected, so
+   * there is no "off in app" error state. In Expo Go the native module
+   * is absent and the honest fallback message shows instead.
    */
-  const openScreensaver = async () => {
-    // ToastAndroid (not the in-app toast): it stays visible over the
-    // system screen-saver settings this opens.
-    if (Platform.OS === 'android') {
-      ToastAndroid.show(t.selectScreensaver, ToastAndroid.LONG);
-    }
-    const result = await openScreensaverSettings();
-    if (!result.ok) {
-      showToast(
-        result.code === 'unavailable'
-          ? t.nativeUnavailable
-          : `${t.screensaverSettingsFailed}${result.error ? ` ${result.error}` : ''}`,
-        'error',
-      );
-    }
-  };
-
   const toggleScreensaver = () => {
     const turningOn = !settings.screensaver;
     setSettings((v) => ({ ...v, screensaver: turningOn }));
-    if (turningOn) {
-      void openScreensaver();
-    }
-    // Turning off never opens system settings.
+    void (async () => {
+      // ToastAndroid (not the in-app toast): it stays visible over the
+      // system screen-saver settings this opens.
+      if (Platform.OS === 'android') {
+        ToastAndroid.show(
+          turningOn ? t.selectScreensaver : t.deselectScreensaver,
+          ToastAndroid.LONG,
+        );
+      }
+      const result = await openScreensaverSettings();
+      if (!result.ok) {
+        showToast(
+          result.code === 'unavailable'
+            ? t.nativeUnavailable
+            : `${t.screensaverSettingsFailed}${result.error ? ` ${result.error}` : ''}`,
+          'error',
+        );
+      }
+    })();
   };
 
   const applyWallpaper = async (target: WallpaperTarget) => {
@@ -3503,6 +3509,7 @@ export default function App() {
         date: dateKey(),
         countdownLabel: lockCountdownLabel(countdowns, t, dateKey()),
         pinnedNote: lockPinnedNote(notes),
+        tagColors: lockTagColors(tagDefs),
       });
       if (result.ok) showToast(t.wallpaperUpdated);
       else {
@@ -4486,12 +4493,13 @@ export default function App() {
 
   const selectedTasks = sortDayTasks(tasks.filter((task) => task.date === selectedDate));
   const todayTasks = sortDayTasks(tasks.filter((task) => task.date === todayKey));
-  // Lock preview mirrors the wallpaper: today's open tasks only (never
-  // done/other days), capped so the card fits the lock screen; the
-  // "+N more" line counts only the hidden open tasks of today.
-  const todayOpenTasks = todayTasks.filter((task) => !task.done);
-  const lockPreviewTasks = todayOpenTasks.slice(0, 8);
-  const lockPreviewHidden = todayOpenTasks.length - lockPreviewTasks.length;
+  // Lock preview mirrors the wallpaper: today's tasks, done included
+  // (ticked stay visible, dimmed), capped so the card fits the lock
+  // screen; the "+N more" line counts only today's hidden tasks.
+  const lockPreviewTasks = [...todayTasks]
+    .sort((a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title))
+    .slice(0, 8);
+  const lockPreviewHidden = todayTasks.length - lockPreviewTasks.length;
   const done = selectedTasks.filter((task) => task.done).length;
   const pct = selectedTasks.length ? Math.round((done / selectedTasks.length) * 100) : 0;
   const today = formatDateLabel(lang);
@@ -6142,16 +6150,6 @@ export default function App() {
                   {nativeBusy === 'both' ? t.pleaseWait : t.setHomeLock}
                 </Text>
               </Pressable>
-              <Pressable
-                onPress={() => void openScreensaver()}
-                disabled={!nativeAvailable}
-                style={({ pressed }) => [
-                  styles.secondaryBtn,
-                  (pressed || !nativeAvailable) && styles.pressed,
-                ]}
-              >
-                <Text style={styles.secondaryBtnText}>{t.openScreensaverSettings}</Text>
-              </Pressable>
               {!nativeAvailable ? (
                 <Text style={styles.nativeStatusError}>{t.nativeUnavailable}</Text>
               ) : null}
@@ -6159,7 +6157,6 @@ export default function App() {
           </Section>
           <Text style={styles.sectionNote}>{t.lockNoteSettings}</Text>
           <Text style={styles.sectionNote}>{t.widgetGuide}</Text>
-          <Text style={styles.sectionNote}>{t.screensaverGuide}</Text>
 
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>{t.syncIntegrations}</Text>
@@ -6525,8 +6522,12 @@ export default function App() {
           <View style={styles.wallpaperCard}>
             {lockPreviewTasks.map((task) => (
               <View key={task.id} style={styles.wallpaperTaskRow}>
-                <Text numberOfLines={1} ellipsizeMode="tail" style={styles.wallpaperTaskTitle}>
-                  ○&nbsp;&nbsp;{task.title}
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={[styles.wallpaperTaskTitle, task.done && styles.taskDone]}
+                >
+                  {task.done ? '✓' : '○'}&nbsp;&nbsp;{task.title}
                 </Text>
                 {task.tags.length > 0 ? (
                   <View style={styles.tagChipsRow}>
@@ -6560,9 +6561,6 @@ export default function App() {
               <Text style={styles.wallpaperMore}>
                 {t.moreTasks.replace('{count}', String(lockPreviewHidden))}
               </Text>
-            ) : null}
-            {todayTasks.length > 0 && todayOpenTasks.length === 0 ? (
-              <Text style={styles.wallpaperTask}>{t.allDone}</Text>
             ) : null}
             {todayTasks.length === 0 ? (
               <Text style={styles.wallpaperTask}>{t.nothing}</Text>

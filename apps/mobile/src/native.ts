@@ -12,18 +12,20 @@ import { NativeModules, Platform } from 'react-native';
  *   NativeModules.YoloDayNative.requestBackgroundSync(): Promise<any>
  * where target is 'lock' | 'home' | 'both' and tasksJson is
  *   JSON.stringify({ dateLabel, date: 'YYYY-MM-DD',
- *                    tasks: [{ title: string, tags: string[] }],
+ *                    tasks: [{ title: string, done: boolean,
+ *                              tags: [{ name: string, color: string }] }],
  *                    doneToday: number,
  *                    countdownLabel?: string, pinnedNote?: string })
- * Each task carries its tags so the lock surfaces can show them inline
- * beside the title. The Kotlin side also parses the legacy string[]
- * form, so a stored payload from an older build still renders (without
- * tags) until the next sync replaces it.
+ * Each task carries its tags with registry colour keys so the lock
+ * surfaces draw the same coloured chips as the app (never "#tag" text).
+ * The Kotlin side also parses the legacy string[] tag form, so a stored
+ * payload from an older build still renders until the next sync.
  * countdownLabel / pinnedNote are the optional lock-surface extras (nearest
  * countdown, pinned note); absent or blank means the surfaces render
  * exactly as before, with no extra lines.
- * with today's open (not done) tasks only, sorted by creation time;
- * doneToday lets the native side tell "all done" from "nothing yet".
+ * with today's tasks, done included (ticked tasks stay visible on the
+ * lock surfaces, dimmed with a tick), sorted by creation time;
+ * doneToday is the summary count of today's done tasks.
  * There are no box headings: the lock surfaces show one flat day list.
  * (The Kotlin side still parses the legacy boxes payload so a stored
  * payload from an older build renders — flattened — until the next sync.)
@@ -46,10 +48,17 @@ export interface NativeTask {
   tags?: string[];
 }
 
+/** One tag as serialized into the native payload (colour = palette key). */
+export interface NativePayloadTag {
+  name: string;
+  color: string;
+}
+
 /** One task as serialized into the native payload. */
 export interface NativePayloadTask {
   title: string;
-  tags: string[];
+  done: boolean;
+  tags: NativePayloadTag[];
 }
 
 export interface NativePayloadOptions {
@@ -61,6 +70,12 @@ export interface NativePayloadOptions {
   countdownLabel?: string;
   /** Pinned note title (or body), already truncated by the caller. */
   pinnedNote?: string;
+  /**
+   * Tag registry colours: tag name -> palette colour key. Tags missing
+   * here fall back to the native deterministic default (source colours
+   * + name hash), matching the app.
+   */
+  tagColors?: Record<string, string>;
 }
 
 export interface NativeResult {
@@ -125,8 +140,9 @@ export function isNativeAvailable(): boolean {
 }
 
 /**
- * Build the contract payload: one flat list of the given day's open tasks,
- * oldest first. The `date` stamp lets the native side tell a stale stored
+ * Build the contract payload: one flat list of the given day's tasks
+ * (done included, so ticked tasks stay visible), oldest first. The
+ * `date` stamp lets the native side tell a stale stored
  * payload (yesterday's, read after midnight before the worker runs) from
  * today's, instead of showing yesterday's tasks as today's.
  */
@@ -160,13 +176,17 @@ export function buildTasksPayload(
     ...(pinnedNote ? { pinnedNote } : {}),
     doneToday: tasks.filter((task) => task.date === date && task.done).length,
     tasks: tasks
-      .filter((task) => task.date === date && !task.done && task.title.trim().length > 0)
+      .filter((task) => task.date === date && task.title.trim().length > 0)
       .sort((a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title))
       .map((task) => ({
         title: task.title.trim(),
-        // Trimmed, deduped, order preserved; always present (possibly
+        done: task.done,
+        // Trimmed, deduped, order preserved, with registry colour keys
+        // ('' = native deterministic default); always present (possibly
         // empty) so the native side has one shape to read.
-        tags: [...new Set((task.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
+        tags: [...new Set((task.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].map(
+          (name) => ({ name, color: options.tagColors?.[name] ?? '' }),
+        ),
       })),
   };
 }
@@ -217,7 +237,7 @@ export function setLockScreenWallpaper(
   return setWallpaper(tasks, 'lock', options);
 }
 
-/** Refresh the home-screen widget with today's open tasks. */
+/** Refresh the home-screen widget with today's tasks (done included). */
 export function updateWidget(
   tasks: NativeTask[],
   options: NativePayloadOptions = {},

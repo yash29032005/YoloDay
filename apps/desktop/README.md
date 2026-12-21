@@ -40,7 +40,7 @@ Icons are the duck-peek on black — see `src-tauri/icons/README.md`.
 
 ## Desktop wallpaper
 
-Settings → **Desktop wallpaper**: renders today's open tasks (by date, with
+Settings → **Desktop wallpaper**: renders today's tasks, done included (by date, with
 duck) to a PNG at your screen resolution (capped at 2560×1600) and sets it
 as the desktop background. **Keep wallpaper updated** re-renders it
 (debounced) whenever tasks change — local edits and realtime updates from
@@ -89,7 +89,7 @@ Limits, honestly:
 ## YoloDay screensaver (Linux)
 
 Settings → **YoloDay screensaver** is YoloDay's own fullscreen overlay
-window: time, date, and today's open tasks, sharp and
+window: time, date, and today's tasks (done ticked/dimmed), sharp and
 readable, updated in realtime when tasks change on this computer or your
 phone. Toggle it on and pick an idle delay (1/5/10/15 minutes, default 5);
 **Preview screensaver** shows it immediately. Mouse move, key press, or

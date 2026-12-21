@@ -36,9 +36,11 @@ import com.facebook.react.bridge.ReactMethod
  *
  * tasksJson is a JSON string, as built by src/native.ts:
  *   { dateLabel: string, date: 'YYYY-MM-DD',
- *     tasks: [{ title: string, tags: string[] }],
+ *     tasks: [{ title: string, done: boolean,
+ *               tags: [{ name: string, color: string }] }],
  *     countdownLabel?: string, pinnedNote?: string }
- * with today's open tasks only, one flat list (no box headings), plus the
+ * with today's tasks (done included, ticked and dimmed on the surfaces),
+ * one flat list (no box headings), plus the
  * optional countdown/pinned-note lock lines when present. Bare title
  * strings are still accepted. A plain array of
  * { id, title, done, date, tags, createdAt } task objects is also

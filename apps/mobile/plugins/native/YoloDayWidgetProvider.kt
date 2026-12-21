@@ -6,13 +6,21 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StrikethroughSpan
 import android.view.View
 import android.widget.RemoteViews
 
 /**
- * Home-screen widget: YoloDay title, open count and today's top open
- * tasks as one flat list. Tapping anywhere opens the app. Tasks are read from the
- * SharedPreferences copy stored by YoloDayNative.updateWidget / setWallpaper.
+ * Home-screen widget: YoloDay title, open count and today's tasks as one
+ * flat list of rows. Done tasks stay visible — filled checkbox with a
+ * tick, dimmed struck-through title — instead of disappearing. Tags show
+ * as coloured chips (tinted pill + dot + name) like the app, never as
+ * "#tag" text. Tapping anywhere opens the app. Tasks are read from the
+ * SharedPreferences copy stored by YoloDayNative.updateWidget /
+ * setWallpaper.
  *
  * Note: tasks cannot be ticked from the widget — a tick here could not be
  * written back into the app's own state, so the widget is display + tap.
@@ -31,10 +39,6 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val MAX_TASK_LINES = 6
-        // Keeps one task (plus its inline tags) to about one widget
-        // line, so wrapping cannot push the "+N more" line out of the
-        // TextView's maxLines.
-        private const val MAX_TITLE_CHARS = 42
 
         /** Refreshes every placed widget; safe to call when none are placed. */
         fun updateAll(context: Context) {
@@ -53,20 +57,20 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
             // The payload is shared with the screensaver; if the widget
             // toggle is off, show nothing even though tasks are stored.
             val config = YoloDayTasks.loadSyncConfig(context)
-            val day = if (config != null && !config.widget) {
+            val widgetOff = config != null && !config.widget
+            val day = if (widgetOff) {
                 YoloDayTasks.Day(emptyList(), null)
             } else {
                 YoloDayTasks.loadDay(context)
             }
-            val tasks = day.tasks
-            val open = YoloDayTasks.openCount(tasks)
+            val open = YoloDayTasks.openCount(day.tasks)
             val views = RemoteViews(context.packageName, R.layout.yoloday_widget)
 
             views.setTextViewText(R.id.yoloday_widget_title, "YoloDay")
             views.setTextViewText(
                 R.id.yoloday_widget_count,
                 when {
-                    config != null && !config.widget -> "Widget is off"
+                    widgetOff -> "Widget is off"
                     // open counts today's open tasks only (openToday);
                     // other days / undated tasks never inflate it.
                     !YoloDayTasks.hasTasksToday(day) -> "No tasks yet"
@@ -89,13 +93,32 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
                 R.id.yoloday_widget_note,
                 if (pinnedNote.isEmpty()) View.GONE else View.VISIBLE,
             )
+
+            // Today's tasks, done included; "+N more" counts hidden
+            // items from this list and nothing else.
+            val todays = if (widgetOff) emptyList() else YoloDayTasks.todayTasks(day.tasks)
+            val message = when {
+                widgetOff -> "Turn the widget on in YoloDay Settings."
+                todays.isEmpty() -> "Open YoloDay to add your first task."
+                else -> ""
+            }
+            views.setTextViewText(R.id.yoloday_widget_message, message)
+            views.setViewVisibility(
+                R.id.yoloday_widget_message,
+                if (message.isEmpty()) View.GONE else View.VISIBLE,
+            )
+            views.removeAllViews(R.id.yoloday_widget_tasks)
+            for (task in todays.take(MAX_TASK_LINES)) {
+                views.addView(R.id.yoloday_widget_tasks, taskRow(context, task))
+            }
+            val omitted = todays.size - minOf(todays.size, MAX_TASK_LINES)
             views.setTextViewText(
-                R.id.yoloday_widget_tasks,
-                if (config != null && !config.widget) {
-                    "Turn the widget on in YoloDay Settings."
-                } else {
-                    tasksText(day)
-                },
+                R.id.yoloday_widget_more,
+                if (omitted > 0) "+$omitted more" else "",
+            )
+            views.setViewVisibility(
+                R.id.yoloday_widget_more,
+                if (omitted > 0) View.VISIBLE else View.GONE,
             )
 
             val launchIntent = context.packageManager
@@ -115,31 +138,92 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
             return views
         }
 
-        private fun tasksText(day: YoloDayTasks.Day): String {
-            // Today's open tasks only; "+N more" counts hidden items
-            // from this list and nothing else.
-            val open = YoloDayTasks.openToday(day.tasks)
-            if (open.isEmpty()) {
-                return if (!YoloDayTasks.hasTasksToday(day)) {
-                    "Open YoloDay to add your first task."
-                } else {
-                    "All done. Enjoy your day."
-                }
-            }
-            val shown = open.take(MAX_TASK_LINES)
-            val lines = ArrayList<String>()
-            for (task in shown) {
-                // RemoteViews is one TextView, so tags ride inline as
-                // "#work" after the (truncated) title.
-                lines.add(
-                    "□  " + YoloDayTasks.titleWithTags(
-                        task, maxTags = 2, maxTitleChars = MAX_TITLE_CHARS,
+        /** One task row RemoteViews (see yoloday_widget_task_row.xml). */
+        private fun taskRow(context: Context, task: YoloDayTasks.Task): RemoteViews {
+            val row = RemoteViews(context.packageName, R.layout.yoloday_widget_task_row)
+            row.setTextViewText(R.id.yoloday_row_check, if (task.done) "✓" else "")
+            row.setInt(
+                R.id.yoloday_row_check,
+                "setBackgroundResource",
+                if (task.done) R.drawable.yoloday_check_done
+                else R.drawable.yoloday_check_open,
+            )
+            if (task.done) {
+                val struck = SpannableString(task.title).apply {
+                    setSpan(
+                        StrikethroughSpan(), 0, length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                     )
+                }
+                row.setTextViewText(R.id.yoloday_row_title, struck)
+                row.setTextColor(R.id.yoloday_row_title, Color.parseColor("#8A8A8A"))
+            } else {
+                row.setTextViewText(R.id.yoloday_row_title, task.title)
+                row.setTextColor(R.id.yoloday_row_title, Color.WHITE)
+            }
+            val chipIds = listOf(
+                Triple(
+                    R.id.yoloday_row_chip1,
+                    R.id.yoloday_row_chip1_dot,
+                    R.id.yoloday_row_chip1_text,
+                ),
+                Triple(
+                    R.id.yoloday_row_chip2,
+                    R.id.yoloday_row_chip2_dot,
+                    R.id.yoloday_row_chip2_text,
+                ),
+            )
+            for ((index, ids) in chipIds.withIndex()) {
+                val tag = task.tags.getOrNull(index)
+                if (tag == null) {
+                    row.setViewVisibility(ids.first, View.GONE)
+                    continue
+                }
+                row.setViewVisibility(ids.first, View.VISIBLE)
+                row.setInt(
+                    ids.first, "setBackgroundResource", chipDrawable(tag.color),
+                )
+                row.setInt(ids.second, "setBackgroundResource", dotDrawable(tag.color))
+                row.setTextViewText(ids.third, tag.name)
+                row.setTextColor(
+                    ids.third,
+                    if (task.done) Color.parseColor("#B8B8B8") else Color.WHITE,
                 )
             }
-            val omitted = open.size - shown.size
-            if (omitted > 0) lines.add("+$omitted more")
-            return lines.joinToString("\n")
+            val extraTags = task.tags.size - chipIds.size
+            row.setTextViewText(
+                R.id.yoloday_row_more_tags,
+                if (extraTags > 0) "+$extraTags" else "",
+            )
+            row.setViewVisibility(
+                R.id.yoloday_row_more_tags,
+                if (extraTags > 0) View.VISIBLE else View.GONE,
+            )
+            return row
+        }
+
+        private fun chipDrawable(colorKey: String): Int = when (colorKey) {
+            "yellow" -> R.drawable.yoloday_chip_yellow
+            "green" -> R.drawable.yoloday_chip_green
+            "blue" -> R.drawable.yoloday_chip_blue
+            "purple" -> R.drawable.yoloday_chip_purple
+            "pink" -> R.drawable.yoloday_chip_pink
+            "orange" -> R.drawable.yoloday_chip_orange
+            "red" -> R.drawable.yoloday_chip_red
+            "teal" -> R.drawable.yoloday_chip_teal
+            else -> R.drawable.yoloday_chip_gray
+        }
+
+        private fun dotDrawable(colorKey: String): Int = when (colorKey) {
+            "yellow" -> R.drawable.yoloday_dot_yellow
+            "green" -> R.drawable.yoloday_dot_green
+            "blue" -> R.drawable.yoloday_dot_blue
+            "purple" -> R.drawable.yoloday_dot_purple
+            "pink" -> R.drawable.yoloday_dot_pink
+            "orange" -> R.drawable.yoloday_dot_orange
+            "red" -> R.drawable.yoloday_dot_red
+            "teal" -> R.drawable.yoloday_dot_teal
+            else -> R.drawable.yoloday_dot_gray
         }
     }
 }

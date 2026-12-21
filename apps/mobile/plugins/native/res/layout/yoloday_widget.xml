@@ -54,15 +54,32 @@
         android:textSize="13sp"
         android:visibility="gone" />
 
+    <!-- Task rows are added by the provider (yoloday_widget_task_row);
+         this message shows only when there are no rows to show. -->
     <TextView
-        android:id="@+id/yoloday_widget_tasks"
+        android:id="@+id/yoloday_widget_message"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:ellipsize="end"
-        android:lineSpacingMultiplier="1.3"
-        android:maxLines="9"
+        android:maxLines="2"
         android:text="Open YoloDay to add your first task."
         android:textColor="#FFFFFF"
         android:textSize="14sp" />
+
+    <LinearLayout
+        android:id="@+id/yoloday_widget_tasks"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="vertical" />
+
+    <TextView
+        android:id="@+id/yoloday_widget_more"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="#9A9A9A"
+        android:textSize="13sp"
+        android:visibility="gone" />
 </LinearLayout>

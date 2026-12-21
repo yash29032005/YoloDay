@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tag chip pill (yellow): tinted fill + border, matches in-app chip. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="10dp" />
+    <solid android:color="#26F7D774" />
+    <stroke
+        android:width="1dp"
+        android:color="#59F7D774" />
+</shape>

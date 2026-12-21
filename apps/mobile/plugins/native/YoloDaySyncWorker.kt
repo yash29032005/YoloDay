@@ -29,8 +29,9 @@ import java.util.concurrent.TimeUnit
  * change rewrites the SharedPreferences payload (widget + DreamService
  * read it), refreshes the widget, and regenerates the lock wallpaper.
  * It also pulls GET /api/notes + GET /api/countdowns for the lock extras
- * (nearest countdown label, pinned note); those fetches are non-fatal —
- * tasks still update, and a failed extras fetch keeps the stored lines.
+ * (nearest countdown label, pinned note) and GET /api/tags for tag chip
+ * colours; those fetches are non-fatal — tasks still update, and a
+ * failed extras fetch keeps the stored lines/colours.
  *
  * Honest limits (Play-policy safe, no foreground service):
  *  - Periodic work has a 15-minute floor and is further batched by Doze /
@@ -123,17 +124,34 @@ class YoloDaySyncWorker(
         val pinnedNote =
             if (pinnedExtra.fetched) pinnedExtra.value else storedDay.pinnedNote
 
-        // Rebuild the exact payload JS would write (today's open tasks
-        // as {title, tags}, incl. today's date label, so midnight
-        // rollover re-renders even with no task change). Server tasks
-        // dated other days — or undated/malformed ones — are excluded
-        // by buildPayloadJson/openToday, never promoted to today.
+        // Tag chip colours from the registry; a failed fetch keeps the
+        // colours already stored in the payload instead of reverting
+        // custom colours to defaults for a cycle.
+        val storedTagColors = HashMap<String, String>()
+        for (task in storedDay.tasks) {
+            for (tag in task.tags) {
+                storedTagColors.putIfAbsent(tag.name.lowercase(), tag.color)
+            }
+        }
+        val tagsExtra = fetchExtra(config, "/api/tags") { body ->
+            YoloDayTasks.tagColorKeysFromJson(body)
+        }
+        val tagColorKeys =
+            if (tagsExtra.fetched) tagsExtra.value ?: emptyMap() else storedTagColors
+
+        // Rebuild the exact payload JS would write (today's tasks, done
+        // included, as {title, done, tags:[{name,color}]}, incl. today's
+        // date label, so midnight rollover re-renders even with no task
+        // change). Server tasks dated other days — or undated/malformed
+        // ones — are excluded by buildPayloadJson/todayTasks, never
+        // promoted to today.
         val payload = YoloDayTasks.buildPayloadJson(
             day.tasks,
             config,
             YoloDayTasks.dateLabel(config.lang),
             countdownLabel,
             pinnedNote,
+            tagColorKeys,
         )
         val unchanged = payload == YoloDayTasks.storedJson(context) &&
             stampMs <= previousStampMs
@@ -177,18 +195,18 @@ class YoloDaySyncWorker(
     private data class FetchResult(val status: Int, val body: String?)
 
     /** [fetched] false = request failed; [value] null = fetched, nothing to show. */
-    private data class ExtraResult(val fetched: Boolean, val value: String?)
+    private data class ExtraResult<T>(val fetched: Boolean, val value: T?)
 
     /**
      * Best-effort extras fetch: any failure (network, non-2xx, bad body)
      * is logged and reported as not-fetched so the caller keeps the
      * stored line; it never fails the task sync.
      */
-    private fun fetchExtra(
+    private fun <T> fetchExtra(
         config: YoloDayTasks.SyncConfig,
         path: String,
-        parse: (String?) -> String?,
-    ): ExtraResult {
+        parse: (String?) -> T?,
+    ): ExtraResult<T> {
         return try {
             val result = fetch(config, path)
             if (result.status in 200..299) {

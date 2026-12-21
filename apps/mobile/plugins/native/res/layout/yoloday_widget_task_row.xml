@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One widget task row: checkbox, title, up to 2 tag chips + "+k".
+     Chips are tinted pills with a colour dot, like the in-app chip;
+     the provider picks the per-colour drawable and hides unused chips. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingTop="3dp"
+    android:paddingBottom="3dp">
+
+    <TextView
+        android:id="@+id/yoloday_row_check"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:background="@drawable/yoloday_check_open"
+        android:gravity="center"
+        android:textColor="#0A0A0A"
+        android:textSize="10sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/yoloday_row_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp" />
+
+    <LinearLayout
+        android:id="@+id/yoloday_row_chip1"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/yoloday_chip_gray"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="7dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="7dp"
+        android:paddingBottom="2dp"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/yoloday_row_chip1_dot"
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:background="@drawable/yoloday_dot_gray" />
+
+        <TextView
+            android:id="@+id/yoloday_row_chip1_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/yoloday_row_chip2"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:background="@drawable/yoloday_chip_gray"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="7dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="7dp"
+        android:paddingBottom="2dp"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/yoloday_row_chip2_dot"
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:background="@drawable/yoloday_dot_gray" />
+
+        <TextView
+            android:id="@+id/yoloday_row_chip2_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/yoloday_row_more_tags"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:textColor="#9A9A9A"
+        android:textSize="11sp"
+        android:visibility="gone" />
+</LinearLayout>

@@ -30,7 +30,8 @@ import {
   hideScreensaverWindow,
 } from './screensaver';
 
-// Fullscreen YoloDay screensaver: date/time + today's open tasks, sharp and
+// Fullscreen YoloDay screensaver: date/time + today's tasks (done
+// included, ticked and dimmed), sharp and
 // readable (unlike GNOME's lock screen, which blurs the wallpaper).
 //
 // Runs in its own Tauri window (label "screensaver", hash #/screensaver) and
@@ -244,13 +245,16 @@ export default function ScreensaverOverlay({
     };
   }, [dismiss]);
 
-  // Only today's open tasks are listed or counted in "+N more" below:
-  // other days and done tasks are excluded, and a missing/invalid date
+  // Only today's tasks are listed or counted in "+N more" below:
+  // other days are excluded (done stay, ticked and dimmed), and a
+  // missing/invalid date
   // never equals today's key (normalizeTask's undated→today migration
   // happens upstream). Recomputed every render; the 1s clock tick rolls
   // the list over at midnight.
   const today = todayKey();
-  const todays = tasks.filter((t) => t.date === today);
+  const todays = tasks
+    .filter((t) => t.date === today)
+    .sort((a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title));
   const open = todays.filter((t) => !t.done);
   const tagByName = new Map(tagDefs.map((def) => [def.name, def]));
   const doneCount = todays.length - open.length;
@@ -276,9 +280,11 @@ export default function ScreensaverOverlay({
         <div className="screensaver-time">{time}</div>
         <div className="screensaver-date">{date}</div>
         <div className="screensaver-summary">
-          {open.length === 0
-            ? 'All done for today'
-            : `${open.length} open task${open.length === 1 ? '' : 's'}`}
+          {todays.length === 0
+            ? 'Nothing planned today'
+            : open.length === 0
+              ? 'All done for today'
+              : `${open.length} open task${open.length === 1 ? '' : 's'}`}
           {doneCount > 0 ? ` · ${doneCount} done` : ''}
         </div>
         {countdown && (
@@ -288,16 +294,21 @@ export default function ScreensaverOverlay({
         )}
         {pinnedText && <div className="screensaver-pinned">{pinnedText}</div>}
       </header>
-      {open.length > 0 && (
+      {todays.length > 0 && (
         <section className="screensaver-list">
           <ul>
-            {open.slice(0, MAX_TASKS).map((task) => {
+            {todays.slice(0, MAX_TASKS).map((task) => {
               const tags = (Array.isArray(task.tags) ? task.tags : [])
                 .map(normalizeTagName)
                 .filter(Boolean);
               return (
-                <li key={task.id}>
-                  <span className="screensaver-check" aria-hidden="true" />
+                <li key={task.id} className={task.done ? 'screensaver-task-done' : undefined}>
+                  <span
+                    className={`screensaver-check${task.done ? ' screensaver-check-done' : ''}`}
+                    aria-hidden="true"
+                  >
+                    {task.done ? '✓' : ''}
+                  </span>
                   <span className="screensaver-task-title">{task.title}</span>
                   {tags.length > 0 && (
                     <span className="screensaver-tags">
@@ -329,8 +340,8 @@ export default function ScreensaverOverlay({
               );
             })}
           </ul>
-          {open.length > MAX_TASKS && (
-            <p className="screensaver-more">+{open.length - MAX_TASKS} more in YoloDay</p>
+          {todays.length > MAX_TASKS && (
+            <p className="screensaver-more">+{todays.length - MAX_TASKS} more in YoloDay</p>
           )}
         </section>
       )}

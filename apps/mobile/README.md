@@ -57,11 +57,12 @@ signed-in Lifetime account.
   change. Turning the toggle off blanks a placed widget's task list
   (it does not remove the widget itself; remove it from the home screen
   manually).
-- **Screensaver** — Android Settings > Display > Screen saver > YoloDay,
-  and set it to start while charging (menu names vary by phone brand; on
-  some it is under Lock screen settings). Android requires this system
-  selection before the screensaver can appear, and the in-app screensaver
-  toggle must also be on for it to show tasks.
+- **Screensaver** — One toggle in Settings > Lock screen. Turning it on
+  opens Android's screen saver settings: select YoloDay there (and set
+  it to start while charging; menu names vary by phone brand). Turning
+  it off opens the same settings: turn the screen saver off or select
+  None. Whenever Android has YoloDay selected, the screensaver shows
+  your day — there is no separate in-app gate.
 
 ## Background sync (app suspended / killed)
 
@@ -116,6 +117,7 @@ stop the screensaver from starting. If updates look stale:
 
 Payload sent to native is
 `JSON.stringify({ dateLabel, date: 'YYYY-MM-DD', tasks: [string] })` —
-today's open tasks only, one flat list with no box/tag headings. The
+today's tasks (done included, ticked and dimmed), one flat list with
+no box/tag headings and coloured tag chips like the app. The
 Kotlin side still parses the legacy boxes payload (flattened) and the
 server task-object shape, filtering to today by `date`.

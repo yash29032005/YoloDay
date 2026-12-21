@@ -17,16 +17,18 @@ import java.util.Locale
  *
  * Task model (shared with JS/backend): {id, title, done, date:'YYYY-MM-DD',
  * tags:[...], createdAt, source?, externalId?}. The lock surfaces show one
- * flat list — today's open tasks, oldest first, tags inline after the
+ * flat list — today's tasks (open AND done; ticked tasks stay visible,
+ * dimmed with a tick), oldest first, coloured tag chips after the
  * title — with no box/tag headings.
  *
  * Payloads accepted:
  *   Primary (src/native.ts, and buildPayloadJson below):
  *     {"dateLabel":"Monday, 21 December","date":"2026-12-21",
- *      "tasks":[{"title":"Review PRs","tags":["work"]}, ...],
+ *      "tasks":[{"title":"Review PRs","done":false,
+ *                "tags":[{"name":"work","color":"blue"}]}, ...],
  *      "countdownLabel":"Exam · 12 days left", // optional lock extras;
  *      "pinnedNote":"Call the bank"}           // absent = no extra lines
- *     Today's open tasks only; entries inherit the payload `date` stamp.
+ *     Today's tasks, done included; entries inherit the payload `date` stamp.
  *     Bare title strings (older JS) are still accepted the same way.
  *   Server shape (YoloDaySyncWorker pull):
  *     {"tasks":[{"id":"1","title":"Review PRs","done":false,
@@ -54,6 +56,9 @@ import java.util.Locale
  */
 object YoloDayTasks {
 
+    /** A tag on a task: name + palette colour key (see TAG_PALETTE). */
+    data class Tag(val name: String, val color: String)
+
     data class Task(
         val id: String,
         val title: String,
@@ -66,8 +71,8 @@ object YoloDayTasks {
         val date: String?,
         /** Epoch ms; payload index when unknown. Sort key for the day list. */
         val createdAt: Long,
-        /** Normalized tag names (no leading '#'), in payload order. */
-        val tags: List<String> = emptyList(),
+        /** Tags with resolved colour keys, in payload order. */
+        val tags: List<Tag> = emptyList(),
     )
 
     const val PREFS_NAME = "yoloday_native"
@@ -78,8 +83,8 @@ object YoloDayTasks {
 
     /**
      * Parsed payload: tasks, the optional localized date label, and how
-     * many of today's tasks are already done (the JS payload carries open
-     * titles only, so this is what separates "all done" from "nothing").
+     * many of today's tasks are already done (summary counts; done tasks
+     * themselves are in [tasks] and stay visible on every surface).
      */
     data class Day(
         val tasks: List<Task>,
@@ -262,38 +267,88 @@ object YoloDayTasks {
     }
 
     /**
-     * Tag names from a task object: `tags:["work", ...]` (primary and
-     * server shapes). A legacy `box`/`category` with no tags migrates to
-     * that one tag, matching JS/backend. Names are trimmed, a leading
-     * '#' is stripped, duplicates (case-insensitive) dropped; display
-     * truncation happens at render time.
+     * Tags from a task object. Accepted entries: "work" (server shape /
+     * older payloads; colour = deterministic default) and
+     * {"name":"work","color":"blue"} (primary payload; colour is a
+     * palette key from the user's registry). A legacy `box`/`category`
+     * with no tags migrates to that one tag, matching JS/backend. Names
+     * are trimmed, a leading '#' is stripped, duplicates
+     * (case-insensitive) dropped; display truncation is at render time.
      */
-    private fun parseTags(entry: JSONObject): List<String> {
-        val tags = ArrayList<String>()
-        fun add(raw: String) {
-            val tag = raw.trim().trimStart('#').trim()
-            if (tag.isEmpty()) return
-            if (tags.any { it.equals(tag, ignoreCase = true) }) return
-            if (tags.size < MAX_TAGS) tags.add(tag)
+    private fun parseTags(entry: JSONObject): List<Tag> {
+        val tags = ArrayList<Tag>()
+        fun add(rawName: String, rawColor: String?) {
+            val name = rawName.trim().trimStart('#').trim()
+            if (name.isEmpty()) return
+            if (tags.any { it.name.equals(name, ignoreCase = true) }) return
+            if (tags.size < MAX_TAGS) {
+                val color = rawColor?.trim()?.lowercase()
+                    ?.takeIf { it in TAG_PALETTE } ?: defaultTagColorKey(name)
+                tags.add(Tag(name, color))
+            }
         }
         val array = entry.optJSONArray("tags")
         if (array != null) {
             for (i in 0 until array.length()) {
-                val value = array.opt(i)
-                if (value is String) add(value)
+                when (val value = array.opt(i)) {
+                    is String -> add(value, null)
+                    is JSONObject -> add(
+                        value.optString("name"),
+                        value.optString("color").ifBlank { null },
+                    )
+                    else -> Unit
+                }
             }
         } else {
             // Tolerate a single string tag from older/foreign writers.
             val single = entry.optString("tags").trim()
-            if (single.isNotEmpty()) add(single)
+            if (single.isNotEmpty()) add(single, null)
         }
         if (tags.isEmpty()) {
             val legacyBox = entry.optString("box").trim()
                 .ifBlank { entry.optString("category").trim() }
-            if (legacyBox.isNotEmpty()) add(legacyBox.lowercase())
+            if (legacyBox.isNotEmpty()) add(legacyBox.lowercase(), null)
         }
         return tags
     }
+
+    /** Shared tag palette (key -> hex), identical to JS TAG_COLORS. */
+    val TAG_PALETTE: Map<String, String> = linkedMapOf(
+        "yellow" to "#F7D774",
+        "green" to "#8FCB9B",
+        "blue" to "#7FB3D5",
+        "purple" to "#B39DDB",
+        "pink" to "#F2A7C3",
+        "orange" to "#F2B880",
+        "red" to "#F28B82",
+        "teal" to "#7FC8BC",
+        "gray" to "#B8B8B8",
+    )
+
+    private val SOURCE_TAG_COLORS = mapOf(
+        "jira" to "blue",
+        "slack" to "purple",
+        "notion" to "gray",
+        "calendar" to "green",
+        "webhook" to "orange",
+    )
+
+    /**
+     * Deterministic colour key for a tag with no registry colour: fixed
+     * source colours, else the same name hash JS uses into the palette,
+     * so native chips match the app before/without a registry sync.
+     */
+    fun defaultTagColorKey(name: String): String {
+        SOURCE_TAG_COLORS[name.lowercase()]?.let { return it }
+        var hash = 0L
+        for (ch in name) hash = (hash * 31 + ch.code) and 0xFFFFFFFFL
+        val keys = TAG_PALETTE.keys.toList()
+        return keys[(hash % keys.size).toInt()]
+    }
+
+    /** Hex for a tag's colour key (gray fallback for unknown keys). */
+    fun tagColorHex(tag: Tag): String =
+        TAG_PALETTE[tag.color] ?: TAG_PALETTE.getValue("gray")
 
     private const val MAX_TAGS = 8
 
@@ -376,6 +431,16 @@ object YoloDayTasks {
     fun openCount(tasks: List<Task>): Int = openToday(tasks).size
 
     /**
+     * Today's tasks, open and done, oldest first — the list every lock
+     * surface renders. Ticked tasks stay in place (dimmed, ticked)
+     * instead of disappearing; "+N more" counts hidden items from this
+     * list. Same strict date == today rule as [openToday].
+     */
+    fun todayTasks(tasks: List<Task>, today: String = todayKey()): List<Task> =
+        tasks.filter { it.date == today }
+            .sortedWith(compareBy<Task> { it.createdAt }.thenBy { it.title.lowercase() })
+
+    /**
      * True when today has (or had) any task in [day], so surfaces can
      * tell "Nothing here yet" from "All done" even when the payload
      * also carries other days' tasks (server shape) — a non-empty task
@@ -383,43 +448,6 @@ object YoloDayTasks {
      */
     fun hasTasksToday(day: Day, today: String = todayKey()): Boolean =
         day.doneToday > 0 || day.tasks.any { it.date == today }
-
-    /**
-     * Small inline tag text for a task line, e.g. "#work #urgent", or
-     * "" when the task has no tags. At most [maxTags] tags are shown,
-     * each truncated, with a trailing "…" when more are hidden — the
-     * "…" (not "+N") keeps it distinct from the "+N more" overflow.
-     */
-    fun inlineTags(task: Task, maxTags: Int = 2): String {
-        if (task.tags.isEmpty() || maxTags <= 0) return ""
-        val shown = task.tags.take(maxTags).map { tag ->
-            "#" + if (tag.length > MAX_TAG_CHARS) {
-                tag.take(MAX_TAG_CHARS - 1).trimEnd() + "…"
-            } else {
-                tag
-            }
-        }
-        val suffix = if (task.tags.size > maxTags) " …" else ""
-        return shown.joinToString(" ") + suffix
-    }
-
-    private const val MAX_TAG_CHARS = 16
-
-    /**
-     * "Title  #work #urgent" for text surfaces (widget, screensaver).
-     * The title is truncated to [maxTitleChars] (when > 0) before tags
-     * are appended, so tags survive instead of being ellipsized away
-     * behind a long title.
-     */
-    fun titleWithTags(task: Task, maxTags: Int = 2, maxTitleChars: Int = 0): String {
-        val title = if (maxTitleChars > 0 && task.title.length > maxTitleChars) {
-            task.title.take(maxTitleChars - 1).trimEnd() + "…"
-        } else {
-            task.title
-        }
-        val tags = inlineTags(task, maxTags)
-        return if (tags.isEmpty()) title else "$title  $tags"
-    }
 
     /** e.g. "Monday, 21 December" in the device locale. */
     fun todayLabel(date: Date = Date()): String =
@@ -526,11 +554,14 @@ object YoloDayTasks {
             .getString(KEY_TASKS_JSON, null)
 
     /**
-     * Builds the same payload JS sends (today's open tasks as
-     * {title, tags} objects, flat, dated) from a server task list, so
-     * worker-written prefs are indistinguishable from JS-written ones.
-     * Only tasks dated today (local) are emitted or counted; undated
-     * server tasks are dropped, never promoted to today.
+     * Builds the same payload JS sends (today's tasks — done included —
+     * as {title, done, tags:[{name,color}]} objects, flat, dated) from a
+     * server task list, so worker-written prefs are indistinguishable
+     * from JS-written ones. Only tasks dated today (local) are emitted
+     * or counted; undated server tasks are dropped, never promoted to
+     * today. [tagColorKeys] is the user's registry (name -> colour key,
+     * from GET /api/tags); tags missing from it keep their parsed /
+     * deterministic default colour.
      */
     fun buildPayloadJson(
         tasks: List<Task>,
@@ -538,15 +569,23 @@ object YoloDayTasks {
         dateLabel: String,
         countdownLabel: String? = null,
         pinnedNote: String? = null,
+        tagColorKeys: Map<String, String> = emptyMap(),
     ): String {
         val today = todayKey()
         val entries = JSONArray()
-        for (task in openToday(tasks, today)) {
+        for (task in todayTasks(tasks, today)) {
             if (task.title.isBlank()) continue
+            val tags = JSONArray()
+            for (tag in task.tags) {
+                val color = tagColorKeys[tag.name.lowercase()]
+                    ?.takeIf { it in TAG_PALETTE } ?: tag.color
+                tags.put(JSONObject().put("name", tag.name).put("color", color))
+            }
             entries.put(
                 JSONObject()
                     .put("title", task.title.trim())
-                    .put("tags", JSONArray(task.tags))
+                    .put("done", task.done)
+                    .put("tags", tags)
             )
         }
         val payload = JSONObject()
@@ -562,6 +601,21 @@ object YoloDayTasks {
             payload.put("pinnedNote", pinnedNote.trim())
         }
         return payload.toString()
+    }
+
+    /**
+     * Registry colours from GET /api/tags ({"tags":[{name,color,...}]}):
+     * lowercase name -> palette key. Malformed input yields an empty map
+     * (defaults apply), never a throw.
+     */
+    fun tagColorKeysFromJson(json: String?): Map<String, String> {
+        val colors = HashMap<String, String>()
+        for (item in collectionItems(json, "tags")) {
+            val name = item.optString("name").trim().lowercase()
+            val color = item.optString("color").trim().lowercase()
+            if (name.isNotEmpty() && color in TAG_PALETTE) colors[name] = color
+        }
+        return colors
     }
 
     // ---------------------------------------------------------------------

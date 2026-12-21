@@ -1,4 +1,5 @@
-// Desktop wallpaper: render today's open tasks to a PNG on a canvas, then
+// Desktop wallpaper: render today's tasks (done included, ticked and
+// dimmed) to a PNG on a canvas, then
 // hand the bytes to the Rust `set_wallpaper` command, which writes the file
 // and asks the OS / Linux desktop environment to use it (see
 // src-tauri/src/wallpaper.rs and the README for supported desktops).
@@ -124,7 +125,8 @@ async function renderWallpaperPng(
 
   // Header: eyebrow, date, open count. Duck peeks from the top right.
   // Only today's tasks ever reach the list or the "+N more" count below:
-  // other days and done tasks are excluded, and a task with a missing or
+  // other days are excluded (done tasks stay, ticked and dimmed), and a
+  // task with a missing or
   // invalid date never equals today's key, so it is excluded too (the
   // normalizeTask migration that defaults undated tasks to today happens
   // upstream, before tasks reach here). One key per render so a midnight
@@ -194,8 +196,9 @@ async function renderWallpaperPng(
     ctx.drawImage(duck, width - padX - duckWidth, padTop - Math.round(10 * u), duckWidth, duckHeight);
   }
 
-  // Today's open tasks in one card, two columns. Tags show as small
-  // coloured chips inline after each title (no grouping).
+  // Today's tasks in one card, two columns, creation order so ticking
+  // a task doesn't move it. Tags show as small coloured chips inline
+  // after each title (no grouping).
   const gridTop = y + Math.round(36 * u);
   const cardX = padX;
   const cardY = gridTop;
@@ -215,12 +218,15 @@ async function renderWallpaperPng(
   const colWidth = (cardWidth - cardPad * 2 - colGap) / 2;
   const maxLines = Math.max(1, Math.floor((cardHeight - cardPad * 2) / lineHeight));
   const capacity = maxLines * 2;
-  const overflow = open.length > capacity;
-  const shown = overflow ? open.slice(0, capacity - 1) : open;
+  const listed = [...todays].sort(
+    (a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title),
+  );
+  const overflow = listed.length > capacity;
+  const shown = overflow ? listed.slice(0, capacity - 1) : listed;
   ctx.font = `500 ${Math.round(20 * u)}px ${FONT}`;
-  if (open.length === 0) {
+  if (listed.length === 0) {
     ctx.fillStyle = MUTED;
-    ctx.fillText('Nothing open today.', cardX + cardPad, cardY + cardPad + Math.round(20 * u));
+    ctx.fillText('Nothing here yet.', cardX + cardPad, cardY + cardPad + Math.round(20 * u));
   }
   const tagByName = new Map(tagDefs.map((def) => [def.name, def]));
   shown.forEach((task, i) => {
@@ -228,10 +234,23 @@ async function renderWallpaperPng(
     const row = i % maxLines;
     const textX = cardX + cardPad + col * (colWidth + colGap);
     const baseline = cardY + cardPad + (row + 1) * lineHeight - Math.round(10 * u);
-    ctx.fillStyle = YELLOW;
-    ctx.beginPath();
-    ctx.arc(textX + Math.round(4 * u), baseline - Math.round(6 * u), Math.max(2, 3.5 * u), 0, Math.PI * 2);
-    ctx.fill();
+    // Checkbox: yellow outline when open, filled with a tick when done.
+    const boxSize = Math.round(17 * u);
+    const boxY = baseline - boxSize + Math.round(3 * u);
+    if (task.done) {
+      ctx.fillStyle = YELLOW;
+      roundedRect(ctx, textX, boxY, boxSize, boxSize, Math.round(4 * u));
+      ctx.fill();
+      ctx.fillStyle = BLACK;
+      ctx.font = `800 ${Math.round(12 * u)}px ${FONT}`;
+      const tickWidth = ctx.measureText('✓').width;
+      ctx.fillText('✓', textX + (boxSize - tickWidth) / 2, baseline - Math.round(1 * u));
+    } else {
+      ctx.strokeStyle = YELLOW;
+      ctx.lineWidth = Math.max(1.5, 2 * u);
+      roundedRect(ctx, textX, boxY, boxSize, boxSize, Math.round(4 * u));
+      ctx.stroke();
+    }
 
     // Measure the chips first so the title truncates around them instead
     // of running underneath. At most MAX_TAG_CHIPS, then a muted "+k".
@@ -254,17 +273,28 @@ async function renderWallpaperPng(
       ? chips.reduce((sum, chip) => sum + chip.width, 0) + chipGap * chips.length
       : 0;
 
-    ctx.fillStyle = WHITE;
+    ctx.fillStyle = task.done ? 'rgba(255, 255, 255, 0.45)' : WHITE;
     ctx.font = `500 ${Math.round(20 * u)}px ${FONT}`;
-    const titleX = textX + Math.round(22 * u);
-    const title = truncate(ctx, task.title, colWidth - Math.round(22 * u) - chipsWidth);
+    const titleX = textX + Math.round(28 * u);
+    const title = truncate(ctx, task.title, colWidth - Math.round(28 * u) - chipsWidth);
     ctx.fillText(title, titleX, baseline);
+    if (task.done) {
+      // Strikethrough, matching the app's done style.
+      const titleWidth = ctx.measureText(title).width;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = Math.max(1, 1.5 * u);
+      ctx.beginPath();
+      ctx.moveTo(titleX, baseline - Math.round(6 * u));
+      ctx.lineTo(titleX + titleWidth, baseline - Math.round(6 * u));
+      ctx.stroke();
+    }
 
     let chipX = titleX + Math.ceil(ctx.measureText(title).width) + chipGap;
     const chipY = baseline - Math.round(16 * u);
     ctx.font = `600 ${Math.round(13 * u)}px ${FONT}`;
     for (const chip of chips) {
       if (chip.hex) {
+        ctx.globalAlpha = task.done ? 0.55 : 1;
         ctx.fillStyle = `${chip.hex}1F`;
         roundedRect(ctx, chipX, chipY, chip.width, chipHeight, chipHeight / 2);
         ctx.fill();
@@ -276,6 +306,7 @@ async function renderWallpaperPng(
         ctx.arc(chipX + chipPadX, chipY + chipHeight / 2, Math.max(2, 3 * u), 0, Math.PI * 2);
         ctx.fill();
         ctx.fillText(chip.label, chipX + chipPadX + Math.round(11 * u), baseline - Math.round(1 * u));
+        ctx.globalAlpha = 1;
       } else {
         ctx.fillStyle = MUTED;
         ctx.fillText(chip.label, chipX + chipPadX, baseline - Math.round(1 * u));
@@ -291,8 +322,8 @@ async function renderWallpaperPng(
     ctx.fillStyle = MUTED;
     ctx.font = `500 ${Math.round(16 * u)}px ${FONT}`;
     ctx.fillText(
-      `+${open.length - shown.length} more in YoloDay`,
-      textX + Math.round(22 * u),
+      `+${listed.length - shown.length} more in YoloDay`,
+      textX + Math.round(28 * u),
       cardY + cardPad + (row + 1) * lineHeight - Math.round(10 * u),
     );
   }
