@@ -2105,9 +2105,8 @@ export default function App() {
               onOpenTask={setDetailId} />
           )}
           {view === 'notes' && (
-            <NotesView notes={notes} countdowns={countdowns}
-              setNoteEditor={setNoteEditor}
-              setCountdownEditor={setCountdownEditor} togglePin={togglePin} />
+            <NotesView notes={notes}
+              setNoteEditor={setNoteEditor} togglePin={togglePin} />
           )}
           {view === 'tags' && (
             <TagsView tagDefs={tagDefs} allTagNames={allTagNames}

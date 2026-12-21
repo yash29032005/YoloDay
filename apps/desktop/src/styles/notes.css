@@ -1,27 +1,10 @@
-/* Notes + countdowns */
+/* Notes */
 .notes-card { margin-bottom: 16px; }
 .notes-head {
   display: flex; align-items: center; justify-content: space-between;
   gap: 16px; margin-bottom: 8px;
 }
 .notes-head h2 { margin-bottom: 0; }
-.countdown-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  width: 100%; padding: 11px 2px; border: 0; border-top: 1px solid var(--border);
-  background: none; color: var(--white); cursor: pointer; text-align: left;
-}
-.countdown-row:first-of-type { border-top: 0; }
-.countdown-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.countdown-title {
-  font-size: 15px; font-weight: 600;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.countdown-row:hover .countdown-title { color: var(--yellow); }
-.countdown-pill {
-  flex-shrink: 0; padding: 5px 12px; border-radius: 999px;
-  border: 1px solid var(--yellow); color: var(--yellow);
-  font-size: 13px; font-weight: 700; white-space: nowrap;
-}
 .note-row {
   display: flex; align-items: flex-start; gap: 8px;
   padding: 11px 2px; border-top: 1px solid var(--border);

@@ -78,29 +78,10 @@ export function makeStyles(c: Palette) {
     },
     notesSectionHeaderEnd: { justifyContent: 'flex-end' },
     noteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
+    noteMain: { flex: 1, minWidth: 0, gap: 2 },
+    noteTitle: { fontSize: 15, fontWeight: '600', lineHeight: 20, color: c.text },
     noteBodyPreview: { fontSize: 13, lineHeight: 18, color: c.muted },
-    notesGrid: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
-    notesColumn: { flex: 1, gap: 10 },
-    noteCard: {
-      borderRadius: 10, borderWidth: 1, padding: 12, gap: 5,
-    },
-    noteCardHead: {
-      flexDirection: 'row', alignItems: 'center',
-      justifyContent: 'space-between', marginBottom: 5,
-    },
-    noteCardTitle: { fontSize: 15, fontWeight: '600', lineHeight: 20, color: c.text },
-    noteCardDate: { fontSize: 12, color: c.faint, marginTop: 3 },
-    countdownGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    countdownCard: {
-      width: '48.5%', borderRadius: 10, borderWidth: 1,
-      borderColor: c.border, backgroundColor: c.card, padding: 12, gap: 14,
-    },
-    countdownCardFoot: {
-      flexDirection: 'row', alignItems: 'center',
-      justifyContent: 'space-between', gap: 8, marginTop: 'auto',
-    },
-    countdownWhen: { fontSize: 13, fontWeight: '600', color: c.yellow },
-    countdownPast: { color: c.faint },
+    noteDate: { fontSize: 12, color: c.faint, marginTop: 1 },
     pinBtn: {
       borderRadius: 6, paddingHorizontal: 10, paddingVertical: 5,
       borderWidth: 1, borderColor: c.border,

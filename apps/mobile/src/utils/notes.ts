@@ -1,5 +1,4 @@
 import type { Strings } from '../i18n';
-import { TAG_COLORS, TAG_COLOR_KEYS } from '../theme';
 import type { Countdown, Note, TagDef } from '../types';
 import { isDateKey, parseDateKey } from './date';
 import { parseStamp } from './tasks';
@@ -60,31 +59,6 @@ export function noteInitials(note: Note): string {
     .map((word) => [...word][0]?.toUpperCase() ?? '')
     .join('');
   return initials || 'N';
-}
-
-/** Deterministic subtle tint for a note card, from the tag palette. */
-export function noteTint(note: Note): string {
-  let hash = 0;
-  for (const ch of note.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return TAG_COLORS[TAG_COLOR_KEYS[hash % TAG_COLOR_KEYS.length]];
-}
-
-/** Preview lines by content length, so cards vary in height. */
-export function notePreviewLines(note: Note): number {
-  const len = note.body.trim().length;
-  return len > 180 ? 7 : len > 100 ? 5 : len > 40 ? 3 : 2;
-}
-
-/** Split notes into two masonry columns, balancing estimated heights. */
-export function noteColumns(notes: Note[]): [Note[], Note[]] {
-  const cols: [Note[], Note[]] = [[], []];
-  const heights = [0, 0];
-  for (const note of notes) {
-    const i = heights[0] <= heights[1] ? 0 : 1;
-    cols[i].push(note);
-    heights[i] += 90 + notePreviewLines(note) * 18;
-  }
-  return cols;
 }
 
 /** Whole days from `fromKey` to `toKey` (negative = `toKey` is past). */
