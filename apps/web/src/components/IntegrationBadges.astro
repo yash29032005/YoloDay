@@ -26,67 +26,18 @@ const working = integrations.filter((i) => i.status === 'working');
 const comingSoon = integrations.filter((i) => i.status === 'coming-soon');
 ---
 
-<div class:list={['space-y-4', className]}>
-  <div>
-    <p class:list={['font-semibold uppercase tracking-[0.14em] text-white/50', compact ? 'text-[11px]' : 'text-xs']}>
-      Syncing
-    </p>
-    <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Integrations that sync today">
-      {working.map((item) => (
-        <li
-          title={`${item.name} — syncs today. Connect in Settings.`}
-          class:list={[
-            'inline-flex items-center rounded-md border border-white/10 bg-white/[0.04] font-medium text-white',
-            compact ? 'gap-1.5 py-1 pl-1 pr-2.5 text-xs' : 'gap-2 py-1.5 pl-1.5 pr-3 text-sm',
-          ]}
-        >
-          <span
-            class:list={[
-              'flex shrink-0 items-center justify-center rounded bg-white',
-              compact ? 'h-5 w-5' : 'h-6 w-6',
-            ]}
-            aria-hidden="true"
-          >
-            <svg viewBox="0 0 24 24" class:list={[compact ? 'h-3 w-3' : 'h-3.5 w-3.5']} fill={item.color} role="img" aria-label={item.name}>
-              <path d={item.path} />
-            </svg>
-          </span>
-          {item.name}
-        </li>
-      ))}
-    </ul>
-  </div>
-
-  <div>
-    <p class:list={['font-semibold uppercase tracking-[0.14em] text-white/40', compact ? 'text-[11px]' : 'text-xs']}>
-      Coming soon
-    </p>
-    <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Integrations coming soon — sync not available yet">
-      {comingSoon.map((item) => (
-        <li
-          title={`${item.name} — coming soon, no sync yet.`}
-          class:list={[
-            'inline-flex items-center rounded-md border border-dashed border-white/15 font-medium text-white/55',
-            compact ? 'gap-1.5 py-1 pl-1 pr-2.5 text-xs' : 'gap-2 py-1.5 pl-1.5 pr-3 text-sm',
-          ]}
-        >
-          <span
-            class:list={[
-              'flex shrink-0 items-center justify-center rounded bg-white/70 opacity-70',
-              compact ? 'h-5 w-5' : 'h-6 w-6',
-            ]}
-            aria-hidden="true"
-          >
-            <svg viewBox="0 0 24 24" class:list={[compact ? 'h-3 w-3' : 'h-3.5 w-3.5']} fill={item.color} role="img" aria-label={item.name}>
-              <path d={item.path} />
-            </svg>
-          </span>
-          {item.name}
-        </li>
-      ))}
-    </ul>
-    <p class="mt-2 text-xs leading-relaxed text-white/45">
-      <span title="Connect-only or not yet configured">No sync yet.</span>
-    </p>
-  </div>
+<div class={className}>
+  <ul class:list={['flex flex-wrap items-center', compact ? 'gap-x-5 gap-y-3' : 'gap-x-8 gap-y-4']} aria-label="Integrations that sync today">
+    {working.map((item) => (
+      <li title={`${item.name} — syncs today. Connect in Settings.`} class="flex items-center gap-2.5 text-sm font-medium text-white/80">
+        <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill={item.color} role="img" aria-label={item.name}><path d={item.path} /></svg>
+        </span>
+        {item.name}
+      </li>
+    ))}
+  </ul>
+  <p class="mt-4 text-[13px] text-white/40">
+    Coming soon: {comingSoon.map((i) => i.name).join(' · ')} — no sync yet
+  </p>
 </div>

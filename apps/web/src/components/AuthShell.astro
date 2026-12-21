@@ -5,16 +5,14 @@ const { title } = Astro.props;
 ---
 
 <Layout title={title}>
-  <main class="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 py-14">
-    <div class="card w-full p-7 text-center sm:p-9">
-      <a href="/" aria-label="YoloDay home" title="Home">
-        <img src="/duck.webp" alt="YoloDay duck" class="mx-auto h-16 w-16 rounded-xl object-cover" />
-      </a>
-      <h1 class="mt-5 text-2xl font-semibold">YoloDay</h1>
-      <div class="mt-8 text-left">
-        <slot />
-      </div>
-      <p class="mt-8 text-sm opacity-60">₹99 lifetime · 1 mobile + 1 laptop</p>
+  <main class="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-6 py-16">
+    <a href="/" aria-label="YoloDay home" title="Home" class="self-center">
+      <img src="/duck.webp" alt="YoloDay duck" class="h-14 w-14 rounded-2xl object-cover" />
+    </a>
+    <h1 class="mt-5 text-center text-2xl font-semibold">YoloDay</h1>
+    <div class="mt-9">
+      <slot />
     </div>
+    <p class="mt-10 text-center text-[13px] text-white/40">₹99 lifetime · 1 mobile + 1 laptop</p>
   </main>
 </Layout>

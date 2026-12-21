@@ -1,7 +1,6 @@
 @import "tailwindcss";
 
-/* Colours + font: packages/shared/src/theme.ts (single source of truth).
-   Fixed palette only: black, light-black (surface), light-yellow, white. */
+/* Palette: packages/shared/src/theme.ts — black, surface, light yellow, white. */
 
 @theme {
   --color-black: #0A0A0A;
@@ -11,9 +10,11 @@
   --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
+:root { color-scheme: dark; }
+
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 4.5rem;
+  scroll-padding-top: 5rem;
 }
 
 body {
@@ -25,81 +26,83 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Notion-like typography: tight, quiet headings; no heavy display type. */
-h1, h2, h3 { letter-spacing: -0.03em; }
-h1 { line-height: 1.08; }
-h2 { line-height: 1.15; }
+h1, h2, h3 { letter-spacing: -0.035em; }
+h1 { line-height: 1.04; }
+h2 { line-height: 1.12; }
 
-/* Small section label above headings. */
+/* One narrow column everywhere — whitespace does the work. */
+.wrap {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 64rem;
+  padding-inline: 1.25rem;
+}
+@media (min-width: 640px) { .wrap { padding-inline: 1.5rem; } }
+
 .eyebrow {
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--color-yellow);
+  color: rgb(255 255 255 / 0.45);
 }
 
-/* Buttons: modest radius, flat colour — no pills, no gradients. */
+/* Pill buttons, flat colour. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  border-radius: 0.5rem;
-  padding: 0.75rem 1.5rem;
+  border-radius: 999px;
+  padding: 0.8rem 1.6rem;
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.25;
-  transition: background-color 120ms ease, border-color 120ms ease, filter 120ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, filter 140ms ease, transform 140ms ease;
 }
+.btn:active { transform: scale(0.98); }
 .btn-primary { background: var(--color-yellow); color: var(--color-black); }
-.btn-primary:hover { filter: brightness(1.05); }
+.btn-primary:hover { filter: brightness(1.06); }
 .btn-secondary {
   border: 1px solid rgb(255 255 255 / 0.14);
   color: #FFFFFF;
 }
-.btn-secondary:hover { background: var(--color-surface); border-color: rgb(255 255 255 / 0.22); }
+.btn-secondary:hover { background: rgb(255 255 255 / 0.05); border-color: rgb(255 255 255 / 0.24); }
 
-/* Hairline card used across landing, pricing and docs pages. */
 .card {
-  border: 1px solid rgb(255 255 255 / 0.09);
-  border-radius: 0.75rem;
-  background: rgb(28 28 28 / 0.55);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 0.02);
 }
 
-/* Dark theme everywhere, including native controls: any future
-   dropdown must stay readable (dark surface, white text). */
-:root { color-scheme: dark; }
+/* Soft yellow halo behind the hero preview only. */
+.glow {
+  background: radial-gradient(closest-side, rgb(247 215 116 / 0.13), transparent 72%);
+}
+
+@keyframes rise {
+  from { transform: translateY(10px); }
+  to { transform: none; }
+}
+.rise { animation: rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.rise-1 { animation-delay: 90ms; }
+.rise-2 { animation-delay: 180ms; }
 
 select {
   background-color: var(--color-surface);
   color: #FFFFFF;
   border: 1px solid rgb(255 255 255 / 0.15);
 }
-
-select option,
-select optgroup {
-  background-color: var(--color-surface);
-  color: #FFFFFF;
-}
-
-select option:checked {
-  background-color: var(--color-yellow);
-  color: var(--color-black);
-}
+select option, select optgroup { background-color: var(--color-surface); color: #FFFFFF; }
+select option:checked { background-color: var(--color-yellow); color: var(--color-black); }
 
 ::selection { background: var(--color-yellow); color: var(--color-black); }
+:focus-visible { outline: 2px solid var(--color-yellow); outline-offset: 3px; }
 
-:focus-visible {
-  outline: 2px solid var(--color-yellow);
-  outline-offset: 3px;
-}
-
-/* FAQ <details>: custom +/– marker instead of the default triangle */
 details > summary { list-style: none; cursor: pointer; }
 details > summary::-webkit-details-marker { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .btn { transition: none; }
+  .btn, .rise { transition: none; animation: none; }
 }

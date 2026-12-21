@@ -10,46 +10,37 @@ import IntegrationBadges from '../components/IntegrationBadges.astro';
 const razorpayKeyId = import.meta.env.PUBLIC_RAZORPAY_KEY_ID ?? '';
 
 const features = [
-  'Lock screen wallpaper, widget & screensaver',
-  'Calendar (Day / Week / Month) + colored tags, filter, auto-tags',
-  'Notes — pinned note on lock screen',
+  'Lock screen, widget & screensaver',
+  'Calendar, tags & pinned note',
   'Realtime sync — 1 mobile + 1 laptop',
-  'Linux desktop wallpaper & screensaver',
-  'Google Calendar, Jira, Slack & Notion sync',
 ];
 ---
 
 <Layout title="YoloDay pricing — ₹99 lifetime">
   <SiteHeader />
 
-  <main class="mx-auto max-w-6xl px-6 pb-20">
-    <section class="mx-auto max-w-3xl pt-12 sm:pt-16">
-      <p class="eyebrow">Pricing</p>
-      <h1 class="mt-3 text-4xl font-semibold sm:text-5xl">₹99 <span class="text-xl font-normal text-white/55">once, lifetime</span></h1>
-      <p class="mt-3 max-w-xl leading-relaxed text-white/60">
-        1 mobile + 1 laptop · Pay first · No trial
-      </p>
+  <main class="wrap pb-24">
+    <section class="pt-16 text-center sm:pt-24">
+      <h1 class="text-5xl font-semibold sm:text-6xl">₹99 <span class="text-2xl font-normal text-white/45">once</span></h1>
+      <p class="mt-4 text-white/55">Lifetime · 1 mobile + 1 laptop · No trial</p>
     </section>
 
-    <section class="mx-auto mt-10 grid max-w-3xl items-start gap-3 sm:grid-cols-2">
-      <div class="card p-6 sm:p-7">
-        <h2 class="text-[15px] font-semibold">Included</h2>
-        <ul class="mt-4 space-y-3.5 text-sm text-white/85">
+    <section class="mx-auto mt-14 grid max-w-3xl items-start gap-4 sm:grid-cols-2">
+      <div class="card p-7">
+        <ul class="space-y-3 text-[15px] text-white/85">
           {features.map((f) => (
             <li class="flex items-start gap-3">
-              <span class="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] bg-yellow text-[10px] font-bold text-black" aria-hidden="true">✓</span>
+              <span class="mt-0.5 text-yellow" aria-hidden="true">✓</span>
               {f}
             </li>
           ))}
         </ul>
-        <div class="mt-6 border-t border-white/[0.08] pt-5">
-          <p class="text-[15px] font-semibold">Integrations</p>
-          <p class="mt-1 text-sm text-white/55">Connect in Settings.</p>
-          <IntegrationBadges compact class="mt-3" />
+        <div class="mt-7 border-t border-white/[0.08] pt-6">
+          <IntegrationBadges compact />
         </div>
       </div>
 
-      <div id="checkout" class="card border-yellow/25 p-6 sm:p-7" data-razorpay-key-id={razorpayKeyId}>
+      <div id="checkout" class="card border-yellow/25 p-7" data-razorpay-key-id={razorpayKeyId}>
         <!-- Signed out: sign in / create account, then come back here -->
         <div id="step-auth">
           <h2 class="text-[15px] font-semibold">Unlock lifetime</h2>
