@@ -44,21 +44,23 @@ export function TagsView({ tagDefs, allTagNames, tagCounts, tagDoneCounts, tagBy
     <>
   <header className="head"><h1>Tags</h1></header>
 
-  <section className="card settings-card tags-card">
-    <div className="section-head">
-      <h2>Tags</h2>
-      <InfoTip text="Renaming or deleting updates every task." />
-    </div>
-    <div className="tag-create">
-      <input value={newTagName} maxLength={40} placeholder="New tag"
-        aria-label="New tag name"
-        onChange={(e) => setNewTagName(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && createTag()} />
-      <TagSwatches selected={newTagColor} onPick={setNewTagColor} />
-      <button type="button" className="connect" onClick={createTag}
-        disabled={!newTagName.trim()}>
-        Add
-      </button>
+  <section className="card notes-card">
+    <div className="notes-head tags-head">
+      <div className="section-head">
+        <h2>Tags</h2>
+        <InfoTip text="Renaming or deleting updates every task." />
+      </div>
+      <div className="tag-create">
+        <input value={newTagName} maxLength={40} placeholder="New tag"
+          aria-label="New tag name"
+          onChange={(e) => setNewTagName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && createTag()} />
+        <TagSwatches selected={newTagColor} onPick={setNewTagColor} />
+        <button type="button" className="connect" onClick={createTag}
+          disabled={!newTagName.trim()}>
+          Add
+        </button>
+      </div>
     </div>
     {tagDefs.length === 0 && allTagNames.length === 0 ? (
       <p className="muted small">No tags.</p>
@@ -170,7 +172,7 @@ export function TagsView({ tagDefs, allTagNames, tagCounts, tagDoneCounts, tagBy
   </section>
 
   {tagFilter ? (
-    <section className="card settings-card tags-card">
+    <section className="card notes-card">
       <div className="notes-head">
         <h2>{tagFilter}</h2>
         <button type="button" className="connect"

@@ -76,7 +76,6 @@ export function makeStyles(c: Palette) {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
       marginTop: 6,
     },
-    notesSectionHeaderEnd: { justifyContent: 'flex-end' },
     noteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: 6 },
     noteMain: { flex: 1, minWidth: 0, gap: 2 },
     noteTitle: { fontSize: 15, fontWeight: '600', lineHeight: 20, color: c.text },

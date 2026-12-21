@@ -40,7 +40,8 @@ export function TagsScreen(props: Pick<YoloDayApp, 'setPage' | 'name' | 'tasks' 
           <Text style={styles.settingsTitle}>{t.tags}</Text>
         </Pressable>
       </View>
-      <View style={[styles.notesSectionHeader, styles.notesSectionHeaderEnd]}>
+      <View style={styles.notesSectionHeader}>
+        <Text style={styles.sectionLabel}>{t.tags}</Text>
         <Pressable
           onPress={() => openTagEditor()}
           hitSlop={8}
@@ -66,7 +67,7 @@ export function TagsScreen(props: Pick<YoloDayApp, 'setPage' | 'name' | 'tasks' 
         ]}
         >
           <View style={[styles.tagRowDot, { backgroundColor: c.yellow }]} />
-          <Text style={styles.rowTitle}>{t.allTags}</Text>
+          <Text style={[styles.rowTitle, styles.noteTitle]}>{t.allTags}</Text>
           {tasks.length > 0 ? (
             <ProgressBar
               small
@@ -105,7 +106,7 @@ export function TagsScreen(props: Pick<YoloDayApp, 'setPage' | 'name' | 'tasks' 
                       { backgroundColor: tagColorHex(name, tagDefs) },
                     ]}
                   />
-                  <Text style={styles.rowTitle} numberOfLines={1}>{name}</Text>
+                  <Text style={[styles.rowTitle, styles.noteTitle]} numberOfLines={1}>{name}</Text>
                   {count > 0 ? (
                     <ProgressBar
                       small

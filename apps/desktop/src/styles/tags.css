@@ -48,16 +48,18 @@
 .tag-filter-all-on:hover { color: var(--black); filter: none; }
 .tag-filter-count { font-size: 11px; opacity: 0.75; }
 
+.tags-head { flex-wrap: wrap; }
 .tag-create {
-  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; width: 100%;
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
 }
+/* Same field as the Today add box. */
 .tag-create input {
-  flex: 1; min-width: 160px; max-width: 260px; padding: 10px 14px;
-  font-size: 14px; color: var(--white); background: var(--black);
-  border: 1px solid var(--border); border-radius: 999px; outline: none;
+  width: 190px; padding: 8px 12px;
+  font-size: 15px; color: var(--white); background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 6px; outline: none;
 }
-.tag-create input:focus { border-color: var(--yellow); }
-.tag-create input::placeholder { color: var(--muted); }
+.tag-create input:focus { border-color: var(--yellow); box-shadow: 0 0 0 2px rgba(247, 215, 116, 0.25); }
+.tag-create input::placeholder { color: var(--faint); }
 .tag-create .connect:disabled { opacity: 0.55; cursor: default; }
 .tag-swatches { display: inline-flex; gap: 6px; align-items: center; }
 .tag-swatch {
@@ -68,8 +70,8 @@
 .tag-swatch-on { border-color: var(--black); box-shadow: 0 0 0 2px var(--white); }
 
 .tag-list { display: flex; flex-direction: column; width: 100%; }
-.tag-row { border-top: 1px solid var(--border); padding: 10px 0; }
-.tag-row:first-child { border-top: 0; padding-top: 4px; }
+.tag-row { border-top: 1px solid var(--border); padding: 9px 0; }
+.tag-row:first-child { border-top: 0; }
 .tag-row-main { display: flex; align-items: center; gap: 10px; }
 .tag-dot-btn {
   background: none; border: 0; padding: 4px; cursor: pointer;
@@ -145,12 +147,11 @@ select:disabled { opacity: 0.55; cursor: default; }
 .tag-task-list { display: flex; flex-direction: column; width: 100%; }
 .tag-task-row {
   display: flex; align-items: flex-start; gap: 14px;
-  padding: 4px 0; border-top: 1px solid var(--border);
+  padding: 4px 8px; margin: 0 -8px; border-top: 1px solid var(--border);
 }
 .tag-task-row:first-child { border-top: 0; }
 .tag-task-row .task { flex: 1; min-width: 0; }
 .tag-task-date { flex-shrink: 0; padding-top: 9px; white-space: nowrap; }
-.tags-card .notes-head { width: 100%; }
 
 /* Settings > Profile card opens the profile page */
 .profile-card {

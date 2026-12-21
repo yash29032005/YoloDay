@@ -52,12 +52,12 @@
 .tag-filter-chip:hover { background: var(--hover); filter: none; }
 .tag-filter-all-on { background: var(--active); border-color: transparent; color: var(--white); font-weight: 600; }
 .tag-filter-all-on:hover { color: var(--white); background: var(--active); }
-.tag-create input, .tag-rename-input { border-radius: 6px; background: var(--black); }
+.tag-rename-input { border-radius: 6px; background: var(--surface); border-color: var(--border-strong); }
 .tag-row { border-radius: 6px; padding-left: 8px; padding-right: 8px; margin: 0 -8px; }
 .tag-row:hover { background: var(--hover); }
 .tag-row-selected { background: var(--active); box-shadow: none; }
 .tag-row-name-btn:hover, .tag-row-selected .tag-row-name-btn { color: var(--white); }
-.tag-row-name { font-size: 14.5px; font-weight: 550; }
+.tag-row-name { font-size: 15px; font-weight: 550; }
 
 /* Notes: hover rows */
 .notes-card { background: transparent; border: 0; padding: 0 0 6px; margin-bottom: 34px; }
