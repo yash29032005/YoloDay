@@ -3,7 +3,8 @@
  * DATA_DIR with test secrets and exercises auth (legacy email code,
  * password signup/signin, code + link password reset, OAuth bounce
  * start/callback/session
- * polling) → entitlement → devices → tasks → Razorpay verify/webhook
+ * polling) → entitlement → devices → tasks + realtime SSE stream
+ * (ready/tasks-updated/echo exclusion) → Razorpay verify/webhook
  * signatures → legacy profile API. A second instance without OAuth
  * env checks the 503 not-configured guards.
  * No real Brevo/Razorpay/Google/GitHub calls are made (devCode fallback,
@@ -78,6 +79,67 @@ async function call(method, p, { token, body, headers = {}, raw, redirect, base 
   return { status: res.status, json, text, headers: res.headers };
 }
 
+/**
+ * Open an SSE stream and collect parsed events ({ event, data }).
+ * waitFor(pred) resolves with the first matching event (scanning
+ * already-received ones too) or throws after timeoutMs. close()
+ * aborts the request and waits for the reader to finish.
+ */
+async function openSse(p, { headers = {} } = {}) {
+  const controller = new AbortController();
+  const res = await fetch(BASE + p, { headers, signal: controller.signal });
+  const events = [];
+  let buffer = '';
+  const decoder = new TextDecoder();
+  const reader = res.body?.getReader();
+  const reading = (async () => {
+    if (!reader) return;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          let event = 'message';
+          const dataLines = [];
+          for (const line of block.split('\n')) {
+            if (line.startsWith(':')) continue; // heartbeat comment
+            if (line.startsWith('event:')) event = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+          }
+          if (!dataLines.length) continue;
+          let data = dataLines.join('\n');
+          try { data = JSON.parse(data); } catch { /* keep raw */ }
+          events.push({ event, data });
+        }
+      }
+    } catch { /* aborted by close() */ }
+  })();
+  return {
+    status: res.status,
+    headers: res.headers,
+    events,
+    async waitFor(pred, what, timeoutMs = 5000) {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const found = events.find(pred);
+        if (found) return found;
+        if (Date.now() > deadline) {
+          throw new Error(`FAIL: timed out waiting for SSE ${what}; got ${JSON.stringify(events)}`);
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    },
+    async close() {
+      controller.abort();
+      await reading;
+    },
+  };
+}
+
 async function login(email) {
   const req = await call('POST', '/api/auth/email/request', { body: { email } });
   check(`email request devCode for ${email}`, req.status === 200 && /^\d{6}$/.test(req.json.devCode), JSON.stringify(req.json));
@@ -136,6 +198,124 @@ try {
   check('tasks GET returns stored', get1.json.tasks.length === 1 && get1.json.updatedAt === '2026-12-20T10:00:00.000Z');
   const stale = await call('PUT', '/api/tasks', { token: tokenA, body: { tasks: [], updatedAt: '2026-12-20T09:00:00.000Z' } });
   check('stale tasks PUT conflict:true keeps stored', stale.json.conflict === true && stale.json.tasks.length === 1);
+
+  // Realtime SSE: unauthenticated rejected, ?token= stream gets
+  // ready + tasks-updated on another device's PUT, origin connection
+  // is not echoed, Bearer-header stream works, close is clean.
+  const streamNoAuth = await call('GET', '/api/tasks/stream');
+  check('tasks stream without token 401', streamNoAuth.status === 401 && streamNoAuth.json.code === 'UNAUTHORIZED', JSON.stringify(streamNoAuth.json));
+  const streamBadToken = await call('GET', '/api/tasks/stream?token=not-a-jwt');
+  check('tasks stream with invalid ?token= 401', streamBadToken.status === 401);
+  const mobileStream = await openSse(
+    `/api/tasks/stream?token=${encodeURIComponent(tokenA)}&deviceId=phone-2&connectionId=conn-mobile`,
+  );
+  const bearerStream = await openSse('/api/tasks/stream?deviceId=lap-1', {
+    headers: { Authorization: `Bearer ${tokenA}`, 'x-connection-id': 'conn-desktop' },
+  });
+  try {
+    check('tasks stream ?token= 200 event-stream, no buffering',
+      mobileStream.status === 200 &&
+      (mobileStream.headers.get('content-type') ?? '').includes('text/event-stream') &&
+      mobileStream.headers.get('x-accel-buffering') === 'no' &&
+      (mobileStream.headers.get('cache-control') ?? '').includes('no-cache'),
+      JSON.stringify(Object.fromEntries(mobileStream.headers)));
+    const ready = await mobileStream.waitFor((e) => e.event === 'ready', 'ready');
+    check('stream ready has serverTime, current updatedAt, connectionId',
+      typeof ready.data.serverTime === 'string' &&
+      ready.data.updatedAt === '2026-12-20T10:00:00.000Z' &&
+      ready.data.connectionId === 'conn-mobile' && ready.data.deviceId === 'phone-2',
+      JSON.stringify(ready.data));
+    const bearerReady = await bearerStream.waitFor((e) => e.event === 'ready', 'bearer ready');
+    check('tasks stream Bearer header auth + x-connection-id',
+      bearerStream.status === 200 && bearerReady.data.connectionId === 'conn-desktop',
+      JSON.stringify(bearerReady.data));
+
+    // Desktop ticks the task -> mobile stream receives it live.
+    const ticked = [{ id: 't1', title: 'Ship YoloDay', done: true }];
+    const putTick = await call('PUT', '/api/tasks', {
+      token: tokenA,
+      headers: { 'x-connection-id': 'conn-desktop' },
+      body: { tasks: ticked, updatedAt: '2026-12-20T11:00:00.000Z', originDeviceId: 'lap-1' },
+    });
+    check('desktop tick PUT accepted', putTick.status === 200 && putTick.json.conflict === false);
+    const pushed = await mobileStream.waitFor(
+      (e) => e.event === 'tasks-updated' && e.data.updatedAt === '2026-12-20T11:00:00.000Z',
+      'tasks-updated 11:00',
+    );
+    check('mobile stream got tasks-updated with tasks + originDeviceId',
+      pushed.data.originDeviceId === 'lap-1' &&
+      pushed.data.originConnectionId === 'conn-desktop' &&
+      pushed.data.tasks.length === 1 && pushed.data.tasks[0].done === true,
+      JSON.stringify(pushed.data));
+
+    // Echo exclusion: a PUT identifying the mobile connection must
+    // not be pushed back to it. The next desktop PUT (13:00) is the
+    // next event mobile sees — stream order proves 12:00 was skipped.
+    const putOwn = await call('PUT', '/api/tasks', {
+      token: tokenA,
+      body: {
+        tasks: ticked,
+        updatedAt: '2026-12-20T12:00:00.000Z',
+        originDeviceId: 'phone-2',
+        originConnectionId: 'conn-mobile',
+      },
+    });
+    check('mobile own PUT accepted', putOwn.status === 200 && putOwn.json.conflict === false);
+    const putNext = await call('PUT', '/api/tasks', {
+      token: tokenA,
+      headers: { 'x-device-id': 'lap-1' },
+      body: { tasks: ticked, updatedAt: '2026-12-20T13:00:00.000Z' },
+    });
+    check('desktop PUT with x-device-id header accepted', putNext.status === 200 && putNext.json.conflict === false);
+    const pushedNext = await mobileStream.waitFor(
+      (e) => e.event === 'tasks-updated' && e.data.updatedAt === '2026-12-20T13:00:00.000Z',
+      'tasks-updated 13:00',
+    );
+    check('origin connection not echoed (12:00 skipped, 13:00 via header origin)',
+      pushedNext.data.originDeviceId === 'lap-1' &&
+      !mobileStream.events.some(
+        (e) => e.event === 'tasks-updated' && e.data.updatedAt === '2026-12-20T12:00:00.000Z',
+      ),
+      JSON.stringify(mobileStream.events));
+    // Per-user isolation: another account's stream sees none of this.
+    const other = await login('sse-other@example.com');
+    const otherStream = await openSse(`/api/tasks/stream?token=${encodeURIComponent(other.token)}`);
+    try {
+      await otherStream.waitFor((e) => e.event === 'ready', 'other ready');
+      const putIsolated = await call('PUT', '/api/tasks', {
+        token: tokenA,
+        body: { tasks: ticked, updatedAt: '2026-12-20T13:30:00.000Z', originDeviceId: 'lap-1' },
+      });
+      check('PUT for isolation check accepted', putIsolated.status === 200 && putIsolated.json.conflict === false);
+      await mobileStream.waitFor(
+        (e) => e.event === 'tasks-updated' && e.data.updatedAt === '2026-12-20T13:30:00.000Z',
+        'tasks-updated 13:30',
+      );
+      await new Promise((r) => setTimeout(r, 300));
+      check('other user stream receives no tasks-updated',
+        !otherStream.events.some((e) => e.event === 'tasks-updated'),
+        JSON.stringify(otherStream.events));
+    } finally {
+      await otherStream.close();
+    }
+
+    // Desktop stream meanwhile received mobile's 12:00 write.
+    const pushedToDesktop = await bearerStream.waitFor(
+      (e) => e.event === 'tasks-updated' && e.data.updatedAt === '2026-12-20T12:00:00.000Z',
+      'desktop tasks-updated 12:00',
+    );
+    check('desktop stream got mobile write with originDeviceId phone-2',
+      pushedToDesktop.data.originDeviceId === 'phone-2', JSON.stringify(pushedToDesktop.data));
+  } finally {
+    await mobileStream.close();
+    await bearerStream.close();
+  }
+  // Broadcast after subscribers disconnect must not break PUT.
+  const putAfterClose = await call('PUT', '/api/tasks', {
+    token: tokenA,
+    body: { tasks: [{ id: 't1', title: 'Ship YoloDay', done: true }], updatedAt: '2026-12-20T14:00:00.000Z', originDeviceId: 'lap-1' },
+  });
+  check('tasks PUT after stream close still ok', putAfterClose.status === 200 && putAfterClose.json.conflict === false);
 
   // Razorpay: order 503 without keys, verify signature grants lifetime
   const order = await call('POST', '/api/payments/razorpay/order', { token: tokenA, body: {} });

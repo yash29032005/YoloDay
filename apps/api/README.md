@@ -114,7 +114,49 @@ Mobile flow: open
 | POST | `/api/devices` | Bearer | `{ id, platform: "mobile"\|"desktop", name, replace? }` → `201 { device, devices }`. A different device of the same platform → `409 { code: "DEVICE_LIMIT", existing }`; resend with `replace: true` to switch. Same `id` refreshes `lastSeenAt`. |
 | DELETE | `/api/devices/:id` | Bearer | → `{ devices }` |
 | GET | `/api/tasks` | Bearer | `{ tasks, updatedAt }` (`updatedAt: null` before first sync) |
-| PUT | `/api/tasks` | Bearer | `{ tasks, updatedAt }` last-write-wins: a write older than the stored `updatedAt` returns the stored copy with `conflict: true` (200); otherwise stores and returns `conflict: false`. Task objects are client-schema-owned (array of objects, max 5000). |
+| PUT | `/api/tasks` | Bearer | `{ tasks, updatedAt, originDeviceId?, originConnectionId? }` last-write-wins: a write older than the stored `updatedAt` returns the stored copy with `conflict: true` (200, no realtime broadcast); otherwise stores, broadcasts `tasks-updated` to the account's other stream subscribers, and returns `conflict: false`. Task objects are client-schema-owned (array of objects, max 5000). Origin ids may also be sent as `x-device-id` / `x-connection-id` headers (body wins); invalid/absent values are ignored, so older clients are unaffected. |
+| GET | `/api/tasks/stream` | Bearer **or** `?token=<jwt>` | Realtime SSE channel (see below). Query-token auth exists only here because browser `EventSource` / some React Native SSE clients cannot set headers — prefer the Bearer header where possible, since URLs can be logged. Unauthenticated → `401`; more than 20 open streams per account → `429 TOO_MANY_STREAMS`. |
+
+### Realtime task sync (SSE)
+
+`GET /api/tasks/stream` keeps the connection open
+(`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`,
+`: heartbeat …` comment every 25s). Identify the connection with
+`?deviceId=<stable device id>` and optionally
+`?connectionId=<per-connection id>` (or the `x-device-id` /
+`x-connection-id` headers); if no connection id is given the server
+generates one. Events:
+
+```
+event: ready
+data: {"serverTime":"2026-12-21T07:00:00.000Z","updatedAt":"2026-12-20T10:00:00.000Z","connectionId":"conn-mobile","deviceId":"phone-2"}
+
+event: tasks-updated
+data: {"tasks":[…],"updatedAt":"2026-12-20T11:00:00.000Z","originDeviceId":"lap-1","originConnectionId":"conn-desktop"}
+```
+
+- `ready` is sent on connect; `updatedAt` is the currently stored
+  tasks version (`null` before first sync). On (re)connect, if it is
+  newer than local state, pull `GET /api/tasks` — that covers writes
+  missed while offline. (In a connect-time race a `tasks-updated`
+  may arrive just before `ready`; compare `updatedAt` either way.)
+- `tasks-updated` is broadcast after every successful non-conflict
+  `PUT /api/tasks`, to the same account's other subscribers. It
+  carries the full `tasks` payload, so clients can apply it directly
+  when `updatedAt` is newer than local state (no follow-up GET
+  needed; pulling instead is equally valid). `originDeviceId` /
+  `originConnectionId` are `null` when the writer didn't send them.
+- Echo avoidance: send `originDeviceId` (body) or `x-device-id`
+  (header) on every PUT and ignore events whose `originDeviceId` is
+  your own device; also send `originConnectionId` / `x-connection-id`
+  matching your stream connection and the server skips that exact
+  connection entirely.
+- Clients should auto-reconnect with backoff on close/error
+  (`EventSource` does this natively) and re-check `ready.updatedAt`
+  each time. The subscriber registry is in-memory, so realtime
+  works on a **single API instance** only (same constraint as email
+  codes/auth sessions); scale-out needs a shared pub/sub. No new
+  environment variables.
 
 ## Payments (Razorpay, ₹99 lifetime)
 

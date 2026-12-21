@@ -623,27 +623,41 @@ interface AuthedRequest extends Request {
   user?: User;
 }
 
-async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  try {
-    const secret = getJwtSecret();
-    if (!secret) {
-      return fail(res, 503, 'AUTH_NOT_CONFIGURED', 'JWT_SECRET is not configured.');
+/**
+ * JWT auth. `allowQueryToken` is ONLY for GET /api/tasks/stream:
+ * browser EventSource (and some React Native SSE clients) cannot set
+ * an Authorization header, so that one endpoint also accepts
+ * `?token=<jwt>`. Every other endpoint stays Bearer-only (query
+ * tokens can end up in proxy/server logs — prefer the header).
+ */
+function requireAuthWith(opts: { allowQueryToken?: boolean } = {}) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    try {
+      const secret = getJwtSecret();
+      if (!secret) {
+        return fail(res, 503, 'AUTH_NOT_CONFIGURED', 'JWT_SECRET is not configured.');
+      }
+      const header = req.header('authorization') ?? '';
+      let token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+      if (!token && opts.allowQueryToken && typeof req.query.token === 'string') {
+        token = req.query.token.trim();
+      }
+      const payload = token ? verifyJwt(token, secret) : null;
+      if (!payload) {
+        return fail(res, 401, 'UNAUTHORIZED', 'Missing or invalid Bearer token.');
+      }
+      const users = await loadUsers();
+      const user = users.find((u) => u.id === payload.sub);
+      if (!user) return fail(res, 401, 'UNAUTHORIZED', 'Account no longer exists.');
+      req.user = user;
+      return next();
+    } catch (err) {
+      return next(err);
     }
-    const header = req.header('authorization') ?? '';
-    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    const payload = token ? verifyJwt(token, secret) : null;
-    if (!payload) {
-      return fail(res, 401, 'UNAUTHORIZED', 'Missing or invalid Bearer token.');
-    }
-    const users = await loadUsers();
-    const user = users.find((u) => u.id === payload.sub);
-    if (!user) return fail(res, 401, 'UNAUTHORIZED', 'Account no longer exists.');
-    req.user = user;
-    return next();
-  } catch (err) {
-    return next(err);
-  }
+  };
 }
+
+const requireAuth = requireAuthWith();
 
 // --- Email code auth ---
 
@@ -1536,6 +1550,171 @@ app.delete('/api/devices/:id', requireAuth, async (req: AuthedRequest, res, next
 });
 
 // --- Tasks sync (last-write-wins on client updatedAt) ---
+//
+// Realtime: GET /api/tasks/stream is a per-user SSE channel. A
+// successful (non-conflict) PUT /api/tasks broadcasts a
+// `tasks-updated` event to that user's OTHER stream subscribers so
+// e.g. ticking a task on desktop updates mobile without a refresh.
+// The event carries the full tasks payload (bounded by the 512kb
+// JSON body limit, sent only to the same account's subscribers), so
+// clients can apply it directly when its updatedAt is newer than
+// local state — no follow-up GET needed, though pulling
+// GET /api/tasks instead is equally valid. Echo avoidance: clients
+// identify themselves with a stable device id (stream: `?deviceId=`
+// or `x-device-id` header; PUT: `originDeviceId` body field or
+// `x-device-id` header) and ignore events whose originDeviceId is
+// their own; a client may also pass a per-connection id (stream:
+// `?connectionId=` or `x-connection-id` header, echoed in the
+// `ready` event; PUT: `originConnectionId` body field or
+// `x-connection-id` header) and the server then skips that exact
+// connection. The registry is in-memory: single-instance only, like
+// the email-code/auth-session stores.
+
+const TASK_STREAM_HEARTBEAT_MS = 25_000;
+/** Generous cap (1 mobile + 1 desktop + tabs/reconnect overlap). */
+const TASK_STREAM_MAX_PER_USER = 20;
+
+interface TaskStreamSubscriber {
+  connectionId: string;
+  deviceId: string | null;
+  res: Response;
+}
+
+const taskStreamSubscribers = new Map<string, Set<TaskStreamSubscriber>>();
+
+/** Client-supplied id (device/connection): trimmed string, 1-128 chars. */
+function validClientId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const id = value.trim();
+  return id.length >= 1 && id.length <= 128 ? id : null;
+}
+
+function writeSseEvent(res: Response, event: string, data: unknown): boolean {
+  if (res.writableEnded || res.destroyed) return false;
+  try {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Send `tasks-updated` to a user's subscribers, skipping the origin connection. */
+function broadcastTasksUpdated(
+  userId: string,
+  payload: {
+    tasks: unknown[];
+    updatedAt: string;
+    originDeviceId: string | null;
+    originConnectionId: string | null;
+  },
+): void {
+  const subscribers = taskStreamSubscribers.get(userId);
+  if (!subscribers?.size) return;
+  for (const subscriber of [...subscribers]) {
+    if (
+      payload.originConnectionId &&
+      subscriber.connectionId === payload.originConnectionId
+    ) {
+      continue; // the connection that made the PUT — no echo
+    }
+    if (!writeSseEvent(subscriber.res, 'tasks-updated', payload)) {
+      subscribers.delete(subscriber); // dead socket; close handler also cleans up
+    }
+  }
+  if (!subscribers.size) taskStreamSubscribers.delete(userId);
+}
+
+app.get(
+  '/api/tasks/stream',
+  requireAuthWith({ allowQueryToken: true }),
+  async (req: AuthedRequest, res) => {
+    const user = req.user as User;
+    const existing = taskStreamSubscribers.get(user.id);
+    if (existing && existing.size >= TASK_STREAM_MAX_PER_USER) {
+      return fail(
+        res,
+        429,
+        'TOO_MANY_STREAMS',
+        `Too many open task streams for this account (max ${TASK_STREAM_MAX_PER_USER}).`,
+      );
+    }
+    const subscriber: TaskStreamSubscriber = {
+      connectionId:
+        validClientId(req.query.connectionId) ??
+        validClientId(req.header('x-connection-id')) ??
+        randomUUID(),
+      deviceId:
+        validClientId(req.query.deviceId) ?? validClientId(req.header('x-device-id')),
+      res,
+    };
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no'); // disable proxy buffering (nginx/Render)
+    res.flushHeaders();
+    req.socket.setTimeout(0);
+    req.socket.setNoDelay(true);
+
+    // Register before reading current state so a PUT landing during
+    // setup is broadcast to this connection rather than missed (the
+    // `ready` event may then follow a `tasks-updated`; clients
+    // compare updatedAt either way).
+    let subscribers = taskStreamSubscribers.get(user.id);
+    if (!subscribers) {
+      subscribers = new Set();
+      taskStreamSubscribers.set(user.id, subscribers);
+    }
+    const userSubscribers: Set<TaskStreamSubscriber> = subscribers;
+    userSubscribers.add(subscriber);
+
+    const heartbeat = setInterval(() => {
+      if (res.writableEnded || res.destroyed) {
+        cleanup();
+        return;
+      }
+      try {
+        res.write(`: heartbeat ${new Date().toISOString()}\n\n`);
+      } catch {
+        cleanup();
+      }
+    }, TASK_STREAM_HEARTBEAT_MS);
+    heartbeat.unref?.();
+
+    let cleanedUp = false;
+    function cleanup() {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      clearInterval(heartbeat);
+      userSubscribers.delete(subscriber);
+      if (!userSubscribers.size) taskStreamSubscribers.delete(user.id);
+      if (!res.writableEnded && !res.destroyed) res.end();
+    }
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    res.on('error', cleanup);
+
+    try {
+      const all = await loadTasks();
+      writeSseEvent(res, 'ready', {
+        serverTime: new Date().toISOString(),
+        // Current stored tasks version (null before first sync):
+        // clients compare with local state and pull GET /api/tasks
+        // if this is newer (covers anything missed while offline).
+        updatedAt: all[user.id]?.updatedAt ?? null,
+        connectionId: subscriber.connectionId,
+        deviceId: subscriber.deviceId,
+      });
+    } catch (err) {
+      // Headers are already flushed — no JSON error possible; just
+      // close the stream (client reconnects and retries).
+      console.error('tasks stream setup failed', err);
+      cleanup();
+    }
+  },
+);
 
 app.get('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
   try {
@@ -1567,15 +1746,29 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
       }
       updatedAt = new Date(body.updatedAt).toISOString();
     }
+    // Optional realtime origin ids (see stream notes above). Invalid
+    // values are ignored, not rejected — older clients send neither.
+    const originDeviceId =
+      validClientId(body.originDeviceId) ?? validClientId(req.header('x-device-id'));
+    const originConnectionId =
+      validClientId(body.originConnectionId) ??
+      validClientId(req.header('x-connection-id'));
 
     const all = await loadTasks();
     const stored = all[user.id];
     if (stored && Date.parse(updatedAt) < Date.parse(stored.updatedAt)) {
       // Stale write: keep the newer stored copy and tell the client.
+      // No broadcast — nothing changed.
       return res.json({ tasks: stored.tasks, updatedAt: stored.updatedAt, conflict: true });
     }
     all[user.id] = { tasks: body.tasks, updatedAt };
     await saveTasks();
+    broadcastTasksUpdated(user.id, {
+      tasks: body.tasks,
+      updatedAt,
+      originDeviceId,
+      originConnectionId,
+    });
     return res.json({ tasks: body.tasks, updatedAt, conflict: false });
   } catch (err) {
     return next(err);

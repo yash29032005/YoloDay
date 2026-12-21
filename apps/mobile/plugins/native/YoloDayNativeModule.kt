@@ -162,8 +162,15 @@ class YoloDayNativeModule(
     @ReactMethod
     fun openScreensaverSettings(promise: Promise) {
         // Android does not let an app enable its own screensaver; the user
-        // picks YoloDay in Settings > Display > Screen saver.
-        val actions = listOf(Settings.ACTION_DREAM_SETTINGS, Settings.ACTION_DISPLAY_SETTINGS)
+        // picks YoloDay in Settings > Display > Screen saver. Try the exact
+        // dream settings first, then progressively more general screens:
+        // some OEM builds lack the dream activity or refuse to open it.
+        val actions = listOf(
+            Settings.ACTION_DREAM_SETTINGS,
+            Settings.ACTION_DISPLAY_SETTINGS,
+            Settings.ACTION_SETTINGS,
+        )
+        var lastError: Exception? = null
         for (action in actions) {
             try {
                 val intent = Intent(action).apply {
@@ -173,19 +180,19 @@ class YoloDayNativeModule(
                 promise.resolve(true)
                 return
             } catch (e: ActivityNotFoundException) {
+                lastError = e
                 // Try the next, more general settings screen.
+            } catch (e: SecurityException) {
+                lastError = e
+                // OEM policy refused this screen; a broader one may open.
             } catch (e: Exception) {
-                promise.reject(
-                    "E_OPEN_SETTINGS_FAILED",
-                    "Could not open screensaver settings: ${e.message}",
-                    e,
-                )
-                return
+                lastError = e
             }
         }
         promise.reject(
             "E_OPEN_SETTINGS_FAILED",
-            "No screensaver settings screen found on this device",
+            "Could not open screensaver settings: ${lastError?.message ?: "no settings screen found"}",
+            lastError,
         )
     }
 

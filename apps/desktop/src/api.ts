@@ -40,6 +40,7 @@ export class ApiError extends Error {
 const TOKEN_KEY = 'yoloday.token';
 const USER_KEY = 'yoloday.user';
 const TASKS_KEY = 'yoloday.tasks';
+const TASKS_UPDATED_AT_KEY = 'yoloday.tasksUpdatedAt';
 const DEVICE_KEY = 'yoloday.deviceId';
 
 export const storage = {
@@ -60,6 +61,7 @@ export const storage = {
   clearSession: () => {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(TASKS_UPDATED_AT_KEY);
   },
   getTasks: (): Task[] => {
     try {
@@ -71,6 +73,18 @@ export const storage = {
     }
   },
   setTasks: (tasks: Task[]) => localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)),
+  // Server timestamp (epoch ms) of the last task state we applied or pushed.
+  // Lets realtime/poll updates ignore stale or echoed states (last-write-wins)
+  // across restarts. Cleared on logout so another account never inherits it.
+  getTasksUpdatedAt: (): number | null => {
+    const raw = localStorage.getItem(TASKS_UPDATED_AT_KEY);
+    const value = raw == null ? NaN : Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  },
+  setTasksUpdatedAt: (updatedAt: number | null) => {
+    if (updatedAt == null) localStorage.removeItem(TASKS_UPDATED_AT_KEY);
+    else localStorage.setItem(TASKS_UPDATED_AT_KEY, String(updatedAt));
+  },
   getDeviceId: (): string => {
     let id = localStorage.getItem(DEVICE_KEY);
     if (!id) {
@@ -109,6 +123,66 @@ export function normalizeTask(raw: unknown): Task | null {
     title,
     box: BOXES.includes(boxRaw as Box) ? (boxRaw as Box) : 'now',
     done: Boolean(t.done ?? t.completed ?? false),
+  };
+}
+
+/** A task list plus the server timestamp of that state, when provided. */
+export interface TasksSnapshot {
+  tasks: Task[];
+  /** Epoch ms, or null when the backend did not send a timestamp. */
+  updatedAt: number | null;
+  /** Device that produced this state, when the backend reports it. */
+  originDeviceId?: string;
+  /** False for metadata-only payloads (e.g. a push ack): tasks is then []. */
+  tasksIncluded: boolean;
+}
+
+/** Parse an updatedAt value (ISO string, epoch ms, or epoch seconds). */
+export function parseUpdatedAt(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    // Values below ~2001 in ms are really epoch seconds.
+    return raw < 1e11 ? Math.round(raw * 1000) : Math.round(raw);
+  }
+  if (typeof raw === 'string' && raw) {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const numeric = Number(raw);
+    if (Number.isFinite(numeric) && numeric > 0) return parseUpdatedAt(numeric);
+  }
+  return null;
+}
+
+/**
+ * Normalize any tasks payload shape into a snapshot: a bare array, or
+ * { tasks, updatedAt?, originDeviceId? }. Returns null when there is no
+ * task list at all (e.g. a push acknowledgement without tasks), so callers
+ * can fall back to the list they already have.
+ */
+export function parseTasksSnapshot(body: unknown): TasksSnapshot | null {
+  if (Array.isArray(body)) {
+    return {
+      tasks: body.map(normalizeTask).filter(Boolean) as Task[],
+      updatedAt: null,
+      tasksIncluded: true,
+    };
+  }
+  if (!body || typeof body !== 'object') return null;
+  const obj = body as Record<string, unknown>;
+  const updatedAt = parseUpdatedAt(obj.updatedAt ?? obj.tasksUpdatedAt ?? obj.updated_at);
+  const originDeviceId =
+    typeof obj.originDeviceId === 'string' && obj.originDeviceId
+      ? obj.originDeviceId
+      : undefined;
+  if (!Array.isArray(obj.tasks)) {
+    return updatedAt != null || originDeviceId
+      ? { tasks: [], updatedAt, originDeviceId, tasksIncluded: false }
+      : null;
+  }
+  return {
+    tasks: obj.tasks.map(normalizeTask).filter(Boolean) as Task[],
+    updatedAt,
+    originDeviceId,
+    tasksIncluded: true,
   };
 }
 
@@ -263,16 +337,35 @@ export const api = {
       token,
     ),
 
-  pullTasks: async (token: string): Promise<Task[]> => {
+  pullTasksSnapshot: async (token: string): Promise<TasksSnapshot> => {
     const body = await request<unknown>('/api/tasks', { method: 'GET' }, token);
-    const list = Array.isArray(body)
-      ? body
-      : Array.isArray((body as Record<string, unknown>)?.tasks)
-        ? ((body as Record<string, unknown>).tasks as unknown[])
-        : [];
-    return list.map(normalizeTask).filter(Boolean) as Task[];
+    return parseTasksSnapshot(body) ?? { tasks: [], updatedAt: null, tasksIncluded: false };
   },
 
-  pushTasks: (token: string, tasks: Task[]) =>
-    request('/api/tasks', { method: 'PUT', body: JSON.stringify({ tasks }) }, token),
+  pullTasks: async (token: string): Promise<Task[]> =>
+    (await api.pullTasksSnapshot(token)).tasks,
+
+  // originDeviceId lets the backend tag the realtime event so this device
+  // can ignore its own echo. It is the same stable per-install id used for
+  // device registration. The response snapshot carries the server
+  // updatedAt when provided; tasks fall back to what was pushed.
+  pushTasks: async (token: string, tasks: Task[]): Promise<TasksSnapshot> => {
+    const body = await request<unknown>(
+      '/api/tasks',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ tasks, originDeviceId: storage.getDeviceId() }),
+      },
+      token,
+    );
+    const snapshot = parseTasksSnapshot(body);
+    if (!snapshot) return { tasks, updatedAt: null, tasksIncluded: true };
+    return snapshot.tasksIncluded ? snapshot : { ...snapshot, tasks, tasksIncluded: true };
+  },
+
+  // Server-sent events endpoint. EventSource cannot set an Authorization
+  // header, so the JWT goes in the query string (backend also accepts
+  // Bearer for non-browser clients).
+  tasksStreamUrl: (token: string): string =>
+    `${API_URL}/api/tasks/stream?token=${encodeURIComponent(token)}`,
 };

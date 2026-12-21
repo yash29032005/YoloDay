@@ -6,6 +6,7 @@ import { NativeModules, Platform } from 'react-native';
  * Native contract (implemented by the config plugin / native code):
  *   NativeModules.YoloDayNative.setWallpaper(tasksJson, target): Promise<any>
  *   NativeModules.YoloDayNative.updateWidget(tasksJson): Promise<any>
+ *   NativeModules.YoloDayNative.openScreensaverSettings(): Promise<any>
  * where target is 'lock' | 'home' | 'both' and tasksJson is
  *   JSON.stringify({ dateLabel, boxes: [{ name, tasks: [string] }] })
  * with open (not done) tasks only.
@@ -55,6 +56,8 @@ const DEFAULT_BOX_NAMES: Record<BoxId, string> = {
 interface YoloDayNativeModule {
   setWallpaper(tasksJson: string, target: WallpaperTarget): Promise<unknown>;
   updateWidget(tasksJson: string): Promise<unknown>;
+  /** Absent in builds predating the screensaver flow; checked at call time. */
+  openScreensaverSettings?: () => Promise<unknown>;
 }
 
 function nativeModule(): YoloDayNativeModule | null {
@@ -152,4 +155,19 @@ export function updateWidget(
 ): Promise<NativeResult> {
   const tasksJson = JSON.stringify(buildTasksPayload(tasks, options));
   return callNative((mod) => mod.updateWidget(tasksJson));
+}
+
+/**
+ * Open Android's screen saver settings so the user can select YoloDay.
+ * Android has no API for an app to enable its own screensaver, so this only
+ * navigates; the caller tells the user to pick YoloDay there. Resolves
+ * { ok: false, code: 'unavailable' } in Expo Go and in older builds whose
+ * native module predates this method.
+ */
+export function openScreensaverSettings(): Promise<NativeResult> {
+  const mod = nativeModule();
+  if (!mod || typeof mod.openScreensaverSettings !== 'function') {
+    return Promise.resolve(unavailable());
+  }
+  return callNative((m) => m.openScreensaverSettings!());
 }

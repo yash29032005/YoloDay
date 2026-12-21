@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Linking,
   Platform,
@@ -9,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  ToastAndroid,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -17,10 +19,12 @@ import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import {
   isNativeAvailable,
+  openScreensaverSettings,
   setWallpaper,
   updateWidget,
   type WallpaperTarget,
 } from './src/native';
+import { subscribeTasksStream } from './src/realtime';
 
 // Required so the OAuth browser tab can hand the redirect back to the app.
 WebBrowser.maybeCompleteAuthSession();
@@ -159,6 +163,9 @@ const STRINGS = {
     nativeUnavailable: 'Needs YoloDay dev/production build — not available in Expo Go',
     widgetGuide: 'Widget: long-press home screen > Widgets > YoloDay',
     screensaverGuide: 'Screensaver: Android Settings > Display > Screen saver > YoloDay',
+    openScreensaverSettings: 'Open screen saver settings',
+    selectScreensaver: 'Select YoloDay as screen saver',
+    screensaverSettingsFailed: 'Could not open screen saver settings.',
     notifications: 'Notifications',
     morning: 'Daily morning summary',
     reminders: 'Task reminders',
@@ -278,6 +285,9 @@ const STRINGS = {
     nativeUnavailable: 'YoloDay dev/production build चाहिए — Expo Go में उपलब्ध नहीं है',
     widgetGuide: 'विजेट: होम स्क्रीन को देर तक दबाएँ > Widgets > YoloDay',
     screensaverGuide: 'स्क्रीनसेवर: Android Settings > Display > Screen saver > YoloDay',
+    openScreensaverSettings: 'स्क्रीन सेवर सेटिंग्स खोलें',
+    selectScreensaver: 'YoloDay को स्क्रीन सेवर के रूप में चुनें',
+    screensaverSettingsFailed: 'स्क्रीन सेवर सेटिंग्स नहीं खुल सकीं।',
     notifications: 'सूचनाएँ',
     morning: 'रोज़ सुबह का सारांश',
     reminders: 'कार्य अनुस्मारक',
@@ -345,6 +355,7 @@ const seed: Task[] = [
 const STORAGE_KEY = 'yoloday-state-v1';
 const AUTH_KEY = 'yoloday-auth-v1';
 const DEVICE_KEY = 'yoloday-device-id';
+const SYNC_KEY = 'yoloday-sync-v1';
 
 type AuthState = 'loading' | 'login' | 'paywall' | 'device-limit' | 'ready';
 
@@ -493,6 +504,27 @@ function mergeTasks(local: Task[], remote: Task[]): Task[] {
   return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** Epoch ms from a number-or-ISO-string stamp; 0 when absent/unparseable. */
+function parseStamp(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') return Date.parse(value) || 0;
+  return 0;
+}
+
+/**
+ * Stable fingerprint of the real (non-seed) tasks, order-independent.
+ * Used to tell "local edits not yet pushed" from "exactly what the server
+ * last confirmed", so remote-applied changes never echo back as a PUT.
+ */
+function tasksSignature(tasks: Task[]): string {
+  return JSON.stringify(
+    tasks
+      .filter((task) => task.updatedAt > 0)
+      .map((task) => [task.id, task.title, task.box, task.done, task.updatedAt])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  );
+}
+
 interface SettingsState {
   wallpaper: boolean;
   widget: boolean;
@@ -604,8 +636,9 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [nativeBusy, setNativeBusy] = useState<WallpaperTarget | null>(null);
   const [nativeStatus, setNativeStatus] = useState<
-    { kind: 'updated' | 'failed'; detail?: string } | null
+    { kind: 'updated' | 'failed'; detail?: string; message?: string } | null
   >(null);
+  const [screensaverHint, setScreensaverHint] = useState(false);
 
   const tokenRef = useRef<string | null>(null);
   const userRef = useRef<User | null>(null);
@@ -616,7 +649,14 @@ export default function App() {
    *  local list can never overwrite newer tasks from the laptop. */
   const syncReadyRef = useRef(false);
   const pullPromiseRef = useRef<Promise<boolean> | null>(null);
+  /** A pull requested while one was in flight; re-run with this stamp hint. */
+  const pullAgainRef = useRef<{ stamp: number } | null>(null);
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Signature of the task list the server last confirmed (pull or push).
+   *  Null = unknown this install/session, so local state counts as dirty. */
+  const lastSyncedSignatureRef = useRef<string | null>(null);
+  /** Newest server collection stamp applied; older snapshots are stale. */
+  const lastRemoteUpdatedAtRef = useRef(0);
 
   const c = COLORS;
   const t: Strings = STRINGS[lang];
@@ -640,12 +680,26 @@ export default function App() {
     await AsyncStorage.setItem(AUTH_KEY, JSON.stringify({ token, user: nextUser })).catch(() => {});
   };
 
+  /** Persist sync bookkeeping so a restart knows whether local tasks are
+   *  exactly what the server confirmed (clean) or carry unsynced edits. */
+  const persistSyncMeta = () => {
+    AsyncStorage.setItem(
+      SYNC_KEY,
+      JSON.stringify({
+        signature: lastSyncedSignatureRef.current,
+        remoteUpdatedAt: lastRemoteUpdatedAtRef.current,
+      }),
+    ).catch(() => {});
+  };
+
   const clearAuth = async () => {
     tokenRef.current = null;
     userRef.current = null;
     syncReadyRef.current = false;
+    lastSyncedSignatureRef.current = null;
+    lastRemoteUpdatedAtRef.current = 0;
     setUser(null);
-    await AsyncStorage.removeItem(AUTH_KEY).catch(() => {});
+    await AsyncStorage.multiRemove([AUTH_KEY, SYNC_KEY]).catch(() => {});
   };
 
   /** Manual logout flushes pending task edits first; local tasks are then
@@ -657,7 +711,10 @@ export default function App() {
         await apiFetch('/api/tasks', {
           method: 'PUT',
           token,
-          body: { tasks: tasksRef.current.filter((task) => task.updatedAt > 0) },
+          body: {
+            tasks: tasksRef.current.filter((task) => task.updatedAt > 0),
+            ...(deviceIdRef.current ? { originDeviceId: deviceIdRef.current } : {}),
+          },
         });
       } catch {
         // Offline logout still proceeds; server copy remains.
@@ -678,35 +735,6 @@ export default function App() {
     setAuth('login');
   };
 
-  const pullTasks = (token: string): Promise<boolean> => {
-    if (pullPromiseRef.current) return pullPromiseRef.current;
-    const promise = (async (): Promise<boolean> => {
-      try {
-        const { status, data } = await apiFetch('/api/tasks', { token });
-        if (status === 401) {
-          await logout();
-          return false;
-        }
-        if (status < 200 || status >= 300) return false;
-        const rawList = Array.isArray(data) ? data : Array.isArray(data?.tasks) ? data.tasks : [];
-        const remote = rawList
-          .map(normalizeTask)
-          .filter((task: Task | null): task is Task => task !== null);
-        const merged = mergeTasks(tasksRef.current, remote);
-        tasksRef.current = merged;
-        setTasks(merged);
-        syncReadyRef.current = true;
-        return true;
-      } catch {
-        return false; // Offline: keep local tasks, retry next start/edit.
-      } finally {
-        pullPromiseRef.current = null;
-      }
-    })();
-    pullPromiseRef.current = promise;
-    return promise;
-  };
-
   const pushTasks = async () => {
     const token = tokenRef.current;
     if (!token || !isLifetime(userRef.current) || authStateRef.current !== 'ready') return;
@@ -714,16 +742,147 @@ export default function App() {
       const pulled = await pullTasks(token);
       if (!pulled) return;
     }
+    const snapshot = tasksRef.current.filter((task) => task.updatedAt > 0);
+    const signature = tasksSignature(snapshot);
     try {
-      const { status } = await apiFetch('/api/tasks', {
+      const { status, data } = await apiFetch('/api/tasks', {
         method: 'PUT',
         token,
-        body: { tasks: tasksRef.current.filter((task) => task.updatedAt > 0) },
+        body: {
+          tasks: snapshot,
+          // Lets the server skip echoing this change back to this device
+          // on the realtime stream.
+          ...(deviceIdRef.current ? { originDeviceId: deviceIdRef.current } : {}),
+        },
       });
-      if (status === 401) await logout();
+      if (tokenRef.current !== token) return; // logged out mid-push
+      if (status === 401) {
+        await logout();
+        return;
+      }
+      if (status >= 200 && status < 300) {
+        lastSyncedSignatureRef.current = signature;
+        const stamp = parseStamp(data?.updatedAt);
+        if (stamp > lastRemoteUpdatedAtRef.current) {
+          lastRemoteUpdatedAtRef.current = stamp;
+        }
+        persistSyncMeta();
+      }
     } catch {
       // Offline: local AsyncStorage copy is the fallback; next edit/start retries.
     }
+  };
+
+  /** Debounced push, shared by local edits and post-pull reconciliation. */
+  const schedulePush = () => {
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = setTimeout(() => {
+      pushTimerRef.current = null;
+      void pushTasks();
+    }, 1000);
+  };
+
+  /**
+   * Apply a remote task list (from GET /api/tasks or a stream event).
+   * Last-write-wins: a snapshot older than the newest applied stamp is
+   * ignored outright; otherwise tasks merge per id by updatedAt, so an
+   * unsynced local edit is never overwritten by an older remote copy.
+   * When local state is clean (exactly what the server last confirmed) and
+   * the snapshot is newer, it replaces local state wholesale so deletions
+   * made on the laptop propagate too. Applying a change via setTasks is
+   * also what re-triggers wallpaper regeneration + widget/screensaver
+   * native sync (the debounced native effect below).
+   */
+  const applyRemoteTasks = (remote: Task[], stamp: number) => {
+    if (stamp > 0 && stamp < lastRemoteUpdatedAtRef.current) return; // stale
+    const local = tasksRef.current;
+    const localSignature = tasksSignature(local);
+    const remoteSignature = tasksSignature(remote);
+    const clean =
+      lastSyncedSignatureRef.current !== null &&
+      localSignature === lastSyncedSignatureRef.current;
+    const next =
+      clean && stamp > lastRemoteUpdatedAtRef.current
+        ? [...remote].sort((a, b) => b.updatedAt - a.updatedAt)
+        : mergeTasks(local, remote);
+    const nextSignature = tasksSignature(next);
+    if (stamp > lastRemoteUpdatedAtRef.current) {
+      lastRemoteUpdatedAtRef.current = stamp;
+    }
+    if (nextSignature === remoteSignature) {
+      // Purely remote state: mark synced so the push effect does not echo
+      // it straight back to the server (and around every other device).
+      lastSyncedSignatureRef.current = nextSignature;
+    }
+    persistSyncMeta();
+    if (JSON.stringify(next) !== JSON.stringify(local)) {
+      tasksRef.current = next;
+      setTasks(next);
+    }
+    if (
+      nextSignature !== remoteSignature &&
+      nextSignature !== lastSyncedSignatureRef.current
+    ) {
+      // Local edits merged in that the server has not seen: upload them.
+      schedulePush();
+    }
+  };
+
+  const pullOnce = async (token: string, stampHint: number): Promise<boolean> => {
+    try {
+      const { status, data } = await apiFetch('/api/tasks', { token });
+      if (tokenRef.current !== token) return false; // logged out mid-pull
+      if (status === 401) {
+        await logout();
+        return false;
+      }
+      if (status < 200 || status >= 300) return false;
+      const rawList = Array.isArray(data) ? data : Array.isArray(data?.tasks) ? data.tasks : [];
+      const remote = rawList
+        .map(normalizeTask)
+        .filter((task: Task | null): task is Task => task !== null);
+      // The stream event's stamp counts even if this GET omits its own.
+      const stamp = Math.max(parseStamp(data?.updatedAt), stampHint);
+      applyRemoteTasks(remote, stamp);
+      syncReadyRef.current = true;
+      return true;
+    } catch {
+      return false; // Offline: keep local tasks, retry next start/edit/poll.
+    }
+  };
+
+  /**
+   * Pull remote tasks, deduplicating concurrent callers (stream event,
+   * poll, foreground). A request that arrives mid-pull is not dropped:
+   * the loop runs once more so a change that landed during the first GET
+   * is still picked up immediately.
+   */
+  const pullTasks = (token: string, stampHint = 0): Promise<boolean> => {
+    if (pullPromiseRef.current) {
+      const queued = pullAgainRef.current;
+      pullAgainRef.current = { stamp: Math.max(stampHint, queued?.stamp ?? 0) };
+      return pullPromiseRef.current;
+    }
+    const promise = (async (): Promise<boolean> => {
+      try {
+        let stamp = stampHint;
+        let ok = false;
+        for (;;) {
+          pullAgainRef.current = null;
+          ok = await pullOnce(token, stamp);
+          // Cast: TS narrows the ref to null from the assignment above and
+          // does not see pullTasks() calls that land during the await.
+          const again = pullAgainRef.current as { stamp: number } | null;
+          if (!again) break;
+          stamp = again.stamp;
+        }
+        return ok;
+      } finally {
+        pullPromiseRef.current = null;
+      }
+    })();
+    pullPromiseRef.current = promise;
+    return promise;
   };
 
   const registerDevice = async (
@@ -808,10 +967,11 @@ export default function App() {
       let storedToken: string | null = null;
       let storedUser: User | null = null;
       try {
-        const [raw, rawAuth, rawDevice] = await Promise.all([
+        const [raw, rawAuth, rawDevice, rawSync] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEY),
           AsyncStorage.getItem(AUTH_KEY),
           AsyncStorage.getItem(DEVICE_KEY),
+          AsyncStorage.getItem(SYNC_KEY),
         ]);
         if (raw) {
           const s = JSON.parse(raw);
@@ -838,6 +998,15 @@ export default function App() {
           const parsed = JSON.parse(rawAuth);
           if (typeof parsed?.token === 'string') storedToken = parsed.token;
           storedUser = normalizeUser(parsed?.user);
+        }
+        // Sync meta only counts alongside a stored session; without one it
+        // could belong to a previous account on this phone.
+        if (rawSync && storedToken) {
+          const meta = JSON.parse(rawSync);
+          if (typeof meta?.signature === 'string') {
+            lastSyncedSignatureRef.current = meta.signature;
+          }
+          lastRemoteUpdatedAtRef.current = parseStamp(meta?.remoteUpdatedAt);
         }
         deviceIdRef.current = rawDevice || Crypto.randomUUID();
         if (!rawDevice) {
@@ -894,14 +1063,14 @@ export default function App() {
 
   useEffect(() => {
     if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
-    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
-    pushTimerRef.current = setTimeout(() => {
-      void pushTasks();
-    }, 1000);
+    // Skip when this exact list is what the server last confirmed — that
+    // is the case for remote-applied changes, which must not echo back.
+    if (tasksSignature(tasks) === lastSyncedSignatureRef.current) return;
+    schedulePush();
     return () => {
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
     };
-    // pushTasks reads refs; re-arm only on task/auth changes.
+    // schedulePush/pushTasks read refs; re-arm only on task/auth changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, authState, user]);
 
@@ -911,7 +1080,7 @@ export default function App() {
   // Settings shows the fallback note instead.
   useEffect(() => {
     if (!loaded.current || authState !== 'ready' || !nativeAvailable) return;
-    if (!settings.wallpaper && !settings.widget) return;
+    if (!settings.wallpaper && !settings.widget && !settings.screensaver) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void (async () => {
@@ -919,13 +1088,16 @@ export default function App() {
         let failed = false;
         let failure: string | undefined;
         if (settings.wallpaper) {
+          // Also stores tasks natively for the widget + screensaver.
           const result = await setWallpaper(tasks, 'lock', options);
           if (!result.ok) {
             failed = true;
             failure = result.error;
           }
         }
-        if (settings.widget) {
+        // updateWidget stores the tasks the screensaver reads, so it runs
+        // for the screensaver toggle too, not only the widget toggle.
+        if (settings.widget || (settings.screensaver && !settings.wallpaper)) {
           const result = await updateWidget(tasks, options);
           if (!result.ok && !failed) {
             failed = true;
@@ -944,7 +1116,72 @@ export default function App() {
     };
     // t.boxes is derived from lang; re-arm on the inputs that change output.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, settings.wallpaper, settings.widget, lang, authState, nativeAvailable]);
+  }, [tasks, settings.wallpaper, settings.widget, settings.screensaver, lang, authState, nativeAvailable]);
+
+  // Realtime sync while signed in with Lifetime: SSE stream for instant
+  // laptop -> phone updates, a 60s poll as fallback (covers stream
+  // failure, background suspension, and a backend without the stream
+  // endpoint yet), and a pull on foreground. Cleanup on logout/paywall
+  // closes the stream and stops the poll. Remote changes land via
+  // applyRemoteTasks -> setTasks, which re-triggers the native
+  // wallpaper/widget/screensaver effect above.
+  useEffect(() => {
+    if (authState !== 'ready' || !isLifetime(user)) return;
+    const token = tokenRef.current;
+    if (!token) return;
+    const stream = subscribeTasksStream({
+      url: `${API_URL}/api/tasks/stream?token=${encodeURIComponent(token)}`,
+      token,
+      onUnauthorized: () => {
+        void logout();
+      },
+      onEvent: (event) => {
+        if (event.type !== 'ready' && event.type !== 'tasks-updated') return;
+        const data =
+          event.data && typeof event.data === 'object'
+            ? (event.data as Record<string, unknown>)
+            : {};
+        const stamp = parseStamp(data.updatedAt);
+        if (
+          event.type === 'tasks-updated' &&
+          typeof data.originDeviceId === 'string' &&
+          data.originDeviceId === deviceIdRef.current
+        ) {
+          // Our own change echoed back: just note the server stamp.
+          if (stamp > lastRemoteUpdatedAtRef.current) {
+            lastRemoteUpdatedAtRef.current = stamp;
+            persistSyncMeta();
+          }
+          return;
+        }
+        void (async () => {
+          const pulled = await pullTasks(token, stamp);
+          if (!pulled && tokenRef.current === token && Array.isArray(data.tasks)) {
+            // GET failed but the event carried the list: apply it with
+            // the same last-write-wins rules instead of waiting for poll.
+            const remote = data.tasks
+              .map(normalizeTask)
+              .filter((task: Task | null): task is Task => task !== null);
+            applyRemoteTasks(remote, stamp);
+            syncReadyRef.current = true;
+          }
+        })();
+      },
+    });
+    const poll = setInterval(() => {
+      void pullTasks(token);
+    }, 60_000);
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void pullTasks(token);
+    });
+    return () => {
+      stream.close();
+      clearInterval(poll);
+      appStateSub.remove();
+    };
+    // Helpers read refs; subscribe per session (authState/user), not per task.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authState, user]);
 
   const handleAuthResponse = async (
     status: number,
@@ -1175,6 +1412,42 @@ export default function App() {
 
   const flip = (key: keyof SettingsState) =>
     setSettings((v) => ({ ...v, [key]: !v[key] }));
+
+  /**
+   * Android cannot enable a screensaver for the user, so turning the
+   * toggle on (or tapping the button) opens the system screen saver
+   * settings and tells the user to pick YoloDay there. In Expo Go the
+   * native module is absent and the honest fallback message shows instead.
+   */
+  const openScreensaver = async () => {
+    setScreensaverHint(true);
+    if (Platform.OS === 'android') {
+      ToastAndroid.show(t.selectScreensaver, ToastAndroid.LONG);
+    }
+    const result = await openScreensaverSettings();
+    if (result.ok) {
+      setNativeStatus(null);
+    } else {
+      setNativeStatus({
+        kind: 'failed',
+        message:
+          result.code === 'unavailable'
+            ? t.nativeUnavailable
+            : `${t.screensaverSettingsFailed}${result.error ? ` ${result.error}` : ''}`,
+      });
+    }
+  };
+
+  const toggleScreensaver = () => {
+    const turningOn = !settings.screensaver;
+    setSettings((v) => ({ ...v, screensaver: turningOn }));
+    if (turningOn) {
+      void openScreensaver();
+    } else {
+      // Turning off never opens system settings.
+      setScreensaverHint(false);
+    }
+  };
 
   const applyWallpaper = async (target: WallpaperTarget) => {
     if (nativeBusy !== null) return;
@@ -1760,8 +2033,11 @@ export default function App() {
           <Section label={t.lockScreen} styles={styles}>
             <Row styles={styles} title={t.wallpaper} right={<Toggle styles={styles} on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
             <Row styles={styles} title={t.widget} right={<Toggle styles={styles} on={settings.widget} onPress={() => flip('widget')} />} />
-            <Row styles={styles} title={t.screensaver} right={<Toggle styles={styles} on={settings.screensaver} onPress={() => flip('screensaver')} />} />
+            <Row styles={styles} title={t.screensaver} right={<Toggle styles={styles} on={settings.screensaver} onPress={toggleScreensaver} />} />
             <View style={styles.nativeActions}>
+              {screensaverHint ? (
+                <Text style={styles.screensaverHint}>{t.selectScreensaver}</Text>
+              ) : null}
               <Pressable
                 onPress={() => void applyWallpaper('lock')}
                 disabled={!nativeAvailable || nativeBusy !== null}
@@ -1786,6 +2062,16 @@ export default function App() {
                   {nativeBusy === 'both' ? t.pleaseWait : t.setHomeLock}
                 </Text>
               </Pressable>
+              <Pressable
+                onPress={() => void openScreensaver()}
+                disabled={!nativeAvailable}
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  (pressed || !nativeAvailable) && styles.pressed,
+                ]}
+              >
+                <Text style={styles.secondaryBtnText}>{t.openScreensaverSettings}</Text>
+              </Pressable>
               {nativeStatus ? (
                 <Text
                   style={
@@ -1794,9 +2080,10 @@ export default function App() {
                       : styles.nativeStatus
                   }
                 >
-                  {nativeStatus.kind === 'updated'
-                    ? t.wallpaperUpdated
-                    : `${t.wallpaperFailed}${nativeStatus.detail ? ` ${nativeStatus.detail}` : ''}`}
+                  {nativeStatus.message ??
+                    (nativeStatus.kind === 'updated'
+                      ? t.wallpaperUpdated
+                      : `${t.wallpaperFailed}${nativeStatus.detail ? ` ${nativeStatus.detail}` : ''}`)}
                 </Text>
               ) : null}
               {!nativeAvailable ? (
@@ -2069,6 +2356,11 @@ function makeStyles(c: Palette) {
     },
     sectionNote: { fontSize: 13, lineHeight: 18, color: c.faint, marginHorizontal: 4, marginTop: -6 },
     nativeActions: { paddingVertical: 14, gap: 10 },
+    screensaverHint: {
+      fontSize: 14, lineHeight: 19, fontWeight: '600', color: c.text,
+      borderWidth: 1, borderColor: c.yellow, borderRadius: 12,
+      paddingHorizontal: 12, paddingVertical: 10,
+    },
     nativeStatus: { fontSize: 13, lineHeight: 18, color: c.muted },
     nativeStatusError: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 15 },

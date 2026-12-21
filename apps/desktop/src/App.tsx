@@ -9,10 +9,13 @@ import {
   WEB_URL,
   api,
   isLifetime,
+  parseTasksSnapshot,
   storage,
   type Box,
+  type TasksSnapshot,
 } from './api';
 import { openExternal } from './external';
+import { setWallpaper } from './wallpaper';
 
 type View = 'today' | 'sync' | 'settings';
 type Phase = 'loading' | 'login' | 'paywall' | 'ready';
@@ -49,6 +52,13 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState('');
   const [deviceConflict, setDeviceConflict] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Desktop wallpaper (Settings). Persisted per install; auto-updates below.
+  const [wallpaperOn, setWallpaperOn] = useState(
+    () => localStorage.getItem('yoloday.wallpaper') === '1',
+  );
+  const [wallpaperStatus, setWallpaperStatus] = useState('');
+  const [wallpaperError, setWallpaperError] = useState(false);
+  const [wallpaperBusy, setWallpaperBusy] = useState(false);
 
   // Login form state: sign-in, create-account, verification-code, and
   // forgot-password are separate screens linked to each other (no tabs).
@@ -75,10 +85,31 @@ export default function App() {
   const bootstrapped = useRef(false);
   const sessionStartedFor = useRef<string | null>(null);
   const hydrated = useRef(false);
-  const suppressPush = useRef(false);
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+
+  // --- Realtime sync state ---------------------------------------------------
+  // Server timestamp of the newest task state we applied or pushed; remote
+  // states at or before it are stale/echoes and ignored (last-write-wins).
+  const lastRemoteUpdatedAt = useRef<number | null>(storage.getTasksUpdatedAt());
+  // Signature of a remote state we just applied, so the tasks effect does
+  // not push it straight back. Signature-based (not a boolean) so a local
+  // edit landing before the effect runs is still treated as a local edit.
+  const remoteApplySignature = useRef<string | null>(null);
+  const lastTasksSignature = useRef(JSON.stringify(tasks));
+  // Unsynced local edits exist. While dirty, remote states are deferred
+  // (never clobber offline edits); the pending push is the later write.
+  const dirty = useRef(false);
+  const localEditVersion = useRef(0);
+  const pushInFlight = useRef(false);
+  const pullInFlight = useRef<Promise<void> | null>(null);
+  const pullQueued = useRef(false);
+  const pendingRemote = useRef(false);
 
   const logout = useCallback(() => {
     pollGeneration.current += 1;
@@ -93,9 +124,143 @@ export default function App() {
     setDeviceConflict(false);
     hydrated.current = false;
     sessionStartedFor.current = null;
+    // Realtime/poll effects clean up on phase/token change; reset their
+    // bookkeeping so the next account starts clean.
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    dirty.current = false;
+    pendingRemote.current = false;
+    remoteApplySignature.current = null;
+    lastRemoteUpdatedAt.current = null;
     setSyncStatus('');
     setPhase('login');
   }, []);
+
+  const recordUpdatedAt = useCallback((updatedAt: number | null) => {
+    if (updatedAt == null) return;
+    if (lastRemoteUpdatedAt.current == null || updatedAt > lastRemoteUpdatedAt.current) {
+      lastRemoteUpdatedAt.current = updatedAt;
+      storage.setTasksUpdatedAt(updatedAt);
+    }
+  }, []);
+
+  // Apply a remote task state to the UI. Returns false when it was stale,
+  // metadata-only, or deferred because local edits are still unsynced.
+  const applySnapshot = useCallback(
+    (snapshot: TasksSnapshot): boolean => {
+      if (!snapshot.tasksIncluded) return false;
+      if (
+        snapshot.updatedAt != null &&
+        lastRemoteUpdatedAt.current != null &&
+        snapshot.updatedAt <= lastRemoteUpdatedAt.current
+      ) {
+        return false; // stale, or our own push echoed back
+      }
+      if (dirty.current) {
+        pendingRemote.current = true;
+        return false;
+      }
+      recordUpdatedAt(snapshot.updatedAt);
+      const signature = JSON.stringify(snapshot.tasks);
+      if (signature === JSON.stringify(tasksRef.current)) {
+        setSyncStatus('Synced');
+        return true;
+      }
+      remoteApplySignature.current = signature;
+      storage.setTasks(snapshot.tasks);
+      setTasks(snapshot.tasks);
+      setSyncStatus('Synced');
+      return true;
+    },
+    [recordUpdatedAt],
+  );
+
+  // Pull the canonical state and apply it if newer. Concurrent calls
+  // coalesce into one in-flight request plus at most one rerun.
+  const pullAndApply = useCallback(async (): Promise<void> => {
+    if (pullInFlight.current) {
+      pullQueued.current = true;
+      return pullInFlight.current;
+    }
+    const run = (async () => {
+      do {
+        pullQueued.current = false;
+        const currentToken = tokenRef.current;
+        if (!currentToken || phaseRef.current !== 'ready' || !hydrated.current) return;
+        try {
+          const snapshot = await api.pullTasksSnapshot(currentToken);
+          if (tokenRef.current !== currentToken) return; // logged out mid-pull
+          if (
+            snapshot.tasks.length === 0 &&
+            tasksRef.current.length > 0 &&
+            lastRemoteUpdatedAt.current == null &&
+            !dirty.current
+          ) {
+            // Never synced from this install and the server is empty: seed
+            // it with local tasks instead of wiping them (first sync, or
+            // the initial pull happened offline).
+            dirty.current = true;
+            await pushNowRef.current();
+          } else {
+            applySnapshot(snapshot);
+            if (!dirty.current) setSyncStatus('Synced');
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            logout();
+            return;
+          }
+          if (!dirty.current) setSyncStatus('Offline — saved on this device');
+        }
+      } while (pullQueued.current);
+    })();
+    pullInFlight.current = run;
+    try {
+      await run;
+    } finally {
+      if (pullInFlight.current === run) pullInFlight.current = null;
+    }
+  }, [applySnapshot, logout]);
+
+  // Push local tasks (tagged with this device id so the realtime echo can
+  // be ignored). Loops while edits land during a push; failures keep the
+  // dirty flag so the fallback poll retries.
+  const pushNow = useCallback(async (): Promise<boolean> => {
+    const currentToken = tokenRef.current;
+    if (!currentToken || phaseRef.current !== 'ready') return false;
+    if (!dirty.current) return true;
+    if (pushInFlight.current) {
+      return false;
+    }
+    pushInFlight.current = true;
+    try {
+      while (dirty.current) {
+        const versionAtStart = localEditVersion.current;
+        const snapshot = await api.pushTasks(currentToken, tasksRef.current);
+        if (tokenRef.current !== currentToken) return false; // logged out mid-push
+        recordUpdatedAt(snapshot.updatedAt);
+        if (localEditVersion.current === versionAtStart) dirty.current = false;
+      }
+      setSyncStatus('Synced');
+      if (pendingRemote.current) {
+        pendingRemote.current = false;
+        void pullAndApply();
+      }
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        logout();
+      } else {
+        setSyncStatus('Offline — saved on this device');
+      }
+      return false;
+    } finally {
+      pushInFlight.current = false;
+    }
+  }, [logout, pullAndApply, recordUpdatedAt]);
+
+  // pullAndApply seeds via pushNow; a ref breaks the circular dependency.
+  const pushNowRef = useRef(pushNow);
+  pushNowRef.current = pushNow;
 
   const enterWithUser = useCallback((nextUser: User | null) => {
     setUser(nextUser);
@@ -181,54 +346,210 @@ export default function App() {
       }
 
       try {
-        const remote = await api.pullTasks(token);
-        if (remote.length > 0) {
-          suppressPush.current = true;
-          setTasks(remote);
-          storage.setTasks(remote);
+        const snapshot = await api.pullTasksSnapshot(token);
+        const lastKnown = lastRemoteUpdatedAt.current;
+        if (
+          snapshot.tasks.length > 0 ||
+          (snapshot.updatedAt != null && lastKnown != null && snapshot.updatedAt > lastKnown)
+        ) {
+          // Server state wins, including an empty list when it is newer
+          // than what we last synced (deletions from another device).
+          applySnapshot(snapshot);
         } else if (tasksRef.current.length > 0) {
           // First sync from this device: seed the server with local tasks.
-          await api.pushTasks(token, tasksRef.current);
+          dirty.current = true;
+          await pushNow();
+        } else {
+          recordUpdatedAt(snapshot.updatedAt);
         }
-        setSyncStatus('Synced');
+        if (!dirty.current) setSyncStatus('Synced');
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           logout();
           return;
         }
+        // Offline: local tasks stay; the fallback poll pulls/seeds later.
         setSyncStatus('Offline — saved on this device');
       } finally {
-        hydrated.current = true;
+        if (tokenRef.current === token) {
+          hydrated.current = true;
+          // Edits made while the initial pull was in flight still need pushing.
+          if (dirty.current) void pushNow();
+        }
       }
     })();
-  }, [phase, token, logout]);
+  }, [phase, token, logout, applySnapshot, pushNow, recordUpdatedAt]);
 
   // --- Persist locally + debounced push -------------------------------------
   useEffect(() => {
     storage.setTasks(tasks);
-    if (phase !== 'ready' || !token || !hydrated.current) return;
-    if (suppressPush.current) {
-      suppressPush.current = false;
+    const signature = JSON.stringify(tasks);
+    if (remoteApplySignature.current !== null && signature === remoteApplySignature.current) {
+      // This change came from the server; do not push it back.
+      remoteApplySignature.current = null;
+      lastTasksSignature.current = signature;
       return;
     }
-    if (pushTimer.current) clearTimeout(pushTimer.current);
+    remoteApplySignature.current = null;
+    if (signature === lastTasksSignature.current) return; // phase/token rerun
+    lastTasksSignature.current = signature;
+    localEditVersion.current += 1;
+    dirty.current = true;
+    if (phase !== 'ready' || !token || !hydrated.current) return;
     setSyncStatus('Saving…');
-    pushTimer.current = setTimeout(async () => {
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    pushTimer.current = setTimeout(() => {
+      void pushNow();
+    }, 800);
+    // No cleanup clearing the timer: a phase/token rerun must not drop a
+    // pending push. pushNow itself no-ops when logged out or already synced.
+  }, [tasks, phase, token, pushNow]);
+
+  // --- Realtime sync: SSE stream + 60s fallback poll -------------------------
+  // Runs only while logged in and entitled (phase 'ready'). Cleanup closes
+  // the stream on logout/entitlement loss/unmount, so StrictMode effect
+  // cycles and token changes never leave duplicate connections.
+  useEffect(() => {
+    if (phase !== 'ready' || !token) return;
+    const ownDeviceId = storage.getDeviceId();
+    let closed = false;
+    let source: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const scheduleReconnect = () => {
+      if (closed || reconnectTimer) return;
+      // Exponential backoff with jitter, capped at 30s. Manual control
+      // (instead of EventSource's fixed-interval auto-retry) also covers
+      // HTTP errors like 401/404, where the browser gives up permanently;
+      // the fallback poll's 401 handling logs out if the token is dead.
+      const delay = Math.min(30_000, 1_000 * 2 ** attempt) + Math.random() * 500;
+      attempt += 1;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, delay);
+    };
+
+    const connect = () => {
+      if (closed || source) return;
+      let stream: EventSource;
       try {
-        await api.pushTasks(token, tasksRef.current);
-        setSyncStatus('Synced');
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          logout();
+        stream = new EventSource(api.tasksStreamUrl(token));
+      } catch {
+        scheduleReconnect();
+        return;
+      }
+      source = stream;
+      stream.onopen = () => {
+        attempt = 0;
+      };
+      stream.addEventListener('ready', () => {
+        attempt = 0;
+        // Catch up on anything missed while disconnected. The initial
+        // pull covers the first connect, so only pull once hydrated.
+        if (hydrated.current) void pullAndApply();
+      });
+      stream.addEventListener('tasks-updated', (event) => {
+        // The initial pull fetches the canonical state; applying events
+        // before it finishes could wipe first-sync local tasks.
+        if (!hydrated.current) return;
+        let payload: unknown = null;
+        try {
+          payload = JSON.parse((event as MessageEvent).data);
+        } catch {
+          payload = null;
+        }
+        const snapshot = parseTasksSnapshot(payload);
+        if (snapshot?.originDeviceId && snapshot.originDeviceId === ownDeviceId) {
+          recordUpdatedAt(snapshot.updatedAt); // our own echo; just learn its timestamp
           return;
         }
-        setSyncStatus('Offline — saved on this device');
-      }
-    }, 800);
-    return () => {
-      if (pushTimer.current) clearTimeout(pushTimer.current);
+        if (
+          snapshot?.updatedAt != null &&
+          lastRemoteUpdatedAt.current != null &&
+          snapshot.updatedAt <= lastRemoteUpdatedAt.current
+        ) {
+          return; // stale event
+        }
+        if (snapshot?.tasksIncluded) {
+          applySnapshot(snapshot);
+        } else if (hydrated.current) {
+          void pullAndApply();
+        }
+      });
+      stream.onerror = () => {
+        if (source === stream) source = null;
+        stream.close();
+        scheduleReconnect();
+      };
     };
-  }, [tasks, phase, token, logout]);
+    connect();
+
+    const syncNow = () => {
+      if (!hydrated.current) return;
+      if (dirty.current) void pushNow();
+      else void pullAndApply();
+    };
+    const pollTimer = setInterval(syncNow, 60_000);
+    const onOnline = () => {
+      syncNow();
+      if (!source && !reconnectTimer) connect();
+    };
+    window.addEventListener('online', onOnline);
+
+    return () => {
+      closed = true;
+      clearInterval(pollTimer);
+      window.removeEventListener('online', onOnline);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (source) {
+        source.close();
+        source = null;
+      }
+    };
+  }, [phase, token, applySnapshot, pullAndApply, pushNow, recordUpdatedAt]);
+
+  // --- Desktop wallpaper -----------------------------------------------------
+  // One path for the manual button and auto-updates. Reads tasksRef so a
+  // debounced auto-update always renders the newest tasks.
+  const applyWallpaper = useCallback(async () => {
+    setWallpaperBusy(true);
+    try {
+      const result = await setWallpaper(tasksRef.current);
+      setWallpaperError(false);
+      setWallpaperStatus(`Wallpaper updated (${result.method}).`);
+    } catch (err) {
+      setWallpaperError(true);
+      setWallpaperStatus(
+        err instanceof Error ? err.message : 'Could not set the wallpaper.',
+      );
+    } finally {
+      setWallpaperBusy(false);
+    }
+  }, []);
+
+  const toggleWallpaper = (on: boolean) => {
+    setWallpaperOn(on);
+    localStorage.setItem('yoloday.wallpaper', on ? '1' : '0');
+    if (!on) {
+      setWallpaperError(false);
+      setWallpaperStatus('Auto-update off. The current wallpaper stays.');
+    }
+    // Turning on is handled by the effect below (wallpaperOn is a dep).
+  };
+
+  // Auto-update, debounced: `tasks` changes on local edits AND when a
+  // realtime/poll snapshot is applied, so both paths refresh the wallpaper.
+  // Also fires once when the app becomes ready / the toggle turns on, which
+  // refreshes the date and any tasks synced while the app was closed.
+  useEffect(() => {
+    if (!wallpaperOn || phase !== 'ready') return;
+    const timer = setTimeout(() => {
+      void applyWallpaper();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [tasks, wallpaperOn, phase, applyWallpaper]);
 
   // --- Auth actions ----------------------------------------------------------
   const providerLabel = (provider: Provider) => (provider === 'google' ? 'Google' : 'GitHub');
@@ -929,6 +1250,33 @@ export default function App() {
               <button className="connect" onClick={logout}>
                 Log out
               </button>
+            </section>
+            <section className="card settings-card">
+              <h2>Desktop wallpaper</h2>
+              <p className="muted small">
+                Today's open tasks on your desktop background. Updates when
+                tasks change, including from your phone.
+              </p>
+              <label className="wallpaper-toggle">
+                <input
+                  type="checkbox"
+                  checked={wallpaperOn}
+                  onChange={(e) => toggleWallpaper(e.target.checked)}
+                />
+                <span>Keep wallpaper updated</span>
+              </label>
+              <button
+                className="connect"
+                onClick={() => void applyWallpaper()}
+                disabled={wallpaperBusy}
+              >
+                {wallpaperBusy ? 'Setting…' : 'Set wallpaper now'}
+              </button>
+              {wallpaperStatus && (
+                <p className={wallpaperError ? 'gate-error' : 'muted small'}>
+                  {wallpaperStatus}
+                </p>
+              )}
             </section>
             <section className="card">
               <h2>YoloDay Desktop</h2>
