@@ -5761,13 +5761,13 @@ export default function App() {
         accessibilityState={{ expanded: notesSectionOpen }}
         style={({ pressed }) => [styles.explorerHeader, pressed && styles.ghostPressed]}
       >
+        <Text style={styles.explorerLabel}>{t.notes}</Text>
+        <Text style={styles.explorerCount}>{sortedNotes.length}</Text>
         <Text
           style={[styles.explorerChevron, notesSectionOpen && styles.explorerChevronOpen]}
         >
           ›
         </Text>
-        <Text style={styles.explorerLabel}>{t.notes}</Text>
-        <Text style={styles.explorerCount}>{sortedNotes.length}</Text>
       </Pressable>
       {notesSectionOpen ? (
         <View style={styles.explorerBody}>
@@ -5815,20 +5815,20 @@ export default function App() {
         accessibilityState={{ expanded: tagsSectionOpen }}
         style={({ pressed }) => [styles.explorerHeader, pressed && styles.ghostPressed]}
       >
+        <Text style={styles.explorerLabel}>{t.tags}</Text>
+        <Text style={styles.explorerCount}>{filterTagNames.length}</Text>
         <Text
           style={[styles.explorerChevron, tagsSectionOpen && styles.explorerChevronOpen]}
         >
           ›
         </Text>
-        <Text style={styles.explorerLabel}>{t.tags}</Text>
-        <Text style={styles.explorerCount}>{filterTagNames.length}</Text>
       </Pressable>
       {tagsSectionOpen ? (
         <View style={styles.explorerBody}>
           {filterTagNames.length === 0 ? (
             <Text style={styles.explorerEmpty}>{t.noTags}</Text>
           ) : (
-            filterTagNames.slice(0, 8).map((name) => {
+            filterTagNames.slice(0, 5).map((name) => {
               const selected = tagFilter === name;
               return (
                 <Pressable
@@ -5857,7 +5857,7 @@ export default function App() {
               );
             })
           )}
-          {filterTagNames.length > 8 ? (
+          {filterTagNames.length > 5 ? (
             <Pressable
               onPress={() => setPage('tags')}
               style={({ pressed }) => [styles.explorerRow, pressed && styles.rowPressed]}

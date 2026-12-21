@@ -1174,11 +1174,8 @@ select:disabled { opacity: 0.55; cursor: default; }
 .screensaver-task-done .screensaver-task-time { color: var(--muted); opacity: 0.7; }
 
 /* Sidebar tree (VSCode-style experiment): Notes/Tags expand to children.
-   Chevron column is shared by every row (spacer on plain rows) so the
-   nav icons stay aligned; children sit behind a faint guide line. */
-.nav { padding-left: 2px; }
-/* 12px + the nav row's 8px gap = the 20px chevron column. */
-.nav-chevron-spacer { width: 12px; flex-shrink: 0; }
+   Expand chevron sits at the right edge of its row; children sit behind
+   a faint guide line. */
 .nav-row { display: flex; align-items: center; border-radius: 6px; }
 .nav-row:hover { background: var(--hover); }
 .nav-row-active { background: var(--active); }

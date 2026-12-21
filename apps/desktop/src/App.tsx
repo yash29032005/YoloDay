@@ -3869,16 +3869,18 @@ export default function App() {
           <p className="side-section">Workspace</p>
           <button type="button" aria-current={view === 'today' ? 'page' : undefined}
             className={view === 'today' ? 'nav active' : 'nav'} onClick={openToday}>
-            <span className="nav-chevron-spacer" aria-hidden="true" />
             <NavIcon view="today" /><span className="nav-label">Today</span>
           </button>
           <button type="button" aria-current={view === 'calendar' ? 'page' : undefined}
             className={view === 'calendar' ? 'nav active' : 'nav'} onClick={openCalendar}>
-            <span className="nav-chevron-spacer" aria-hidden="true" />
             <NavIcon view="calendar" /><span className="nav-label">Calendar</span>
           </button>
           <div className="nav-group">
             <div className={view === 'notes' ? 'nav-row nav-row-active' : 'nav-row'}>
+              <button type="button" aria-current={view === 'notes' ? 'page' : undefined}
+                className={view === 'notes' ? 'nav active' : 'nav'} onClick={openNotes}>
+                <NavIcon view="notes" /><span className="nav-label">Notes</span>
+              </button>
               <button type="button" className="nav-chevron"
                 aria-expanded={sideExpanded.notes}
                 aria-label={sideExpanded.notes ? 'Collapse notes' : 'Expand notes'}
@@ -3888,10 +3890,6 @@ export default function App() {
                   aria-hidden="true">
                   <ChevronIcon />
                 </span>
-              </button>
-              <button type="button" aria-current={view === 'notes' ? 'page' : undefined}
-                className={view === 'notes' ? 'nav active' : 'nav'} onClick={openNotes}>
-                <NavIcon view="notes" /><span className="nav-label">Notes</span>
               </button>
             </div>
             {sideExpanded.notes && (
@@ -3904,7 +3902,7 @@ export default function App() {
                   </button>
                 ) : (
                   <>
-                    {sortNotes(notes).slice(0, 8).map((note) => (
+                    {sortNotes(notes).slice(0, 5).map((note) => (
                       <button key={note.id} type="button"
                         className={noteEditor?.note?.id === note.id
                           ? 'side-child side-child-active' : 'side-child'}
@@ -3916,7 +3914,7 @@ export default function App() {
                         <span className="side-child-label">{note.title || 'Untitled'}</span>
                       </button>
                     ))}
-                    {notes.length > 8 && (
+                    {notes.length > 5 && (
                       <button type="button" className="side-child side-child-more"
                         onClick={openNotes}>
                         <span className="side-child-spacer" aria-hidden="true" />
@@ -3931,6 +3929,10 @@ export default function App() {
           </div>
           <div className="nav-group">
             <div className={view === 'tags' ? 'nav-row nav-row-active' : 'nav-row'}>
+              <button type="button" aria-current={view === 'tags' ? 'page' : undefined}
+                className={view === 'tags' ? 'nav active' : 'nav'} onClick={openTags}>
+                <NavIcon view="tags" /><span className="nav-label">Tags</span>
+              </button>
               <button type="button" className="nav-chevron"
                 aria-expanded={sideExpanded.tags}
                 aria-label={sideExpanded.tags ? 'Collapse tags' : 'Expand tags'}
@@ -3940,10 +3942,6 @@ export default function App() {
                   aria-hidden="true">
                   <ChevronIcon />
                 </span>
-              </button>
-              <button type="button" aria-current={view === 'tags' ? 'page' : undefined}
-                className={view === 'tags' ? 'nav active' : 'nav'} onClick={openTags}>
-                <NavIcon view="tags" /><span className="nav-label">Tags</span>
               </button>
             </div>
             {sideExpanded.tags && (
@@ -3956,7 +3954,7 @@ export default function App() {
                   </button>
                 ) : (
                   <>
-                    {allTagNames.slice(0, 8).map((name) => (
+                    {allTagNames.slice(0, 5).map((name) => (
                       <button key={name} type="button"
                         className={tagFilter === name
                           ? 'side-child side-child-active' : 'side-child'}
@@ -3969,7 +3967,7 @@ export default function App() {
                         <span className="side-child-count">{tagCounts.get(name) ?? 0}</span>
                       </button>
                     ))}
-                    {allTagNames.length > 8 && (
+                    {allTagNames.length > 5 && (
                       <button type="button" className="side-child side-child-more"
                         onClick={() => { setTagFilter(null); openTags(); }}>
                         <span className="side-child-spacer" aria-hidden="true" />
@@ -3986,7 +3984,6 @@ export default function App() {
           <button type="button" aria-current={view === 'settings' ? 'page' : undefined}
             className={view === 'settings' ? 'nav active' : 'nav'}
             onClick={() => { setSelectedIntegration(null); setProfileOpen(false); setView('settings'); }}>
-            <span className="nav-chevron-spacer" aria-hidden="true" />
             <NavIcon view="settings" /><span className="nav-label">Settings</span>
           </button>
         </nav>
