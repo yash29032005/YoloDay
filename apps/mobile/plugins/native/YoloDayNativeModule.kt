@@ -13,6 +13,7 @@ import android.graphics.Typeface
 import android.content.ActivityNotFoundException
 import android.os.Build
 import android.provider.Settings
+import android.text.TextPaint
 import android.text.TextUtils
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -342,8 +343,8 @@ class YoloDayNativeModule(
         return bitmap
     }
 
-    private fun textPaint(sizePx: Float, color: Int, bold: Boolean): Paint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private fun textPaint(sizePx: Float, color: Int, bold: Boolean): TextPaint =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = sizePx
             this.color = color
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -354,6 +355,6 @@ class YoloDayNativeModule(
         return metrics.descent - metrics.ascent
     }
 
-    private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String =
+    private fun ellipsize(text: String, paint: TextPaint, maxWidth: Float): String =
         TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
 }
