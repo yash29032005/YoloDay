@@ -123,8 +123,11 @@ class YoloDaySyncWorker(
         val pinnedNote =
             if (pinnedExtra.fetched) pinnedExtra.value else storedDay.pinnedNote
 
-        // Rebuild the exact payload JS would write (incl. today's date
-        // label, so midnight rollover re-renders even with no task change).
+        // Rebuild the exact payload JS would write (today's open tasks
+        // as {title, tags}, incl. today's date label, so midnight
+        // rollover re-renders even with no task change). Server tasks
+        // dated other days — or undated/malformed ones — are excluded
+        // by buildPayloadJson/openToday, never promoted to today.
         val payload = YoloDayTasks.buildPayloadJson(
             day.tasks,
             config,
@@ -163,7 +166,11 @@ class YoloDaySyncWorker(
                 Log.w(TAG, "Background wallpaper update failed: ${e.message}")
             }
         }
-        Log.i(TAG, "Background sync applied (stamp=$stampMs)")
+        Log.i(
+            TAG,
+            "Background sync applied (stamp=$stampMs, " +
+                "openToday=${YoloDayTasks.openCount(day.tasks)})",
+        )
         return Result.success()
     }
 

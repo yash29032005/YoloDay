@@ -35,12 +35,16 @@ import com.facebook.react.bridge.ReactMethod
  *     // Asks the launcher to pin the widget (API 26+); false if unsupported.
  *
  * tasksJson is a JSON string, as built by src/native.ts:
- *   { dateLabel: string, date: 'YYYY-MM-DD', tasks: string[],
+ *   { dateLabel: string, date: 'YYYY-MM-DD',
+ *     tasks: [{ title: string, tags: string[] }],
  *     countdownLabel?: string, pinnedNote?: string }
  * with today's open tasks only, one flat list (no box headings), plus the
- * optional countdown/pinned-note lock lines when present.
- * A plain array of { id, title, done, date, tags, createdAt } task
- * objects is also accepted, as is the legacy boxes payload (flattened).
+ * optional countdown/pinned-note lock lines when present. Bare title
+ * strings are still accepted. A plain array of
+ * { id, title, done, date, tags, createdAt } task objects is also
+ * accepted; undated tasks never count as today, and a legacy boxes
+ * payload only renders when stamped with today's date (see
+ * YoloDayTasks.parseDay).
  * Every call also stores the tasks so the widget and screensaver stay in sync.
  */
 class YoloDayNativeModule(

@@ -17,25 +17,40 @@ import java.util.Locale
  *
  * Task model (shared with JS/backend): {id, title, done, date:'YYYY-MM-DD',
  * tags:[...], createdAt, source?, externalId?}. The lock surfaces show one
- * flat list — today's open tasks, oldest first — with no box/tag headings.
+ * flat list — today's open tasks, oldest first, tags inline after the
+ * title — with no box/tag headings.
  *
  * Payloads accepted:
- *   Primary (src/native.ts):
+ *   Primary (src/native.ts, and buildPayloadJson below):
  *     {"dateLabel":"Monday, 21 December","date":"2026-12-21",
- *      "tasks":["Review PRs", ...],            // today's open titles only
+ *      "tasks":[{"title":"Review PRs","tags":["work"]}, ...],
  *      "countdownLabel":"Exam · 12 days left", // optional lock extras;
  *      "pinnedNote":"Call the bank"}           // absent = no extra lines
+ *     Today's open tasks only; entries inherit the payload `date` stamp.
+ *     Bare title strings (older JS) are still accepted the same way.
  *   Server shape (YoloDaySyncWorker pull):
  *     {"tasks":[{"id":"1","title":"Review PRs","done":false,
  *                "date":"2026-12-21","tags":["work"],"createdAt":...}, ...],
  *      "updatedAt": ...}
- *     or a bare array of the same objects. Legacy objects with a `box`
- *     (now/important/later/someday) and no `date` migrate to today.
+ *     or a bare array of the same objects.
  *   Legacy stored payload (older builds):
  *     {"dateLabel":..., "boxes":[{"name":"Now","tasks":[...]}, ...]}
- *     Flattened in box order; headings are dropped.
+ *     Flattened in box order (headings dropped) ONLY when the payload
+ *     carries a `date` stamp of today; see parseDay for why an undated
+ *     boxes payload reads as stale/empty instead.
  * Extra fields are ignored. `title` may also be sent as `text`;
  * `done` may also be sent as `completed`.
+ *
+ * Today-only rule (the "+33 lifetime tasks" bug): a task counts as
+ * today's only when its date is exactly today (local). Undated or
+ * invalid-dated tasks NEVER count as today. That is safe because both
+ * current writers always date their tasks: the API migrates legacy
+ * {box, no date} tasks on read (box -> tag, missing date -> today in
+ * the user's timezone) and JS does the same on read, so a genuinely
+ * legacy task arrives here already dated today. An undated task
+ * reaching native code is therefore stale/malformed data, and the old
+ * "undated = today" rule turned a stored lifetime list into today's
+ * list (and its overflow into "+33 more").
  */
 object YoloDayTasks {
 
@@ -43,10 +58,16 @@ object YoloDayTasks {
         val id: String,
         val title: String,
         val done: Boolean,
-        /** 'YYYY-MM-DD', or null when a legacy task carried no date (= today). */
+        /**
+         * 'YYYY-MM-DD', or null when the task carried no usable date.
+         * Null is NOT today: undated tasks are excluded from every lock
+         * surface (see the today-only rule above).
+         */
         val date: String?,
-        /** Epoch ms; 0 when unknown. Sort key for the day list. */
+        /** Epoch ms; payload index when unknown. Sort key for the day list. */
         val createdAt: Long,
+        /** Normalized tag names (no leading '#'), in payload order. */
+        val tags: List<String> = emptyList(),
     )
 
     const val PREFS_NAME = "yoloday_native"
@@ -86,20 +107,40 @@ object YoloDayTasks {
             val dateLabel = obj.optString("dateLabel").trim().ifBlank { null }
             val countdownLabel = obj.optString("countdownLabel").trim().ifBlank { null }
             val pinnedNote = obj.optString("pinnedNote").trim().ifBlank { null }
+            // Primary payload stamps the day its tasks belong to.
+            val payloadDate = obj.optString("date").trim().ifBlank { null }
             val boxes = obj.optJSONArray("boxes")
             if (boxes != null) {
-                return Day(parseLegacyBoxes(boxes), dateLabel, 0, countdownLabel, pinnedNote)
+                // Legacy boxes were lifetime buckets (Now/Important/
+                // Later/Someday), not a day list, and no current writer
+                // emits them: a boxes payload in prefs is a leftover
+                // from an older build. Flattening it as "today" showed
+                // the whole lifetime list (the "+33" bug) and, with no
+                // date stamp, it never expired. Only a boxes payload
+                // explicitly stamped today is flattened (dated today);
+                // anything else reads as stale/empty until the next
+                // JS/worker sync overwrites it. A pinned note does not
+                // expire, so it survives; the countdown would be wrong.
+                return if (payloadDate != null && payloadDate == todayKey()) {
+                    Day(
+                        parseLegacyBoxes(boxes, payloadDate),
+                        dateLabel, 0, countdownLabel, pinnedNote,
+                    )
+                } else {
+                    Day(emptyList(), dateLabel, 0, null, pinnedNote)
+                }
             }
             val tasksArray = obj.optJSONArray("tasks")
                 ?: throw IllegalArgumentException(
                     "tasksJson object must contain a \"tasks\" array"
                 )
-            // Primary payload stamps the day its titles belong to. A stale
-            // stored payload (yesterday's, read after midnight before the
-            // worker runs) reads as an empty today instead of posing as
-            // today or as "all done".
-            val payloadDate = obj.optString("date").trim().ifBlank { null }
-            if (payloadDate != null && isDateKey(payloadDate) && payloadDate != todayKey()) {
+            // A stale stored primary payload (yesterday's, read after
+            // midnight before the worker runs) reads as an empty today
+            // instead of posing as today or as "all done". An invalid
+            // stamp is just as unprovable, so it is stale too. The
+            // server shape carries no top-level `date` at all; its
+            // tasks are judged by their own dates in parseTaskArray.
+            if (payloadDate != null && payloadDate != todayKey()) {
                 // Stale payload: tasks read as empty and the countdown's
                 // day count would be wrong, but a pinned note does not
                 // expire at midnight, so it survives until the next sync.
@@ -110,7 +151,8 @@ object YoloDayTasks {
                 obj.optInt("doneToday", 0).coerceAtLeast(0)
             } else {
                 // Server shape: count today's done tasks directly.
-                tasks.count { it.done && (it.date == null || it.date == todayKey()) }
+                // Undated done tasks are not today's (today-only rule).
+                tasks.count { it.done && it.date == todayKey() }
             }
             return Day(tasks, dateLabel, doneToday, countdownLabel, pinnedNote)
         }
@@ -119,28 +161,37 @@ object YoloDayTasks {
         } catch (e: Exception) {
             throw IllegalArgumentException("tasksJson is not valid JSON: ${e.message}", e)
         }
-        return Day(parseTaskArray(array, null), null)
+        val tasks = parseTaskArray(array, null)
+        return Day(tasks, null, tasks.count { it.done && it.date == todayKey() })
     }
 
-    /** Legacy {"boxes":[{"name":...,"tasks":["...", ...]}, ...]} -> flat list. */
-    private fun parseLegacyBoxes(boxes: JSONArray): List<Task> {
+    /**
+     * Legacy {"boxes":[{"name":...,"tasks":["...", ...]}, ...]} -> flat
+     * list dated [payloadDate]. Only called for a payload stamped today
+     * (see parseDay); box headings are dropped, not turned into tags.
+     */
+    private fun parseLegacyBoxes(boxes: JSONArray, payloadDate: String): List<Task> {
         val tasks = ArrayList<Task>()
         var order = 0L
         for (i in 0 until boxes.length()) {
             val box = boxes.optJSONObject(i) ?: continue
             val boxTasks = box.optJSONArray("tasks") ?: continue
             for (j in 0 until boxTasks.length()) {
-                val title = when (val entry = boxTasks.opt(j)) {
+                val entry = boxTasks.opt(j)
+                val title = when (entry) {
                     is String -> entry.trim()
                     is JSONObject ->
                         entry.optString("title").ifBlank { entry.optString("text") }.trim()
                     else -> ""
                 }
                 if (title.isEmpty()) continue
-                // The boxes payload contained open tasks only, undated.
+                // The boxes payload contained open tasks only.
                 tasks.add(
-                    Task(id = "legacy-$order", title = title, done = false,
-                        date = null, createdAt = order)
+                    Task(
+                        id = "legacy-$order", title = title, done = false,
+                        date = payloadDate, createdAt = order,
+                        tags = if (entry is JSONObject) parseTags(entry) else emptyList(),
+                    )
                 )
                 order += 1
             }
@@ -153,7 +204,10 @@ object YoloDayTasks {
         for (i in 0 until array.length()) {
             when (val entry = array.opt(i)) {
                 is String -> {
-                    // Primary payload: today's open titles, in display order.
+                    // Older primary payload: today's open titles, in
+                    // display order. Without a payload date stamp the
+                    // title is undated and openToday excludes it, so a
+                    // stale stored list cannot pose as today forever.
                     val title = entry.trim()
                     if (title.isEmpty()) continue
                     tasks.add(
@@ -166,16 +220,38 @@ object YoloDayTasks {
                         .ifBlank { entry.optString("text") }.trim()
                     if (title.isEmpty()) continue
                     val rawDate = entry.optString("date").trim()
+                    val createdAt = parseStampMs(entry.opt("createdAt"))
                     tasks.add(
                         Task(
                             id = entry.optString("id").ifBlank { i.toString() },
                             title = title,
                             done = readBoolean(entry, "done")
                                 ?: readBoolean(entry, "completed") ?: false,
-                            // Legacy box tasks have no date: they belong to
-                            // today (same migration as JS/backend).
-                            date = if (isDateKey(rawDate)) rawDate else null,
-                            createdAt = parseStampMs(entry.opt("createdAt")),
+                            date = when {
+                                // Own valid date always wins (server shape).
+                                isDateKey(rawDate) -> rawDate
+                                // A date is present but unusable (e.g. an
+                                // ISO datetime): the task claims some
+                                // other day we cannot prove is today, so
+                                // it must not count as today.
+                                rawDate.isNotEmpty() -> null
+                                // No date of its own: inherit the payload
+                                // stamp. Primary {title,tags} entries are
+                                // today's list by construction, and the
+                                // stamp was already checked against
+                                // today in parseDay. The server shape has
+                                // no stamp, so a server task missing its
+                                // date stays undated and is excluded —
+                                // current API/JS writers always date
+                                // tasks (legacy box tasks included), so
+                                // missing here means stale/malformed.
+                                else -> payloadDate
+                            },
+                            // Primary entries carry no createdAt; the
+                            // payload index preserves JS display order
+                            // instead of falling back to title sort.
+                            createdAt = if (createdAt != 0L) createdAt else i.toLong(),
+                            tags = parseTags(entry),
                         )
                     )
                 }
@@ -185,8 +261,52 @@ object YoloDayTasks {
         return tasks
     }
 
-    private fun isDateKey(value: String): Boolean =
-        Regex("""\d{4}-\d{2}-\d{2}""").matches(value)
+    /**
+     * Tag names from a task object: `tags:["work", ...]` (primary and
+     * server shapes). A legacy `box`/`category` with no tags migrates to
+     * that one tag, matching JS/backend. Names are trimmed, a leading
+     * '#' is stripped, duplicates (case-insensitive) dropped; display
+     * truncation happens at render time.
+     */
+    private fun parseTags(entry: JSONObject): List<String> {
+        val tags = ArrayList<String>()
+        fun add(raw: String) {
+            val tag = raw.trim().trimStart('#').trim()
+            if (tag.isEmpty()) return
+            if (tags.any { it.equals(tag, ignoreCase = true) }) return
+            if (tags.size < MAX_TAGS) tags.add(tag)
+        }
+        val array = entry.optJSONArray("tags")
+        if (array != null) {
+            for (i in 0 until array.length()) {
+                val value = array.opt(i)
+                if (value is String) add(value)
+            }
+        } else {
+            // Tolerate a single string tag from older/foreign writers.
+            val single = entry.optString("tags").trim()
+            if (single.isNotEmpty()) add(single)
+        }
+        if (tags.isEmpty()) {
+            val legacyBox = entry.optString("box").trim()
+                .ifBlank { entry.optString("category").trim() }
+            if (legacyBox.isNotEmpty()) add(legacyBox.lowercase())
+        }
+        return tags
+    }
+
+    private const val MAX_TAGS = 8
+
+    /** 'YYYY-MM-DD' naming a real calendar day (2026-13-45 is not one). */
+    private fun isDateKey(value: String): Boolean {
+        if (!Regex("""\d{4}-\d{2}-\d{2}""").matches(value)) return false
+        return try {
+            LocalDate.parse(value)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     /** Epoch ms from a number or ISO-8601 string; 0 when absent/unparseable. */
     fun parseStampMs(raw: Any?): Long = when (raw) {
@@ -245,14 +365,61 @@ object YoloDayTasks {
 
     /**
      * Today's open tasks, oldest first — the one flat list every lock
-     * surface renders. Undated legacy tasks count as today's; tasks dated
-     * any other day (including a stale stored payload) are excluded.
+     * surface renders, and the only list any "+N more" may count hidden
+     * items from. Strictly date == today (local): undated tasks and
+     * tasks dated any other day are excluded, never treated as today.
      */
     fun openToday(tasks: List<Task>, today: String = todayKey()): List<Task> =
-        tasks.filter { !it.done && (it.date == null || it.date == today) }
+        tasks.filter { !it.done && it.date == today }
             .sortedWith(compareBy<Task> { it.createdAt }.thenBy { it.title.lowercase() })
 
     fun openCount(tasks: List<Task>): Int = openToday(tasks).size
+
+    /**
+     * True when today has (or had) any task in [day], so surfaces can
+     * tell "Nothing here yet" from "All done" even when the payload
+     * also carries other days' tasks (server shape) — a non-empty task
+     * list alone no longer implies today had anything.
+     */
+    fun hasTasksToday(day: Day, today: String = todayKey()): Boolean =
+        day.doneToday > 0 || day.tasks.any { it.date == today }
+
+    /**
+     * Small inline tag text for a task line, e.g. "#work #urgent", or
+     * "" when the task has no tags. At most [maxTags] tags are shown,
+     * each truncated, with a trailing "…" when more are hidden — the
+     * "…" (not "+N") keeps it distinct from the "+N more" overflow.
+     */
+    fun inlineTags(task: Task, maxTags: Int = 2): String {
+        if (task.tags.isEmpty() || maxTags <= 0) return ""
+        val shown = task.tags.take(maxTags).map { tag ->
+            "#" + if (tag.length > MAX_TAG_CHARS) {
+                tag.take(MAX_TAG_CHARS - 1).trimEnd() + "…"
+            } else {
+                tag
+            }
+        }
+        val suffix = if (task.tags.size > maxTags) " …" else ""
+        return shown.joinToString(" ") + suffix
+    }
+
+    private const val MAX_TAG_CHARS = 16
+
+    /**
+     * "Title  #work #urgent" for text surfaces (widget, screensaver).
+     * The title is truncated to [maxTitleChars] (when > 0) before tags
+     * are appended, so tags survive instead of being ellipsized away
+     * behind a long title.
+     */
+    fun titleWithTags(task: Task, maxTags: Int = 2, maxTitleChars: Int = 0): String {
+        val title = if (maxTitleChars > 0 && task.title.length > maxTitleChars) {
+            task.title.take(maxTitleChars - 1).trimEnd() + "…"
+        } else {
+            task.title
+        }
+        val tags = inlineTags(task, maxTags)
+        return if (tags.isEmpty()) title else "$title  $tags"
+    }
 
     /** e.g. "Monday, 21 December" in the device locale. */
     fun todayLabel(date: Date = Date()): String =
@@ -359,9 +526,11 @@ object YoloDayTasks {
             .getString(KEY_TASKS_JSON, null)
 
     /**
-     * Builds the same payload JS sends (today's open titles, flat, dated)
-     * from a server task list, so worker-written prefs are
-     * indistinguishable from JS-written ones.
+     * Builds the same payload JS sends (today's open tasks as
+     * {title, tags} objects, flat, dated) from a server task list, so
+     * worker-written prefs are indistinguishable from JS-written ones.
+     * Only tasks dated today (local) are emitted or counted; undated
+     * server tasks are dropped, never promoted to today.
      */
     fun buildPayloadJson(
         tasks: List<Task>,
@@ -370,17 +539,21 @@ object YoloDayTasks {
         countdownLabel: String? = null,
         pinnedNote: String? = null,
     ): String {
-        val titles = JSONArray()
-        for (task in openToday(tasks)) {
-            if (task.title.isNotBlank()) titles.put(task.title.trim())
+        val today = todayKey()
+        val entries = JSONArray()
+        for (task in openToday(tasks, today)) {
+            if (task.title.isBlank()) continue
+            entries.put(
+                JSONObject()
+                    .put("title", task.title.trim())
+                    .put("tags", JSONArray(task.tags))
+            )
         }
         val payload = JSONObject()
             .put("dateLabel", dateLabel)
-            .put("date", todayKey())
-            .put("doneToday", tasks.count {
-                it.done && (it.date == null || it.date == todayKey())
-            })
-            .put("tasks", titles)
+            .put("date", today)
+            .put("doneToday", tasks.count { it.done && it.date == today })
+            .put("tasks", entries)
         // Only present when non-blank, matching the JS payload exactly.
         if (!countdownLabel.isNullOrBlank()) {
             payload.put("countdownLabel", countdownLabel.trim())

@@ -141,6 +141,8 @@ class YoloDayDreamService : DreamService() {
                 addText(it, 15f, Color.WHITE, topMarginDp = 8, maxLines = 1)
             }
         }
+        // Today's open tasks only; the "+N more" below counts hidden
+        // items from this list and nothing else.
         val open = if (config != null && !config.screensaver) {
             emptyList()
         } else {
@@ -151,17 +153,29 @@ class YoloDayDreamService : DreamService() {
                 when {
                     config != null && !config.screensaver ->
                         "Screensaver is off in YoloDay Settings."
-                    tasks.isEmpty() && day.doneToday == 0 -> "Nothing here yet."
+                    !YoloDayTasks.hasTasksToday(day) -> "Nothing here yet."
                     else -> "All done. Enjoy your day."
                 },
                 19f, Color.WHITE, topMarginDp = 28,
             )
         } else {
+            // Cap the list like the other lock surfaces instead of
+            // rendering an unbounded scroll of tasks.
+            val shown = open.take(MAX_TASK_LINES)
             var first = true
-            for (task in open) {
-                addText("□  ${task.title}", 19f, Color.WHITE,
-                    topMarginDp = if (first) 28 else 12)
+            for (task in shown) {
+                addText(
+                    "□  " + YoloDayTasks.titleWithTags(
+                        task, maxTags = 2, maxTitleChars = MAX_TITLE_CHARS,
+                    ),
+                    19f, Color.WHITE,
+                    topMarginDp = if (first) 28 else 12, maxLines = 2,
+                )
                 first = false
+            }
+            val omitted = open.size - shown.size
+            if (omitted > 0) {
+                addText("+$omitted more in YoloDay", 15f, muted, topMarginDp = 12)
             }
         }
 
@@ -191,5 +205,7 @@ class YoloDayDreamService : DreamService() {
 
     private companion object {
         const val REFRESH_MS = 15_000L
+        const val MAX_TASK_LINES = 12
+        const val MAX_TITLE_CHARS = 64
     }
 }

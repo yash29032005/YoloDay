@@ -11,9 +11,14 @@ import { NativeModules, Platform } from 'react-native';
  *   NativeModules.YoloDayNative.clearSyncConfig(): Promise<any>
  *   NativeModules.YoloDayNative.requestBackgroundSync(): Promise<any>
  * where target is 'lock' | 'home' | 'both' and tasksJson is
- *   JSON.stringify({ dateLabel, date: 'YYYY-MM-DD', tasks: [string],
+ *   JSON.stringify({ dateLabel, date: 'YYYY-MM-DD',
+ *                    tasks: [{ title: string, tags: string[] }],
  *                    doneToday: number,
  *                    countdownLabel?: string, pinnedNote?: string })
+ * Each task carries its tags so the lock surfaces can show them inline
+ * beside the title. The Kotlin side also parses the legacy string[]
+ * form, so a stored payload from an older build still renders (without
+ * tags) until the next sync replaces it.
  * countdownLabel / pinnedNote are the optional lock-surface extras (nearest
  * countdown, pinned note); absent or blank means the surfaces render
  * exactly as before, with no extra lines.
@@ -37,6 +42,14 @@ export interface NativeTask {
   /** 'YYYY-MM-DD' the task belongs to. */
   date: string;
   createdAt: number;
+  /** Tag names shown inline beside the title; absent = no tags. */
+  tags?: string[];
+}
+
+/** One task as serialized into the native payload. */
+export interface NativePayloadTask {
+  title: string;
+  tags: string[];
 }
 
 export interface NativePayloadOptions {
@@ -123,7 +136,7 @@ export function buildTasksPayload(
 ): {
   dateLabel: string;
   date: string;
-  tasks: string[];
+  tasks: NativePayloadTask[];
   doneToday: number;
   countdownLabel?: string;
   pinnedNote?: string;
@@ -149,7 +162,12 @@ export function buildTasksPayload(
     tasks: tasks
       .filter((task) => task.date === date && !task.done && task.title.trim().length > 0)
       .sort((a, b) => a.createdAt - b.createdAt || a.title.localeCompare(b.title))
-      .map((task) => task.title.trim()),
+      .map((task) => ({
+        title: task.title.trim(),
+        // Trimmed, deduped, order preserved; always present (possibly
+        // empty) so the native side has one shape to read.
+        tags: [...new Set((task.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
+      })),
   };
 }
 

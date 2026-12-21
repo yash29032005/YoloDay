@@ -31,6 +31,10 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val MAX_TASK_LINES = 6
+        // Keeps one task (plus its inline tags) to about one widget
+        // line, so wrapping cannot push the "+N more" line out of the
+        // TextView's maxLines.
+        private const val MAX_TITLE_CHARS = 42
 
         /** Refreshes every placed widget; safe to call when none are placed. */
         fun updateAll(context: Context) {
@@ -63,7 +67,9 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
                 R.id.yoloday_widget_count,
                 when {
                     config != null && !config.widget -> "Widget is off"
-                    tasks.isEmpty() && day.doneToday == 0 -> "No tasks yet"
+                    // open counts today's open tasks only (openToday);
+                    // other days / undated tasks never inflate it.
+                    !YoloDayTasks.hasTasksToday(day) -> "No tasks yet"
                     open == 0 -> "All done"
                     open == 1 -> "1 open"
                     else -> "$open open"
@@ -110,19 +116,28 @@ class YoloDayWidgetProvider : AppWidgetProvider() {
         }
 
         private fun tasksText(day: YoloDayTasks.Day): String {
+            // Today's open tasks only; "+N more" counts hidden items
+            // from this list and nothing else.
             val open = YoloDayTasks.openToday(day.tasks)
             if (open.isEmpty()) {
-                return if (day.tasks.isEmpty() && day.doneToday == 0) {
+                return if (!YoloDayTasks.hasTasksToday(day)) {
                     "Open YoloDay to add your first task."
                 } else {
                     "All done. Enjoy your day."
                 }
             }
+            val shown = open.take(MAX_TASK_LINES)
             val lines = ArrayList<String>()
-            for (task in open.take(MAX_TASK_LINES)) {
-                lines.add("□  ${task.title}")
+            for (task in shown) {
+                // RemoteViews is one TextView, so tags ride inline as
+                // "#work" after the (truncated) title.
+                lines.add(
+                    "□  " + YoloDayTasks.titleWithTags(
+                        task, maxTags = 2, maxTitleChars = MAX_TITLE_CHARS,
+                    )
+                )
             }
-            val omitted = open.size - lines.size
+            val omitted = open.size - shown.size
             if (omitted > 0) lines.add("+$omitted more")
             return lines.joinToString("\n")
         }

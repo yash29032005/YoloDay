@@ -16,8 +16,8 @@ import {
   TextInput,
   ToastAndroid,
   View,
-  type ViewStyle,
 } from 'react-native';
+import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
@@ -97,7 +97,6 @@ const STRINGS = {
     open: 'open',
     nothing: 'Nothing here yet.',
     previewLock: 'Preview lock screen',
-    backToTasks: 'Back to tasks',
     allDone: 'All done. Enjoy your day.',
     lockNote: 'Preview of your lock-screen wallpaper. Tap the widget or open the app to tick tasks.',
     settings: 'Settings',
@@ -389,7 +388,6 @@ const STRINGS = {
     open: 'बाकी',
     nothing: 'यहाँ अभी कुछ नहीं है।',
     previewLock: 'लॉक स्क्रीन देखें',
-    backToTasks: 'कार्यों पर वापस',
     allDone: 'सब हो गया। दिन का आनंद लें।',
     lockNote: 'आपके लॉक-स्क्रीन वॉलपेपर का पूर्वावलोकन। कार्य ऐप या विजेट में टिक करें।',
     settings: 'सेटिंग्स',
@@ -1339,13 +1337,14 @@ const INTEGRATION_DEFS: IntegrationDef[] = [
 ];
 
 /**
- * Brand glyphs drawn with Views/Text in brand colors — no image assets,
- * no hotlinks, and no react-native-svg (not a dependency; adding it would
- * need a native EAS rebuild). Each glyph is laid out on a 48-unit grid and
- * scaled to `size`, so the grid card (40) and detail hero (56) match.
- * Notion's serif N and Outlook's O are the brands' own letterforms; the
- * rest are their geometric marks (Calendar page, Jira chevrons, Slack
- * pinwheel, Confluence chevrons, GitHub Octocat head).
+ * Real brand mark, identical to desktop's IntegrationMark
+ * (apps/desktop/src/App.tsx): each provider's glyph in its brand
+ * colours on the same neutral dark tile, drawn with react-native-svg.
+ * Glyphs use a 24x24 grid (simple-icons style) translated into a
+ * 40x40 tile; GitHub is the simple-icons path, the rest are faithful
+ * redraws of the brand marks (multi-colour where the brand is).
+ * Adding react-native-svg is a native dependency: this needs an EAS
+ * rebuild, it will not appear via an OTA/JS-only update on old builds.
  */
 function IntegrationBrandIcon({
   providerKey,
@@ -1354,201 +1353,103 @@ function IntegrationBrandIcon({
   providerKey: string;
   size: number;
 }) {
-  const u = size / 48;
-  const box = (
-    left: number,
-    top: number,
-    width: number,
-    height: number,
-    backgroundColor: string,
-    borderRadius = 0,
-    extra: ViewStyle = {},
-  ): ViewStyle => ({
-    position: 'absolute',
-    left: left * u,
-    top: top * u,
-    width: width * u,
-    height: height * u,
-    backgroundColor,
-    borderRadius: borderRadius * u,
-    ...extra,
-  });
-  const bar = (
-    left: number,
-    top: number,
-    width: number,
-    color: string,
-    rotate: string,
-    thickness = 5,
-  ): ViewStyle =>
-    box(left, top, width, thickness, color, thickness / 2, {
-      transform: [{ rotate }],
-    });
-  // Upward chevron (Jira): two bars meeting at the top centre.
-  const chevronUp = (cx: number, top: number, color: string, key: string) => (
-    <View key={key}>
-      <View style={bar(cx - 11, top + 5, 13, color, '-42deg')} />
-      <View style={bar(cx - 2, top + 5, 13, color, '42deg')} />
-    </View>
-  );
-
-  let tileBg = '#1C1C1C';
-  let glyph: React.ReactNode = null;
-  switch (providerKey) {
-    case 'google-calendar':
-      tileBg = '#FFFFFF';
-      glyph = (
-        <>
-          {/* Multicolor calendar frame around a white page. */}
-          <View style={box(6, 5, 30, 6, '#4285F4', 3)} />
-          <View style={box(33, 5, 9, 9, '#FBBC04', 3)} />
-          <View style={box(37, 11, 6, 26, '#34A853', 3)} />
-          <View style={box(12, 37, 31, 6, '#34A853', 3)} />
-          <View style={box(5, 34, 9, 9, '#EA4335', 3)} />
-          <View style={box(5, 11, 6, 26, '#4285F4', 3)} />
-          <Text
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: 14 * u,
-              textAlign: 'center',
-              fontSize: 17 * u,
-              fontWeight: '700',
-              color: '#4285F4',
-            }}
-          >
-            31
-          </Text>
-        </>
-      );
-      break;
-    case 'jira':
-      tileBg = '#0747A6';
-      glyph = (
-        <>
-          {chevronUp(24, 7, '#FFFFFF', 'j1')}
-          {chevronUp(24, 18, '#B3D4FF', 'j2')}
-          {chevronUp(24, 29, '#4C9AFF', 'j3')}
-        </>
-      );
-      break;
-    case 'slack':
-      tileBg = '#FFFFFF';
-      glyph = (
-        <>
-          {/* Four speech-bubble lozenges: pill + dot, pinwheel layout. */}
-          <View style={box(15, 6, 8, 17, '#E01E5A', 4)} />
-          <View style={box(15, 25, 8, 8, '#E01E5A', 4)} />
-          <View style={box(25, 15, 17, 8, '#2EB67D', 4)} />
-          <View style={box(25, 25, 8, 8, '#2EB67D', 4)} />
-          <View style={box(25, 25, 8, 17, '#36C5F0', 4)} />
-          <View style={box(25, 15, 8, 8, '#36C5F0', 4)} />
-          <View style={box(6, 25, 17, 8, '#ECB22E', 4)} />
-          <View style={box(15, 15, 8, 8, '#ECB22E', 4)} />
-        </>
-      );
-      break;
-    case 'confluence':
-      tileBg = '#1868DB';
-      glyph = (
-        <>
-          {/* Two interlocking chevrons facing each other. */}
-          <View style={bar(6, 14, 14, '#FFFFFF', '48deg', 6)} />
-          <View style={bar(6, 28, 14, '#FFFFFF', '-48deg', 6)} />
-          <View style={bar(28, 14, 14, '#B3D4FF', '-48deg', 6)} />
-          <View style={bar(28, 28, 14, '#B3D4FF', '48deg', 6)} />
-        </>
-      );
-      break;
-    case 'notion':
-      tileBg = '#FFFFFF';
-      glyph = (
-        <>
-          <View
-            style={box(7, 6, 34, 36, 'transparent', 4, {
-              borderWidth: Math.max(1.5, 2.5 * u),
-              borderColor: '#0A0A0A',
-            })}
+  const glyph = (() => {
+    switch (providerKey) {
+      case 'google-calendar':
+        // White calendar page, blue header, red/yellow binder rings,
+        // blue "31" and a green corner fold (Google's four colours).
+        return (
+          <>
+            <Rect x="2" y="3" width="20" height="19" rx="3" fill="#FFFFFF" />
+            <Path d="M2 6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v3H2Z" fill="#4285F4" />
+            <Rect x="6.4" y="1.4" width="2.2" height="4.4" rx="1.1" fill="#EA4335" />
+            <Rect x="15.4" y="1.4" width="2.2" height="4.4" rx="1.1" fill="#FBBC04" />
+            <SvgText x="11.2" y="19.6" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#4285F4">31</SvgText>
+            <Path d="M16.8 22 22 16.8v2.2a3 3 0 0 1-3 3Z" fill="#34A853" />
+          </>
+        );
+      case 'jira':
+        // Layered blue chevrons forming the Jira diamond.
+        return (
+          <>
+            <Path d="M12 2.2 18 8.2h-2.8L12 5 8.8 8.2H6Z" fill="#4C9AFF" />
+            <Path d="M4.4 9.8h2.9L12 14.5l4.7-4.7h2.9L12 17.2Z" fill="#2684FF" />
+            <Path d="M8 18.2h2.2L12 20l1.8-1.8H16L12 22.2Z" fill="#0065FF" />
+          </>
+        );
+      case 'slack': {
+        // Four-colour pinwheel: a lozenge + dot per colour, rotated.
+        const arm = (color: string, rotate: number) => (
+          <G key={color} transform={`rotate(${rotate} 12 12)`} fill={color}>
+            <Rect x="6.6" y="2.4" width="4.4" height="7.6" rx="2.2" />
+            <Circle cx="14.4" cy="4.4" r="2.1" />
+          </G>
+        );
+        return (
+          <>
+            {arm('#36C5F0', 0)}
+            {arm('#2EB67D', 90)}
+            {arm('#ECB22E', 180)}
+            {arm('#E01E5A', 270)}
+          </>
+        );
+      }
+      case 'notion':
+        // Black "N" on a white page.
+        return (
+          <>
+            <Rect x="3" y="2.4" width="18" height="19.2" rx="2.4" fill="#FFFFFF" />
+            <Path d="M17.2 2.4 21 6.2h-3.8Z" fill="#D9D9D9" />
+            <Path
+              d="M7.4 17.6V6.6h2.7l4.1 6.3V6.6h2.7v11h-2.7l-4.1-6.3v6.3Z"
+              fill="#111111"
+            />
+          </>
+        );
+      case 'confluence':
+        // Two interlocking blue "C" arcs.
+        return (
+          <>
+            <Path
+              d="M18.9 5.9A7.6 7.6 0 1 0 20.1 15"
+              fill="none" stroke="#2684FF" strokeWidth="3.3" strokeLinecap="round"
+            />
+            <Path
+              d="M5.1 18.1A7.6 7.6 0 1 0 3.9 9"
+              fill="none" stroke="#4C9AFF" strokeWidth="3.3" strokeLinecap="round"
+            />
+          </>
+        );
+      case 'github':
+        // Octocat mark (simple-icons path), white on the dark tile.
+        return (
+          <Path
+            transform="translate(0.96 0.96) scale(0.92)"
+            fill="#FFFFFF"
+            d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12Z"
           />
-          <Text
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: 9 * u,
-              textAlign: 'center',
-              fontFamily: 'serif',
-              fontSize: 27 * u,
-              fontWeight: '900',
-              color: '#0A0A0A',
-            }}
-          >
-            N
-          </Text>
-        </>
-      );
-      break;
-    case 'github':
-      tileBg = '#24292F';
-      glyph = (
-        <>
-          {/* Octocat head: ears, round head, eyes, tentacle notch. */}
-          <View style={box(12, 9, 9, 9, '#FFFFFF', 2, { transform: [{ rotate: '45deg' }] })} />
-          <View style={box(27, 9, 9, 9, '#FFFFFF', 2, { transform: [{ rotate: '45deg' }] })} />
-          <View style={box(11, 14, 26, 26, '#FFFFFF', 13)} />
-          <View style={box(18, 25, 3.5, 5, '#24292F', 2)} />
-          <View style={box(26.5, 25, 3.5, 5, '#24292F', 2)} />
-          <View style={box(20.5, 37, 7, 6, '#24292F', 3.5)} />
-        </>
-      );
-      break;
-    case 'outlook':
-      tileBg = '#0A64C2';
-      glyph = (
-        <>
-          {/* Envelope behind the blue O square. */}
-          <View style={box(17, 13, 26, 22, '#D6EEFC', 3)} />
-          <View style={bar(20, 15, 14, '#0078D4', '28deg', 3)} />
-          <View style={bar(28, 15, 14, '#0078D4', '-28deg', 3)} />
-          <View style={box(5, 11, 24, 26, '#0078D4', 4)} />
-          <Text
-            style={{
-              position: 'absolute',
-              left: 5 * u,
-              width: 24 * u,
-              top: 14 * u,
-              textAlign: 'center',
-              fontSize: 19 * u,
-              fontWeight: '800',
-              color: '#FFFFFF',
-            }}
-          >
-            O
-          </Text>
-        </>
-      );
-      break;
-    default:
-      glyph = <View style={box(14, 14, 20, 20, '#F7D774', 6)} />;
-  }
+        );
+      case 'outlook':
+        // Blue envelope with the "O" tile overlapping its left edge.
+        return (
+          <>
+            <Rect x="6.4" y="5.2" width="15.6" height="13.6" rx="2" fill="#28A8EA" />
+            <Path d="M6.4 7.2 14.2 13l7.8-5.8V7a1.8 1.8 0 0 0-1.8-1.8H8.2A1.8 1.8 0 0 0 6.4 7Z" fill="#0F6CBD" />
+            <Rect x="2" y="6.8" width="10.4" height="10.4" rx="2" fill="#0A5CAB" />
+            <Circle cx="7.2" cy="12" r="3" fill="none" stroke="#FFFFFF" strokeWidth="2" />
+          </>
+        );
+      default:
+        return <Circle cx="12" cy="12" r="9" fill="none" stroke="#FFFFFF" strokeWidth="2" />;
+    }
+  })();
   return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size * 0.27,
-        overflow: 'hidden',
-        backgroundColor: tileBg,
-      }}
-    >
-      {glyph}
-    </View>
+    <Svg width={size} height={size} viewBox="0 0 40 40" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Rect x="1" y="1" width="38" height="38" rx="10" fill="#202020" stroke="rgba(255,255,255,0.14)" />
+      <G transform="translate(8 8)">{glyph}</G>
+    </Svg>
   );
 }
-
 /** Providers whose items actually sync; the rest are connect-only (Slack
  *  adds tasks via /yoloday instead of syncing). */
 const SYNCABLE_INTEGRATIONS = new Set(['google-calendar', 'jira', 'notion']);
@@ -1833,7 +1734,12 @@ function Row({
   );
   if (onPress) {
     return (
-      <Pressable onPress={onPress} style={[styles.row, !last && styles.rowDivider]}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        style={[styles.row, !last && styles.rowDivider]}
+      >
         {content}
       </Pressable>
     );
@@ -3123,9 +3029,9 @@ export default function App() {
   }, [page]);
 
   // Android hardware back returns from an integration detail to the grid,
-  // and from the Profile page to Settings.
+  // and from the Profile / lock-preview pages to Settings.
   useEffect(() => {
-    if (!integrationDetailKey && page !== 'profile') return;
+    if (!integrationDetailKey && page !== 'profile' && page !== 'lock') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (integrationDetailKey) setIntegrationDetailKey(null);
       else setPage('settings');
@@ -4570,6 +4476,12 @@ export default function App() {
 
   const selectedTasks = sortDayTasks(tasks.filter((task) => task.date === selectedDate));
   const todayTasks = sortDayTasks(tasks.filter((task) => task.date === todayKey));
+  // Lock preview mirrors the wallpaper: today's open tasks only (never
+  // done/other days), capped so the card fits the lock screen; the
+  // "+N more" line counts only the hidden open tasks of today.
+  const todayOpenTasks = todayTasks.filter((task) => !task.done);
+  const lockPreviewTasks = todayOpenTasks.slice(0, 8);
+  const lockPreviewHidden = todayOpenTasks.length - lockPreviewTasks.length;
   const done = selectedTasks.filter((task) => task.done).length;
   const pct = selectedTasks.length ? Math.round((done / selectedTasks.length) * 100) : 0;
   const today = formatDateLabel(lang);
@@ -5791,9 +5703,6 @@ export default function App() {
                   )}
                 </View>
                 <Text style={styles.moveHint}>{t.moveHint}</Text>
-                <Pressable onPress={() => setPage('lock')} style={styles.previewLink} hitSlop={8}>
-                  <Text style={styles.previewLinkText}>{t.previewLock}</Text>
-                </Pressable>
               </>
             )}
 
@@ -6167,6 +6076,7 @@ export default function App() {
             <Row styles={styles} title={t.wallpaper} right={<Toggle styles={styles} on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
             <Row styles={styles} title={t.widget} right={<Toggle styles={styles} on={settings.widget} onPress={() => flip('widget')} />} />
             <Row styles={styles} title={t.screensaver} right={<Toggle styles={styles} on={settings.screensaver} onPress={toggleScreensaver} />} />
+            <Row styles={styles} title={t.previewLock} chevron onPress={() => setPage('lock')} />
             <View style={styles.nativeActions}>
               <Pressable
                 onPress={() => void applyWallpaper('lock')}
@@ -6569,14 +6479,45 @@ export default function App() {
             </Text>
           ) : null}
           <View style={styles.wallpaperCard}>
-            {todayTasks
-              .filter((task) => !task.done)
-              .map((task) => (
-                <Text key={task.id} style={styles.wallpaperTask}>
+            {lockPreviewTasks.map((task) => (
+              <View key={task.id} style={styles.wallpaperTaskRow}>
+                <Text numberOfLines={1} ellipsizeMode="tail" style={styles.wallpaperTaskTitle}>
                   ○&nbsp;&nbsp;{task.title}
                 </Text>
-              ))}
-            {todayTasks.length > 0 && todayTasks.every((task) => task.done) ? (
+                {task.tags.length > 0 ? (
+                  <View style={styles.tagChipsRow}>
+                    {task.tags.slice(0, 2).map((tag) => {
+                      const hex = tagColorHex(tag, tagDefs);
+                      return (
+                        <View
+                          key={tag}
+                          style={[
+                            styles.tagChip,
+                            { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
+                          ]}
+                        >
+                          <View style={[styles.tagDot, { backgroundColor: hex }]} />
+                          <Text numberOfLines={1} ellipsizeMode="tail" style={styles.tagChipText}>
+                            {tag}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                    {task.tags.length > 2 ? (
+                      <View style={styles.tagChipMore}>
+                        <Text style={styles.tagChipMoreText}>+{task.tags.length - 2}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            ))}
+            {lockPreviewHidden > 0 ? (
+              <Text style={styles.wallpaperMore}>
+                {t.moreTasks.replace('{count}', String(lockPreviewHidden))}
+              </Text>
+            ) : null}
+            {todayTasks.length > 0 && todayOpenTasks.length === 0 ? (
               <Text style={styles.wallpaperTask}>{t.allDone}</Text>
             ) : null}
             {todayTasks.length === 0 ? (
@@ -6584,8 +6525,14 @@ export default function App() {
             ) : null}
           </View>
           <Text style={styles.wallpaperBrand}>YoloDay</Text>
-          <Pressable onPress={() => setPage('today')} style={styles.backBtn} hitSlop={8}>
-            <Text style={styles.backBtnText}>{t.backToTasks}</Text>
+          <Pressable
+            onPress={() => setPage('settings')}
+            accessibilityRole="button"
+            accessibilityLabel={t.back}
+            style={styles.backBtn}
+            hitSlop={8}
+          >
+            <Text style={styles.backBtnText}>{t.back}</Text>
           </Pressable>
           <Text style={styles.wallpaperNote}>{t.lockNote}</Text>
         </View>
@@ -7353,11 +7300,6 @@ function makeStyles(c: Palette) {
     chipText: { fontSize: 13, fontWeight: '600', color: c.text },
     chipTextOn: { color: c.chipOnText },
 
-    previewLink: { alignSelf: 'center', paddingVertical: 4 },
-    previewLinkText: {
-      fontSize: 14, fontWeight: '600', color: c.muted, textDecorationLine: 'underline',
-    },
-
     segmented: {
       flexDirection: 'row',
       backgroundColor: c.card,
@@ -7807,6 +7749,9 @@ function makeStyles(c: Palette) {
       gap: 14,
     },
     wallpaperTask: { fontSize: 17, color: c.text },
+    wallpaperTaskRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    wallpaperTaskTitle: { fontSize: 17, color: c.text, flexShrink: 1, minWidth: 48 },
+    wallpaperMore: { fontSize: 14, fontWeight: '600', color: c.muted },
     wallpaperCountdown: {
       marginTop: 10, fontSize: 16, fontWeight: '700', color: c.yellow,
       alignSelf: 'stretch',

@@ -7,12 +7,17 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import {
+  TAG_COLORS,
   countdownLabel,
+  defaultTagColor,
   nearestCountdown,
+  normalizeTagName,
   pinnedNote,
+  storage,
   todayKey,
   type Countdown,
   type Note,
+  type TagDef,
   type Task,
 } from './api';
 import duckPeek from './assets/duck-peek3.png';
@@ -87,10 +92,18 @@ function loadDuck(): Promise<HTMLImageElement | null> {
   });
 }
 
+/** Hex for a tag name: registry colour, else the deterministic default. */
+function tagHex(name: string, byName: Map<string, TagDef>): string {
+  return TAG_COLORS[byName.get(name)?.color ?? defaultTagColor(name)];
+}
+
+const MAX_TAG_CHIPS = 2;
+
 async function renderWallpaperPng(
   tasks: Task[],
   notes: Note[] = [],
   countdowns: Countdown[] = [],
+  tagDefs: TagDef[] = storage.getTags(),
 ): Promise<Uint8Array> {
   const { width, height } = wallpaperSize();
   const canvas = document.createElement('canvas');
@@ -110,7 +123,14 @@ async function renderWallpaperPng(
   ctx.textBaseline = 'alphabetic';
 
   // Header: eyebrow, date, open count. Duck peeks from the top right.
-  const todays = tasks.filter((t) => t.date === todayKey());
+  // Only today's tasks ever reach the list or the "+N more" count below:
+  // other days and done tasks are excluded, and a task with a missing or
+  // invalid date never equals today's key, so it is excluded too (the
+  // normalizeTask migration that defaults undated tasks to today happens
+  // upstream, before tasks reach here). One key per render so a midnight
+  // rollover mid-draw cannot split the filter.
+  const today = todayKey();
+  const todays = tasks.filter((t) => t.date === today);
   const open = todays.filter((t) => !t.done);
   const doneCount = todays.length - open.length;
   let y = padTop;
@@ -174,7 +194,8 @@ async function renderWallpaperPng(
     ctx.drawImage(duck, width - padX - duckWidth, padTop - Math.round(10 * u), duckWidth, duckHeight);
   }
 
-  // Today's open tasks in one card, two columns. No grouping/tags.
+  // Today's open tasks in one card, two columns. Tags show as small
+  // coloured chips inline after each title (no grouping).
   const gridTop = y + Math.round(36 * u);
   const cardX = padX;
   const cardY = gridTop;
@@ -201,6 +222,7 @@ async function renderWallpaperPng(
     ctx.fillStyle = MUTED;
     ctx.fillText('Nothing open today.', cardX + cardPad, cardY + cardPad + Math.round(20 * u));
   }
+  const tagByName = new Map(tagDefs.map((def) => [def.name, def]));
   shown.forEach((task, i) => {
     const col = Math.floor(i / maxLines);
     const row = i % maxLines;
@@ -210,8 +232,56 @@ async function renderWallpaperPng(
     ctx.beginPath();
     ctx.arc(textX + Math.round(4 * u), baseline - Math.round(6 * u), Math.max(2, 3.5 * u), 0, Math.PI * 2);
     ctx.fill();
+
+    // Measure the chips first so the title truncates around them instead
+    // of running underneath. At most MAX_TAG_CHIPS, then a muted "+k".
+    const tags = (Array.isArray(task.tags) ? task.tags : [])
+      .map(normalizeTagName)
+      .filter(Boolean);
+    const chipGap = Math.round(6 * u);
+    const chipPadX = Math.round(9 * u);
+    const chipHeight = Math.round(22 * u);
+    ctx.font = `600 ${Math.round(13 * u)}px ${FONT}`;
+    const chips = tags.slice(0, MAX_TAG_CHIPS).map((name) => {
+      const label = truncate(ctx, name, Math.round(96 * u));
+      return { label, hex: tagHex(name, tagByName), width: Math.ceil(ctx.measureText(label).width) + chipPadX * 2 + Math.round(11 * u) };
+    });
+    if (tags.length > MAX_TAG_CHIPS) {
+      const label = `+${tags.length - MAX_TAG_CHIPS}`;
+      chips.push({ label, hex: '', width: Math.ceil(ctx.measureText(label).width) + chipPadX * 2 });
+    }
+    const chipsWidth = chips.length
+      ? chips.reduce((sum, chip) => sum + chip.width, 0) + chipGap * chips.length
+      : 0;
+
     ctx.fillStyle = WHITE;
-    ctx.fillText(truncate(ctx, task.title, colWidth - Math.round(22 * u)), textX + Math.round(22 * u), baseline);
+    ctx.font = `500 ${Math.round(20 * u)}px ${FONT}`;
+    const titleX = textX + Math.round(22 * u);
+    const title = truncate(ctx, task.title, colWidth - Math.round(22 * u) - chipsWidth);
+    ctx.fillText(title, titleX, baseline);
+
+    let chipX = titleX + Math.ceil(ctx.measureText(title).width) + chipGap;
+    const chipY = baseline - Math.round(16 * u);
+    ctx.font = `600 ${Math.round(13 * u)}px ${FONT}`;
+    for (const chip of chips) {
+      if (chip.hex) {
+        ctx.fillStyle = `${chip.hex}1F`;
+        roundedRect(ctx, chipX, chipY, chip.width, chipHeight, chipHeight / 2);
+        ctx.fill();
+        ctx.strokeStyle = `${chip.hex}59`;
+        ctx.lineWidth = Math.max(1, u);
+        ctx.stroke();
+        ctx.fillStyle = chip.hex;
+        ctx.beginPath();
+        ctx.arc(chipX + chipPadX, chipY + chipHeight / 2, Math.max(2, 3 * u), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText(chip.label, chipX + chipPadX + Math.round(11 * u), baseline - Math.round(1 * u));
+      } else {
+        ctx.fillStyle = MUTED;
+        ctx.fillText(chip.label, chipX + chipPadX, baseline - Math.round(1 * u));
+      }
+      chipX += chip.width + chipGap;
+    }
   });
   if (overflow) {
     const i = shown.length;
@@ -243,11 +313,12 @@ export async function setWallpaper(
   tasks: Task[],
   notes: Note[] = [],
   countdowns: Countdown[] = [],
+  tagDefs: TagDef[] = storage.getTags(),
 ): Promise<WallpaperResult> {
   if (!isTauri()) {
     throw new Error('Desktop wallpaper needs the YoloDay desktop app.');
   }
-  const png = await renderWallpaperPng(tasks, notes, countdowns);
+  const png = await renderWallpaperPng(tasks, notes, countdowns, tagDefs);
   try {
     return await invoke<WallpaperResult>('set_wallpaper', {
       image: Array.from(png),

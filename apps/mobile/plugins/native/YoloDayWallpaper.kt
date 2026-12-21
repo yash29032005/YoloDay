@@ -78,6 +78,7 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
     val eyebrowPaint = textPaint(13f * density, Color.parseColor("#F7D774"), bold = true)
     val datePaint = textPaint(30f * density, Color.WHITE, bold = true)
     val taskPaint = textPaint(19f * density, Color.WHITE, bold = false)
+    val tagPaint = textPaint(13f * density, Color.parseColor("#9A9A9A"), bold = false)
     val countdownPaint = textPaint(16f * density, Color.parseColor("#F7D774"), bold = true)
     val pinnedPaint = textPaint(15f * density, Color.WHITE, bold = false)
     val mutedPaint = textPaint(15f * density, Color.parseColor("#9A9A9A"), bold = false)
@@ -124,10 +125,12 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
     val footerBaseline = h - h * 0.045f
     val contentBottom = footerBaseline - 34f * density
 
+    // Today's open tasks only; "+N more" below counts hidden items
+    // from this list and nothing else (never lifetime/other days).
     val open = YoloDayTasks.openToday(tasks)
     if (open.isEmpty()) {
         y += lineHeight(taskPaint)
-        val message = if (tasks.isEmpty() && day.doneToday == 0) {
+        val message = if (!YoloDayTasks.hasTasksToday(day)) {
             "Nothing here yet."
         } else {
             "All done. Enjoy your day."
@@ -139,24 +142,51 @@ fun render(context: Context, day: YoloDayTasks.Day, width: Int, height: Int): Bi
         val checkboxSize = 17f * density
         val taskTextX = margin + checkboxSize + 14f * density
         val taskTextWidth = contentWidth - (taskTextX - margin)
+        val tagGap = 10f * density
 
-        var omitted = 0
-        for (task in open) {
-            if (y + taskStep + overflowStep > contentBottom) {
-                omitted++
-                continue
-            }
+        var shown = 0
+        for ((index, task) in open.withIndex()) {
+            // Reserve room for the "+N more" line only when tasks
+            // would actually remain hidden after this one.
+            val reserve = if (index < open.lastIndex) overflowStep else 0f
+            if (y + taskStep + reserve > contentBottom) break
             y += taskStep
+            shown++
             val boxTop = y - checkboxSize + 3f * density
             canvas.drawRoundRect(
                 RectF(margin, boxTop, margin + checkboxSize, boxTop + checkboxSize),
                 4f * density, 4f * density, checkboxPaint,
             )
-            canvas.drawText(
-                ellipsize(task.title, taskPaint, taskTextWidth),
-                taskTextX, y, taskPaint,
-            )
+            // Small muted tags inline after the title. The title is
+            // ellipsized into the width the tags leave behind; if the
+            // tags would crowd out the title, drop to one tag, then
+            // to none, rather than squeezing the title away.
+            var tagText = YoloDayTasks.inlineTags(task, maxTags = 2)
+            var tagWidth = if (tagText.isEmpty()) 0f else tagPaint.measureText(tagText)
+            if (tagWidth + tagGap > taskTextWidth * 0.45f) {
+                tagText = YoloDayTasks.inlineTags(task, maxTags = 1)
+                tagWidth = if (tagText.isEmpty()) 0f else tagPaint.measureText(tagText)
+            }
+            if (tagWidth + tagGap > taskTextWidth * 0.45f) {
+                tagText = ""
+                tagWidth = 0f
+            }
+            val titleWidth = if (tagText.isEmpty()) {
+                taskTextWidth
+            } else {
+                taskTextWidth - tagWidth - tagGap
+            }
+            val titleText = ellipsize(task.title, taskPaint, titleWidth)
+            canvas.drawText(titleText, taskTextX, y, taskPaint)
+            if (tagText.isNotEmpty()) {
+                canvas.drawText(
+                    tagText,
+                    taskTextX + taskPaint.measureText(titleText) + tagGap,
+                    y, tagPaint,
+                )
+            }
         }
+        val omitted = open.size - shown
         if (omitted > 0) {
             y += overflowStep
             canvas.drawText("+$omitted more in YoloDay", margin, y, mutedPaint)

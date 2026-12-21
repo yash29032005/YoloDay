@@ -3,16 +3,22 @@ import duckPeek from './assets/duck-peek3.png';
 import {
   COUNTDOWNS_KEY,
   NOTES_KEY,
+  TAG_COLORS,
+  TAGS_KEY,
   countdownLabel,
+  defaultTagColor,
   nearestCountdown,
   normalizeCountdown,
   normalizeNote,
+  normalizeTagDef,
+  normalizeTagName,
   normalizeTask,
   pinnedNote,
   storage,
   todayKey,
   type Countdown,
   type Note,
+  type TagDef,
   type Task,
 } from './api';
 import { isTauri } from './external';
@@ -35,17 +41,26 @@ import {
 // press, or click.
 
 const MAX_TASKS = 12;
+const MAX_TAG_CHIPS = 2;
+
+/** Hex for a tag name: registry colour, else the deterministic default. */
+function tagHex(name: string, byName: Map<string, TagDef>): string {
+  return TAG_COLORS[byName.get(name)?.color ?? defaultTagColor(name)];
+}
 
 export default function ScreensaverOverlay({
   initialTasks,
   initialNotes,
   initialCountdowns,
+  initialTagDefs,
   onDismiss,
 }: {
   /** Browser-fallback mode: tasks from the main window component. */
   initialTasks?: Task[];
   initialNotes?: Note[];
   initialCountdowns?: Countdown[];
+  /** Tag registry for chip colours; defaults to the localStorage copy. */
+  initialTagDefs?: TagDef[];
   /** Browser-fallback mode: called instead of hiding a Tauri window. */
   onDismiss?: () => void;
 }) {
@@ -57,6 +72,9 @@ export default function ScreensaverOverlay({
   );
   const [countdowns, setCountdowns] = useState<Countdown[]>(
     () => initialCountdowns ?? storage.getCountdowns(),
+  );
+  const [tagDefs, setTagDefs] = useState<TagDef[]>(
+    () => initialTagDefs ?? storage.getTags(),
   );
   const [now, setNow] = useState(() => new Date());
   const dismissed = useRef(false);
@@ -73,6 +91,9 @@ export default function ScreensaverOverlay({
   useEffect(() => {
     if (initialCountdowns) setCountdowns(initialCountdowns);
   }, [initialCountdowns]);
+  useEffect(() => {
+    if (initialTagDefs) setTagDefs(initialTagDefs);
+  }, [initialTagDefs]);
 
   // Clock.
   useEffect(() => {
@@ -143,6 +164,11 @@ export default function ScreensaverOverlay({
                   payload.countdowns.map(normalizeCountdown).filter(Boolean) as Countdown[],
                 );
               }
+              if (Array.isArray(payload.tags)) {
+                setTagDefs(
+                  payload.tags.map(normalizeTagDef).filter(Boolean) as TagDef[],
+                );
+              }
             }
           }),
           listen(SCREENSAVER_SHOWN_EVENT, resetShowState),
@@ -173,6 +199,7 @@ export default function ScreensaverOverlay({
       if (event.key === 'yoloday.tasks') setTasks(storage.getTasks());
       if (event.key === NOTES_KEY) setNotes(storage.getNotes());
       if (event.key === COUNTDOWNS_KEY) setCountdowns(storage.getCountdowns());
+      if (event.key === TAGS_KEY) setTagDefs(storage.getTags());
     };
     window.addEventListener('storage', onStorage);
     return () => {
@@ -217,8 +244,15 @@ export default function ScreensaverOverlay({
     };
   }, [dismiss]);
 
-  const todays = tasks.filter((t) => t.date === todayKey());
+  // Only today's open tasks are listed or counted in "+N more" below:
+  // other days and done tasks are excluded, and a missing/invalid date
+  // never equals today's key (normalizeTask's undated→today migration
+  // happens upstream). Recomputed every render; the 1s clock tick rolls
+  // the list over at midnight.
+  const today = todayKey();
+  const todays = tasks.filter((t) => t.date === today);
   const open = todays.filter((t) => !t.done);
+  const tagByName = new Map(tagDefs.map((def) => [def.name, def]));
   const doneCount = todays.length - open.length;
   const time = now.toLocaleTimeString('en-IN', {
     hour: 'numeric',
@@ -257,12 +291,43 @@ export default function ScreensaverOverlay({
       {open.length > 0 && (
         <section className="screensaver-list">
           <ul>
-            {open.slice(0, MAX_TASKS).map((task) => (
-              <li key={task.id}>
-                <span className="screensaver-check" aria-hidden="true" />
-                <span>{task.title}</span>
-              </li>
-            ))}
+            {open.slice(0, MAX_TASKS).map((task) => {
+              const tags = (Array.isArray(task.tags) ? task.tags : [])
+                .map(normalizeTagName)
+                .filter(Boolean);
+              return (
+                <li key={task.id}>
+                  <span className="screensaver-check" aria-hidden="true" />
+                  <span className="screensaver-task-title">{task.title}</span>
+                  {tags.length > 0 && (
+                    <span className="screensaver-tags">
+                      {tags.slice(0, MAX_TAG_CHIPS).map((name) => {
+                        const hex = tagHex(name, tagByName);
+                        return (
+                          <span
+                            key={name}
+                            className="screensaver-tag"
+                            style={{
+                              color: hex,
+                              background: `${hex}1F`,
+                              borderColor: `${hex}59`,
+                            }}
+                          >
+                            <span className="tag-dot" style={{ background: hex }} />
+                            <span className="screensaver-tag-name">{name}</span>
+                          </span>
+                        );
+                      })}
+                      {tags.length > MAX_TAG_CHIPS && (
+                        <span className="screensaver-tag screensaver-tag-more">
+                          +{tags.length - MAX_TAG_CHIPS}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {open.length > MAX_TASKS && (
             <p className="screensaver-more">+{open.length - MAX_TASKS} more in YoloDay</p>

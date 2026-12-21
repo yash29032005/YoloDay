@@ -193,7 +193,7 @@ body {
 .screensaver-date { font-size: clamp(18px, 2.6vw, 28px); color: var(--yellow); font-weight: 600; }
 .screensaver-summary { margin-top: 10px; font-size: 16px; color: var(--muted); }
 .screensaver-check {
-  flex-shrink: 0; width: 18px; height: 18px; margin-top: 3px;
+  flex-shrink: 0; width: 18px; height: 18px;
   border: 2px solid var(--yellow); border-radius: 5px;
 }
 .screensaver-more { margin-top: 12px; color: var(--muted); font-size: 14px; }
@@ -498,9 +498,26 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 36px;
 }
 .screensaver-list li {
-  display: flex; gap: 11px; align-items: flex-start; min-width: 0;
+  display: flex; gap: 11px; align-items: center; min-width: 0;
   font-size: clamp(16px, 1.8vw, 20px); line-height: 1.35;
 }
+.screensaver-task-title {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.screensaver-tags {
+  display: flex; flex-wrap: nowrap; gap: 4px; flex-shrink: 0; min-width: 0;
+}
+.screensaver-tag {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--black); color: var(--muted);
+  font-size: 11px; font-weight: 600; line-height: 1.5;
+}
+.screensaver-tag-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 90px; min-width: 0;
+}
+.screensaver-tag-more { border-color: transparent; background: none; padding: 2px 2px; }
 
 /* Toasts: manual-action feedback, bottom-right, auto-dismiss ~3s.
    Above the task modal, below the fullscreen screensaver overlay. */
