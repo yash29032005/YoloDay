@@ -16,12 +16,15 @@ import { cacheDel, cacheGet, cacheSet, integrationCacheKey } from './redisCache'
 import {
   IntegrationRecord,
   loadIntegrations,
+  loadTags,
   loadTasks,
   loadUsers,
   saveIntegrations,
+  saveTags,
   saveTasks,
   User,
 } from './store';
+import { ensureTagDefs, normalizeTagDefs, TagDef } from './tags';
 import { mergeImportedTasks, normalizeTasks, Task, todayInTimezone } from './tasks';
 
 /**
@@ -59,6 +62,23 @@ let broadcaster: TasksBroadcaster | null = null;
 /** app.ts registers its SSE broadcaster so scheduled syncs push live. */
 export function registerTasksBroadcaster(fn: TasksBroadcaster): void {
   broadcaster = fn;
+}
+
+export type TagsBroadcaster = (
+  userId: string,
+  payload: {
+    tags: TagDef[];
+    updatedAt: string;
+    originDeviceId: string | null;
+    originConnectionId: string | null;
+  },
+) => void;
+
+let tagsBroadcaster: TagsBroadcaster | null = null;
+
+/** app.ts registers its SSE broadcaster for auto-registered tags. */
+export function registerTagsBroadcaster(fn: TagsBroadcaster): void {
+  tagsBroadcaster = fn;
 }
 
 export interface SyncResult {
@@ -150,6 +170,7 @@ export async function syncIntegration(input: {
   provider: IntegrationProvider;
   record: IntegrationRecord;
   broadcast?: TasksBroadcaster;
+  broadcastTags?: TagsBroadcaster;
 }): Promise<SyncResult> {
   const { user, provider, record } = input;
   return withSyncLock(record.id, async () => {
@@ -254,6 +275,38 @@ export async function syncIntegration(input: {
       Math.max(Date.now(), (stored ? Date.parse(stored.updatedAt) : 0) + 1),
     ).toISOString();
     all[user.id] = { tasks, updatedAt };
+    // Auto-register registry entries for the imported tasks' tags
+    // (source tags like jira/calendar/notion plus any provider
+    // tags) so clients get colours without creating them by hand.
+    // Only saves/broadcasts when something was actually added; the
+    // registry updatedAt is bumped past the stored version so
+    // last-write-wins clients pull/apply it. Origin ids are null —
+    // this is a server-generated change every device should apply.
+    const allTags = await loadTags();
+    const storedTags = allTags[user.id];
+    const { tags: existingTags } = normalizeTagDefs(
+      Array.isArray(storedTags?.tags) ? storedTags.tags : [],
+    );
+    const ensured = ensureTagDefs(
+      existingTags,
+      imported.flatMap((t) => t.tags),
+    );
+    if (ensured.changed) {
+      const tagsUpdatedAt = new Date(
+        Math.max(
+          Date.now(),
+          (storedTags ? Date.parse(storedTags.updatedAt) : 0) + 1,
+        ),
+      ).toISOString();
+      allTags[user.id] = { tags: ensured.tags, updatedAt: tagsUpdatedAt };
+      (input.broadcastTags ?? tagsBroadcaster)?.(user.id, {
+        tags: ensured.tags,
+        updatedAt: tagsUpdatedAt,
+        originDeviceId: null,
+        originConnectionId: null,
+      });
+      await saveTags();
+    }
     (input.broadcast ?? broadcaster)?.(user.id, {
       tasks,
       updatedAt,

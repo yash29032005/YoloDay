@@ -35,7 +35,7 @@ const features = [
   },
   {
     title: 'Calendar with tags',
-    text: 'Day, Week and Month views. Tag tasks — work, home, gym — and find them fast.',
+    text: 'Day, Week and Month views. Custom colored tags, filter by tag, and auto-tags from Jira, Slack, Notion and Calendar.',
     svg: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="8" cy="14" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="14" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="14" r="1" fill="currentColor" stroke="none"/>'),
   },
 ];
@@ -48,7 +48,7 @@ const steps = [
 
 const included = [
   'Lock screen wallpaper, widget & screensaver',
-  'Day / Week / Month calendar with tags',
+  'Day / Week / Month calendar with custom colored tags',
   'Notes & countdowns, synced',
   'Realtime sync — 1 mobile + 1 laptop',
   'Linux desktop wallpaper & screensaver',
@@ -150,8 +150,17 @@ const today = [
                 ))}
               </ul>
               <div class="mt-4 flex gap-1.5">
-                {['Work', 'Health', 'Home'].map((tag) => (
-                  <span class="rounded-full border border-yellow/30 px-2.5 py-0.5 text-[11px] font-medium text-yellow">{tag}</span>
+                {[
+                  { label: 'work', color: '#7FB3D5' },
+                  { label: 'health', color: '#8FCB9B' },
+                  { label: 'home', color: '#F2A7C3' },
+                ].map((tag) => (
+                  <span
+                    class="rounded-full border px-2.5 py-0.5 text-[11px] font-medium text-white"
+                    style={`border-color:${tag.color}59;background:${tag.color}26`}
+                  >
+                    {tag.label}
+                  </span>
                 ))}
               </div>
               <p class="mt-4 text-sm font-semibold text-yellow">Goa trip · 12 days left</p>

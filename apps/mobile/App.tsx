@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   AppState,
   Image,
@@ -200,6 +201,28 @@ const STRINGS = {
     date: 'Date',
     tags: 'Tags',
     addTag: 'Add a tag…',
+    allTags: 'All',
+    newTag: 'New tag',
+    editTag: 'Edit tag',
+    tagName: 'Tag name',
+    tagNamePlaceholder: 'work, home, gym…',
+    tagNameHint: 'Lowercase, no spaces.',
+    tagColor: 'Color',
+    noTags: 'No tags yet.',
+    deleteTag: 'Delete tag',
+    deleteTagTitle: 'Delete “{name}”?',
+    deleteTagBody: 'It will be removed from {count} tasks.',
+    deleteTagBodyOne: 'It will be removed from 1 task.',
+    deleteTagBodyNone: 'No tasks use this tag.',
+    tagSaved: 'Tag saved.',
+    tagDeleted: 'Tag deleted.',
+    tagExists: 'That tag already exists.',
+    enterTagName: 'Enter a tag name.',
+    tagTaskCount: '{count} tasks',
+    tagTaskCountOne: '1 task',
+    noTasksWithTag: 'No tasks with this tag.',
+    tagsConflict: 'Tags changed on another device — showing the latest.',
+    filterByTag: 'Filter by {name}',
     save: 'Save',
     cancel: 'Cancel',
     deleteTask: 'Delete task',
@@ -250,21 +273,30 @@ const STRINGS = {
     notionNoDatabases: 'No databases shared yet. Disconnect, reconnect Notion and select your database page.',
     notionDatabaseSet: 'Notion database set.',
     notionDatabaseFailed: 'Could not set the Notion database. Try again.',
-    webhook: 'Webhook & API token',
-    webhookNote: 'One personal URL — any app can POST to it to add a task. Slack, GitHub, Zapier, shortcuts, curl.',
-    webhookCreate: 'Create webhook',
-    webhookRotate: 'Rotate token',
+    advanced: 'Advanced',
+    webhook: 'Webhook & API',
+    webhookNote: 'Add tasks from other apps with a private URL.',
+    webhookCreate: 'Create URL',
+    webhookRotate: 'Rotate',
     webhookRevoke: 'Revoke',
-    webhookActive: 'Active · token …{hint}',
-    webhookNotCreated: 'Not created yet.',
-    webhookCopyNow: "Copy it now — it won't be shown again.",
-    webhookCopyUrl: 'Copy / share URL',
-    webhookCopyCurl: 'Copy curl',
-    webhookCreated: 'Webhook created — copy the URL now.',
-    webhookRotated: 'Webhook rotated — old URL stopped working.',
-    webhookRevoked: 'Webhook revoked.',
-    webhookFailed: 'Webhook action failed. Try again.',
-    webhookPresets: 'Presets: Slack /yoloday buy milk tomorrow · GitHub Actions curl · phone shortcut plain text.',
+    webhookActive: 'Active · …{hint}',
+    webhookActivePlain: 'Active',
+    webhookNotCreated: 'Not set up',
+    webhookLastUsed: 'Last used {date}',
+    webhookUrlLabel: 'Your webhook URL',
+    webhookCopyNow: "Save this URL now. It won't be shown again.",
+    webhookCopyUrl: 'Copy / share',
+    webhookCopyCurl: 'Copy example',
+    webhookCreated: 'Webhook URL created.',
+    webhookRotated: 'URL rotated. The old URL no longer works.',
+    webhookRevoked: 'Webhook URL revoked.',
+    webhookFailed: 'Something went wrong. Try again.',
+    webhookRotateTitle: 'Rotate URL?',
+    webhookRotateBody: 'The current URL will stop working immediately.',
+    webhookRevokeTitle: 'Revoke URL?',
+    webhookRevokeBody: 'Other apps will no longer be able to add tasks with this URL.',
+    webhookDeveloper: 'Developer details',
+    webhookPresets: 'Slack: /yoloday buy milk tomorrow\nGitHub Actions: POST with curl\nShortcuts: send plain text',
     connect: 'Connect',
     disconnect: 'Disconnect',
     syncNow: 'Sync now',
@@ -297,7 +329,7 @@ const STRINGS = {
       { h: 'Getting started', b: 'YoloDay shows one day at a time. Add what matters, keep it visible on your lock screen, and tick things off as you go. Sign in, unlock Lifetime once (₹99), and your day syncs across 1 mobile + 1 laptop.' },
       { h: 'Adding tasks', b: 'Type in the Add a task field and tap Add — the task lands on the day you are viewing. Tap the circle to tick a task off; tap the task itself to edit its title, date, or tags. Your tasks are saved automatically on this device and synced to your account.' },
       { h: 'Day, Week, Month', b: 'Switch views at the top, like a calendar. Day shows one day, Week shows seven, and Month shows the whole month with dots on busy days. Tap any day in Week or Month to open it. Long-press a task to move it to tomorrow or another day.' },
-      { h: 'Tags', b: 'Tags are labels like work or home. They live inside a task — tap the task to add or remove them — so your day stays clean.' },
+      { h: 'Tags', b: 'Tags are colored labels like work or home. Tap a tag on a task to filter by it, and create, rename or recolor tags in Settings > Tags. Tasks from Jira, Slack, Notion and Calendar are tagged automatically.' },
       { h: 'Lock screen', b: 'Your day can be set as lock-screen wallpaper so it is the first thing you see. The wallpaper is an image, so tasks cannot be ticked there — tick them in the app — tapping the widget or screensaver opens YoloDay. The wallpaper refreshes automatically when your tasks change.' },
       { h: 'Widget', b: 'Add the YoloDay widget to your home screen to see today at a glance. Tap it to open YoloDay and tick tasks. Long-press your home screen, choose Widgets, and select YoloDay.' },
       { h: 'Screensaver', b: 'While your phone is charging, the screensaver shows your day full-screen. Tap it to open YoloDay and tick tasks. Turn it on in Android Settings > Display > Screen saver > YoloDay.' },
@@ -419,6 +451,28 @@ const STRINGS = {
     date: 'तारीख़',
     tags: 'टैग',
     addTag: 'टैग जोड़ें…',
+    allTags: 'सभी',
+    newTag: 'नया टैग',
+    editTag: 'टैग बदलें',
+    tagName: 'टैग का नाम',
+    tagNamePlaceholder: 'work, home, gym…',
+    tagNameHint: 'छोटे अक्षर, बिना स्पेस।',
+    tagColor: 'रंग',
+    noTags: 'अभी कोई टैग नहीं है।',
+    deleteTag: 'टैग हटाएँ',
+    deleteTagTitle: '“{name}” हटाएँ?',
+    deleteTagBody: 'यह {count} कार्यों से हट जाएगा।',
+    deleteTagBodyOne: 'यह 1 कार्य से हट जाएगा।',
+    deleteTagBodyNone: 'कोई कार्य इस टैग का उपयोग नहीं करता।',
+    tagSaved: 'टैग सहेजा गया।',
+    tagDeleted: 'टैग हटाया गया।',
+    tagExists: 'यह टैग पहले से है।',
+    enterTagName: 'टैग का नाम डालें।',
+    tagTaskCount: '{count} कार्य',
+    tagTaskCountOne: '1 कार्य',
+    noTasksWithTag: 'इस टैग का कोई कार्य नहीं है।',
+    tagsConflict: 'टैग दूसरे डिवाइस पर बदले — नवीनतम दिखा रहे हैं।',
+    filterByTag: '{name} से फ़िल्टर करें',
     save: 'सहेजें',
     cancel: 'रद्द करें',
     deleteTask: 'कार्य हटाएँ',
@@ -469,21 +523,30 @@ const STRINGS = {
     notionNoDatabases: 'अभी कोई डेटाबेस साझा नहीं है। डिस्कनेक्ट करके Notion फिर जोड़ें और अपना डेटाबेस पेज चुनें।',
     notionDatabaseSet: 'Notion डेटाबेस सेट हो गया।',
     notionDatabaseFailed: 'Notion डेटाबेस सेट नहीं हुआ। फिर प्रयास करें।',
-    webhook: 'वेबहुक और API टोकन',
-    webhookNote: 'एक व्यक्तिगत URL — कोई भी ऐप कार्य जोड़ने के लिए POST कर सकता है। Slack, GitHub, Zapier, शॉर्टकट, curl।',
-    webhookCreate: 'वेबहुक बनाएँ',
-    webhookRotate: 'टोकन बदलें',
-    webhookRevoke: 'रद्द करें',
-    webhookActive: 'सक्रिय · टोकन …{hint}',
-    webhookNotCreated: 'अभी नहीं बना है।',
-    webhookCopyNow: 'अभी कॉपी करें — फिर नहीं दिखेगा।',
-    webhookCopyUrl: 'URL कॉपी / साझा करें',
-    webhookCopyCurl: 'curl कॉपी करें',
-    webhookCreated: 'वेबहुक बना — URL अभी कॉपी करें।',
-    webhookRotated: 'वेबहुक बदला — पुराना URL बंद हो गया।',
-    webhookRevoked: 'वेबहुक रद्द हो गया।',
-    webhookFailed: 'वेबहुक विफल रहा। फिर प्रयास करें।',
-    webhookPresets: 'प्रीसेट: Slack /yoloday buy milk tomorrow · GitHub Actions curl · फ़ोन शॉर्टकट सादा टेक्स्ट।',
+    advanced: 'उन्नत',
+    webhook: 'Webhook और API',
+    webhookNote: 'निजी URL से दूसरे ऐप से कार्य जोड़ें।',
+    webhookCreate: 'URL बनाएँ',
+    webhookRotate: 'बदलें',
+    webhookRevoke: 'URL बंद करें',
+    webhookActive: 'सक्रिय · …{hint}',
+    webhookActivePlain: 'सक्रिय',
+    webhookNotCreated: 'सेट नहीं है',
+    webhookLastUsed: 'अंतिम उपयोग {date}',
+    webhookUrlLabel: 'आपका webhook URL',
+    webhookCopyNow: 'यह URL अभी सहेजें। यह फिर नहीं दिखेगा।',
+    webhookCopyUrl: 'कॉपी / साझा करें',
+    webhookCopyCurl: 'उदाहरण कॉपी करें',
+    webhookCreated: 'Webhook URL बन गया।',
+    webhookRotated: 'URL बदल गया। पुराना URL अब काम नहीं करेगा।',
+    webhookRevoked: 'Webhook URL बंद हो गया।',
+    webhookFailed: 'कुछ गलत हो गया। फिर प्रयास करें।',
+    webhookRotateTitle: 'URL बदलें?',
+    webhookRotateBody: 'मौजूदा URL तुरंत काम करना बंद कर देगा।',
+    webhookRevokeTitle: 'URL बंद करें?',
+    webhookRevokeBody: 'दूसरे ऐप इस URL से कार्य नहीं जोड़ पाएँगे।',
+    webhookDeveloper: 'डेवलपर विवरण',
+    webhookPresets: 'Slack: /yoloday buy milk tomorrow\nGitHub Actions: curl से POST करें\nShortcuts: सादा टेक्स्ट भेजें',
     connect: 'जोड़ें',
     disconnect: 'हटाएँ',
     syncNow: 'अभी सिंक करें',
@@ -516,7 +579,7 @@ const STRINGS = {
       { h: 'शुरुआत करें', b: 'YoloDay एक बार में एक दिन दिखाता है। जो महत्वपूर्ण है वह जोड़ें, उसे लॉक स्क्रीन पर दृश्य रखें, और काम होते ही टिक करें। साइन इन करें, एक बार Lifetime (₹99) अनलॉक करें, और आपका दिन 1 मोबाइल + 1 लैपटॉप पर सिंक रहेगा।' },
       { h: 'कार्य जोड़ना', b: 'कार्य जोड़ें फ़ील्ड में लिखें और जोड़ें पर टैप करें — कार्य उसी दिन में जुड़ेगा जो आप देख रहे हैं। टिक करने के लिए गोले पर टैप करें; शीर्षक, तारीख़ या टैग बदलने के लिए कार्य पर टैप करें। आपके कार्य इस डिवाइस पर अपने आप सहेजे जाते हैं और आपके खाते से सिंक होते हैं।' },
       { h: 'दिन, सप्ताह, महीना', b: 'ऊपर से कैलेंडर की तरह दृश्य बदलें। दिन एक दिन, सप्ताह सात दिन और महीना पूरा महीना दिखाता है। सप्ताह या महीने में किसी दिन पर टैप करके उसे खोलें। कार्य को कल या दूसरे दिन ले जाने के लिए उसे देर तक दबाएँ।' },
-      { h: 'टैग', b: 'टैग work या home जैसे लेबल हैं। ये कार्य के अंदर रहते हैं — जोड़ने या हटाने के लिए कार्य पर टैप करें — ताकि आपका दिन साफ़ रहे।' },
+      { h: 'टैग', b: 'टैग work या home जैसे रंगीन लेबल हैं। फ़िल्टर करने के लिए कार्य पर टैग टैप करें, और सेटिंग्स > टैग में टैग बनाएँ, नाम या रंग बदलें। Jira, Slack, Notion और Calendar के कार्य अपने आप टैग होते हैं।' },
       { h: 'लॉक स्क्रीन', b: 'आपका दिन लॉक-स्क्रीन वॉलपेपर के रूप में सेट किया जा सकता है ताकि वह सबसे पहले दिखे। वॉलपेपर एक छवि है, इसलिए वहाँ कार्य टिक नहीं हो सकते — उन्हें ऐप में टिक करें — विजेट या स्क्रीनसेवर पर टैप करने से YoloDay खुलेगा। कार्य बदलने पर वॉलपेपर अपने आप ताज़ा होता है।' },
       { h: 'विजेट', b: 'आज का दिन एक नज़र में देखने के लिए होम स्क्रीन पर YoloDay विजेट जोड़ें। होम स्क्रीन को देर तक दबाएँ, विजेट चुनें और YoloDay चुनें।' },
       { h: 'स्क्रीनसेवर', b: 'फ़ोन चार्ज होते समय स्क्रीनसेवर आपका दिन पूरी स्क्रीन पर दिखाता है। कार्य टिक करने के लिए टैप करके YoloDay खोलें। इसे Android Settings > Display > Screen saver > YoloDay में चालू करें।' },
@@ -608,13 +671,27 @@ function formatDateLabel(lang: Lang): string {
   return formatDayLabel(lang, dateKey());
 }
 
-/** Lowercase, deduped, '#'-stripped tags; anything else is dropped. */
+/**
+ * Tag name contract (mobile / desktop / website / API): lowercase, no
+ * spaces (spaces become '-'), '#'-stripped, max 40 chars. '' = invalid.
+ */
+function normalizeTagName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .replace(/^#+/, '')
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, '');
+}
+
+/** Normalized, deduped tags; anything else is dropped. */
 function normalizeTags(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const tags: string[] = [];
   for (const entry of raw) {
-    if (typeof entry !== 'string') continue;
-    const tag = entry.trim().replace(/^#+/, '').toLowerCase().slice(0, 32);
+    const tag = normalizeTagName(entry);
     if (tag && !tags.includes(tag)) tags.push(tag);
     if (tags.length >= 12) break;
   }
@@ -962,6 +1039,108 @@ function countdownsSignature(countdowns: Countdown[]): string {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Custom tags registry. Shared model (mobile / desktop / website / API):
+//   TagDef {id, name, color, createdAt, updatedAt}  (epoch ms stamps)
+// Synced exactly like notes/countdowns (GET/PUT /api/tags {tags, updatedAt,
+// conflict}, tags-updated stream events, ready.tagsUpdatedAt). The server
+// cascades rename/delete into tasks and auto-registers source tags
+// (jira/slack/notion/calendar/webhook) and any tag found on a task, so a
+// task tag missing from the registry ("orphan") is only ever transient —
+// it still renders, with a deterministic default color below.
+// ---------------------------------------------------------------------------
+
+type TagColorKey =
+  | 'yellow' | 'green' | 'blue' | 'purple' | 'pink'
+  | 'orange' | 'red' | 'teal' | 'gray';
+
+interface TagDef {
+  id: string;
+  name: string;
+  color: TagColorKey;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const TAG_COLORS: Record<TagColorKey, string> = {
+  yellow: '#F7D774',
+  green: '#8FCB9B',
+  blue: '#7FB3D5',
+  purple: '#B39DDB',
+  pink: '#F2A7C3',
+  orange: '#F2B880',
+  red: '#F28B82',
+  teal: '#7FC8BC',
+  gray: '#B8B8B8',
+};
+
+const TAG_COLOR_KEYS = Object.keys(TAG_COLORS) as TagColorKey[];
+
+/** Fixed colors for the auto-tags the server registers per source. */
+const SOURCE_TAG_COLORS: Record<string, TagColorKey> = {
+  jira: 'blue',
+  slack: 'purple',
+  notion: 'gray',
+  calendar: 'green',
+  webhook: 'orange',
+};
+
+/**
+ * Deterministic color for a tag with no registry entry (orphan task tag,
+ * or a brand-new typed tag): source defaults above, else a stable hash
+ * of the name into the palette — same name, same color, every device.
+ */
+function defaultTagColorKey(name: string): TagColorKey {
+  const source = SOURCE_TAG_COLORS[name];
+  if (source) return source;
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return TAG_COLOR_KEYS[hash % TAG_COLOR_KEYS.length];
+}
+
+function normalizeTagDef(raw: unknown): TagDef | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || !obj.id) return null;
+  const name = normalizeTagName(obj.name);
+  if (!name) return null;
+  const color =
+    typeof obj.color === 'string' && obj.color in TAG_COLORS
+      ? (obj.color as TagColorKey)
+      : defaultTagColorKey(name);
+  const updatedAt = parseStamp(obj.updatedAt);
+  return {
+    id: obj.id,
+    name,
+    color,
+    createdAt: parseStamp(obj.createdAt) || updatedAt,
+    updatedAt,
+  };
+}
+
+/** Alphabetical, so Settings and the filter row are stable. */
+function sortTagDefs(tags: TagDef[]): TagDef[] {
+  return [...tags].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.createdAt - b.createdAt,
+  );
+}
+
+function tagDefsSignature(tags: TagDef[]): string {
+  return JSON.stringify(
+    tags
+      .map((tag) => [tag.id, tag.name, tag.color, tag.createdAt, tag.updatedAt])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  );
+}
+
+/** Registry color for a tag name; orphans use the deterministic default. */
+function tagColorHex(name: string, registry: TagDef[]): string {
+  const def = registry.find((tag) => tag.name === name);
+  return TAG_COLORS[def ? def.color : defaultTagColorKey(name)];
+}
+
 /** Union merge, last-write-wins per id by updatedAt (same rule as tasks). */
 function mergeById<T extends { id: string; updatedAt: number }>(local: T[], remote: T[]): T[] {
   const byId = new Map<string, T>();
@@ -1230,6 +1409,13 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>(seed);
   const [notes, setNotes] = useState<Note[]>([]);
   const [countdowns, setCountdowns] = useState<Countdown[]>([]);
+  const [tagDefs, setTagDefs] = useState<TagDef[]>([]);
+  /** Active tag filter for the Day/Week/Month list; null = All. */
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  // Tag editor (Settings): null id = creating, string id = editing that one.
+  const [tagEditor, setTagEditor] = useState<{ id: string | null } | null>(null);
+  const [tagNameDraft, setTagNameDraft] = useState('');
+  const [tagColorDraft, setTagColorDraft] = useState<TagColorKey>('yellow');
   const [draft, setDraft] = useState('');
   // Note / countdown editors: null id = adding, string id = editing that one.
   const [noteEditor, setNoteEditor] = useState<{ id: string | null } | null>(null);
@@ -1264,10 +1450,17 @@ export default function App() {
   const [integrationsUnavailable, setIntegrationsUnavailable] = useState(false);
   const [slackLinkCode, setSlackLinkCode] = useState('');
   const [notionDatabases, setNotionDatabases] = useState<NotionDatabaseOption[] | null>(null);
-  // Generic webhook: full URL only in memory right after create/rotate.
-  const [webhook, setWebhook] = useState<{ enabled: boolean; tokenHint: string | null } | null>(null);
+  // Generic webhook (Settings > Advanced, collapsed by default): the full
+  // URL lives only in memory right after create/rotate, never persisted.
+  const [webhook, setWebhook] = useState<{
+    enabled: boolean;
+    tokenHint: string | null;
+    lastUsedAt: string | null;
+  } | null>(null);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookBusy, setWebhookBusy] = useState(false);
+  const [webhookExpanded, setWebhookExpanded] = useState(false);
+  const [webhookDevExpanded, setWebhookDevExpanded] = useState(false);
   const integrationsRef = useRef<IntegrationState[]>(integrations);
   const connectPollRef = useRef(0);
   const loaded = useRef(false);
@@ -1354,6 +1547,19 @@ export default function App() {
    *  sent as the PUT stamp so last-write-wins compares edit times. */
   const notesLocalUpdatedAtRef = useRef(0);
   const countdownsLocalUpdatedAtRef = useRef(0);
+  // Tags registry sync bookkeeping, mirroring notes/countdowns above.
+  const tagDefsRef = useRef<TagDef[]>([]);
+  const tagsSyncReadyRef = useRef(false);
+  const tagsPullPromiseRef = useRef<Promise<boolean> | null>(null);
+  const tagsPullAgainRef = useRef<{ stamp: number } | null>(null);
+  const tagsPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncedTagsSignatureRef = useRef<string | null>(null);
+  const lastRemoteTagsUpdatedAtRef = useRef(0);
+  const tagsLocalUpdatedAtRef = useRef(0);
+  /** In-flight tags push that task pushes must wait behind (rename/delete
+   *  cascade, new registry entry) so a task PUT can never re-register an
+   *  old tag name on the server after the registry change lands. */
+  const tagsGateRef = useRef<Promise<void> | null>(null);
 
   const c = COLORS;
   const t: Strings = STRINGS[lang];
@@ -1363,6 +1569,23 @@ export default function App() {
   const styles = useMemo(() => makeStyles(c), [c]);
   // Static per launch: the native module ships with the build, not at runtime.
   const nativeAvailable = isNativeAvailable();
+  // One-line status for the collapsed Advanced > Webhook & API row.
+  const webhookSummary =
+    webhook === null
+      ? '…'
+      : webhook.enabled
+        ? webhook.tokenHint
+          ? t.webhookActive.replace('{hint}', webhook.tokenHint)
+          : t.webhookActivePlain
+        : t.webhookNotCreated;
+  const webhookCurl = webhookUrl
+    ? `curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`
+    : '';
+  // Developer-details example; placeholder until a URL is created/rotated
+  // in this session (the real URL is never stored or re-shown).
+  const webhookCurlExample =
+    webhookCurl ||
+    `curl -X POST <your-webhook-url> -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`;
 
   const setAuth = (next: AuthState) => {
     authStateRef.current = next;
@@ -1391,6 +1614,9 @@ export default function App() {
         countdownsSignature: lastSyncedCountdownsSignatureRef.current,
         countdownsRemoteUpdatedAt: lastRemoteCountdownsUpdatedAtRef.current,
         countdownsLocalUpdatedAt: countdownsLocalUpdatedAtRef.current,
+        tagsSignature: lastSyncedTagsSignatureRef.current,
+        tagsRemoteUpdatedAt: lastRemoteTagsUpdatedAtRef.current,
+        tagsLocalUpdatedAt: tagsLocalUpdatedAtRef.current,
       }),
     ).catch(() => {});
   };
@@ -1409,6 +1635,11 @@ export default function App() {
     lastRemoteCountdownsUpdatedAtRef.current = 0;
     notesLocalUpdatedAtRef.current = 0;
     countdownsLocalUpdatedAtRef.current = 0;
+    tagsSyncReadyRef.current = false;
+    lastSyncedTagsSignatureRef.current = null;
+    lastRemoteTagsUpdatedAtRef.current = 0;
+    tagsLocalUpdatedAtRef.current = 0;
+    tagsGateRef.current = null;
     setUser(null);
     // Drop native background-sync credentials + stored tasks and cancel
     // WorkManager, so a logged-out phone never keeps pulling — or showing
@@ -1417,7 +1648,7 @@ export default function App() {
     await AsyncStorage.multiRemove([AUTH_KEY, SYNC_KEY]).catch(() => {});
   };
 
-  /** Manual logout flushes pending task/note/countdown edits first; the
+  /** Manual logout flushes pending task/note/countdown/tag edits first; the
    *  local copies are then cleared so the next account on this phone
    *  never sees/merges them (clearAuth also drops the native payload,
    *  countdown label and pinned note included). */
@@ -1428,6 +1659,27 @@ export default function App() {
         ...(deviceIdRef.current ? { originDeviceId: deviceIdRef.current } : {}),
         originConnectionId: connectionIdRef.current,
       };
+      // Tags flush first, awaited: a pending rename/delete cascade must
+      // land before the task list, or the task PUT could re-register the
+      // old tag name server-side.
+      if (
+        tagsSyncReadyRef.current &&
+        tagDefsSignature(tagDefsRef.current) !== lastSyncedTagsSignatureRef.current
+      ) {
+        try {
+          await apiFetch('/api/tags', {
+            method: 'PUT',
+            token,
+            body: {
+              tags: tagDefsRef.current,
+              updatedAt: tagsLocalUpdatedAtRef.current || Date.now(),
+              ...origin,
+            },
+          });
+        } catch {
+          // Offline logout still proceeds; server copy remains.
+        }
+      }
       const flushes: Promise<unknown>[] = [];
       if (syncReadyRef.current) {
         flushes.push(
@@ -1483,6 +1735,7 @@ export default function App() {
     if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
     if (notesPushTimerRef.current) clearTimeout(notesPushTimerRef.current);
     if (countdownsPushTimerRef.current) clearTimeout(countdownsPushTimerRef.current);
+    if (tagsPushTimerRef.current) clearTimeout(tagsPushTimerRef.current);
     await clearAuth();
     setTasks([]);
     tasksRef.current = [];
@@ -1490,6 +1743,10 @@ export default function App() {
     notesRef.current = [];
     setCountdowns([]);
     countdownsRef.current = [];
+    setTagDefs([]);
+    tagDefsRef.current = [];
+    setTagFilter(null);
+    setTagEditor(null);
     setNoteEditor(null);
     setCountdownEditor(null);
     setAuthView('signin');
@@ -1517,6 +1774,17 @@ export default function App() {
   const pushTasks = async () => {
     const token = tokenRef.current;
     if (!token || !isLifetime(userRef.current) || authStateRef.current !== 'ready') return;
+    if (tagsGateRef.current) {
+      // A tag rename/delete (or new registry entry) pushes first; only
+      // then may the task list go up, so it cannot resurrect an old name.
+      try {
+        await tagsGateRef.current;
+      } catch {
+        // Tags push failed (offline): server auto-registration is the
+        // backstop, and the debounced tags push retries on its own.
+      }
+      if (tokenRef.current !== token) return; // logged out while waiting
+    }
     if (!syncReadyRef.current) {
       const pulled = await pullTasks(token);
       if (!pulled) return;
@@ -1666,16 +1934,19 @@ export default function App() {
 
 
   // ---------------------------------------------------------------------
-  // Notes/countdowns sync: one engine, two collections, same rules as
-  // tasks above. GET/PUT /api/notes {notes, updatedAt, conflict} and
-  // GET/PUT /api/countdowns likewise; last-write-wins by the collection
-  // stamp (last local edit time), a conflict response adopts the server
-  // copy, and realtime events from this device/connection are ignored.
+  // Notes/countdowns/tags sync: one engine, three collections, same rules
+  // as tasks above. GET/PUT /api/notes {notes, updatedAt, conflict},
+  // /api/countdowns and /api/tags likewise; last-write-wins by the
+  // collection stamp (last local edit time), a conflict response adopts
+  // the server copy, and realtime events from this device/connection are
+  // ignored.
   // ---------------------------------------------------------------------
 
   interface CollectionSync<T extends { id: string; updatedAt: number }> {
     path: string;
-    key: 'notes' | 'countdowns';
+    key: 'notes' | 'countdowns' | 'tags';
+    /** Called when a PUT conflict adopts the server copy (tags toast). */
+    onConflict?: () => void;
     normalize: (raw: unknown) => T | null;
     signature: (items: T[]) => string;
     sort: (items: T[]) => T[];
@@ -1728,6 +1999,27 @@ export default function App() {
     lastSyncedSignatureRef: lastSyncedCountdownsSignatureRef,
     lastRemoteUpdatedAtRef: lastRemoteCountdownsUpdatedAtRef,
     localUpdatedAtRef: countdownsLocalUpdatedAtRef,
+  });
+
+  const tagsSync = (): CollectionSync<TagDef> => ({
+    path: '/api/tags',
+    key: 'tags',
+    normalize: normalizeTagDef,
+    signature: tagDefsSignature,
+    sort: sortTagDefs,
+    getLocal: () => tagDefsRef.current,
+    setLocal: (items) => {
+      tagDefsRef.current = items;
+      setTagDefs(items);
+    },
+    syncReadyRef: tagsSyncReadyRef,
+    pullPromiseRef: tagsPullPromiseRef,
+    pullAgainRef: tagsPullAgainRef,
+    pushTimerRef: tagsPushTimerRef,
+    lastSyncedSignatureRef: lastSyncedTagsSignatureRef,
+    lastRemoteUpdatedAtRef: lastRemoteTagsUpdatedAtRef,
+    localUpdatedAtRef: tagsLocalUpdatedAtRef,
+    onConflict: () => showToast(t.tagsConflict, 'error'),
   });
 
   /**
@@ -1880,6 +2172,7 @@ export default function App() {
             .filter((item: T | null): item is T => item !== null)
         : null;
       if (data?.conflict && serverList) {
+        cfg.onConflict?.();
         // Server copy is newer: adopt it. Edits that landed while the
         // PUT was in flight merge instead of being silently dropped,
         // and their newer edit stamp wins the re-push.
@@ -1924,6 +2217,8 @@ export default function App() {
     pullCollection(notesSync(), token, stampHint);
   const pullCountdowns = (token: string, stampHint = 0) =>
     pullCollection(countdownsSync(), token, stampHint);
+  const pullTags = (token: string, stampHint = 0) =>
+    pullCollection(tagsSync(), token, stampHint);
 
   /** Stamp a local edit (add/edit/delete/pin) for last-write-wins. */
   const touchNotes = () => {
@@ -1933,6 +2228,29 @@ export default function App() {
   const touchCountdowns = () => {
     countdownsLocalUpdatedAtRef.current = Date.now();
     persistSyncMeta();
+  };
+  const touchTags = () => {
+    tagsLocalUpdatedAtRef.current = Date.now();
+    persistSyncMeta();
+  };
+
+  /**
+   * Push the tag registry now, then the task list behind it. Used after
+   * rename/delete (local tasks already cascaded) and when a task gains a
+   * brand-new registry tag: the registry change must reach the server
+   * before any task PUT, or the server would auto-register the old/new
+   * name itself and the cascade could be undone. The follow-up task push
+   * also overwrites any stale task PUT that was already in flight.
+   * Callers update tagDefsRef/tasksRef synchronously before calling, so
+   * the snapshots below are the new state, not the pre-render one.
+   */
+  const pushTagsThenTasks = () => {
+    const gate = pushCollection(tagsSync()).catch(() => {});
+    tagsGateRef.current = gate;
+    void gate.then(() => {
+      if (tagsGateRef.current === gate) tagsGateRef.current = null;
+      schedulePush();
+    });
   };
 
   const registerDevice = async (
@@ -1981,6 +2299,7 @@ export default function App() {
     void pullTasks(token);
     void pullNotes(token);
     void pullCountdowns(token);
+    void pullTags(token);
   };
 
   const refreshMe = async (fromPaywall = false) => {
@@ -2060,6 +2379,21 @@ export default function App() {
             countdownsRef.current = restoredCountdowns;
             setCountdowns(restoredCountdowns);
           }
+          if (Array.isArray(s.tagDefs)) {
+            const seen = new Set<string>();
+            const restoredTags = sortTagDefs(
+              s.tagDefs
+                .map(normalizeTagDef)
+                .filter((tag: TagDef | null): tag is TagDef => tag !== null)
+                .filter((tag: TagDef) => {
+                  if (seen.has(tag.name)) return false;
+                  seen.add(tag.name);
+                  return true;
+                }),
+            );
+            tagDefsRef.current = restoredTags;
+            setTagDefs(restoredTags);
+          }
           if (s.settings) setSettings((v) => ({ ...v, ...s.settings }));
           // Legacy saved theme is ignored: fixed black/yellow theme now.
           if (s.lang === 'en' || s.lang === 'hi') setLang(s.lang);
@@ -2090,6 +2424,11 @@ export default function App() {
             meta?.countdownsRemoteUpdatedAt,
           );
           countdownsLocalUpdatedAtRef.current = parseStamp(meta?.countdownsLocalUpdatedAt);
+          if (typeof meta?.tagsSignature === 'string') {
+            lastSyncedTagsSignatureRef.current = meta.tagsSignature;
+          }
+          lastRemoteTagsUpdatedAtRef.current = parseStamp(meta?.tagsRemoteUpdatedAt);
+          tagsLocalUpdatedAtRef.current = parseStamp(meta?.tagsLocalUpdatedAt);
         }
         deviceIdRef.current = rawDevice || Crypto.randomUUID();
         if (!rawDevice) {
@@ -2143,12 +2482,13 @@ export default function App() {
     tasksRef.current = tasks;
     notesRef.current = notes;
     countdownsRef.current = countdowns;
+    tagDefsRef.current = tagDefs;
     if (!loaded.current) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ tasks, notes, countdowns, settings, lang, name }),
+      JSON.stringify({ tasks, notes, countdowns, tagDefs, settings, lang, name }),
     ).catch(() => {});
-  }, [tasks, notes, countdowns, settings, lang, name]);
+  }, [tasks, notes, countdowns, tagDefs, settings, lang, name]);
 
   useEffect(() => {
     if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
@@ -2184,6 +2524,16 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countdowns, authState, user]);
+
+  useEffect(() => {
+    if (!loaded.current || authState !== 'ready' || !isLifetime(user)) return;
+    if (tagDefsSignature(tagDefs) === lastSyncedTagsSignatureRef.current) return;
+    scheduleCollectionPush(tagsSync());
+    return () => {
+      if (tagsPushTimerRef.current) clearTimeout(tagsPushTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tagDefs, authState, user]);
 
   // Keep lock wallpaper + widget in step with tasks (debounced). Only once
   // signed in with Lifetime, so seed/logged-out tasks never reach the lock
@@ -2310,9 +2660,11 @@ export default function App() {
   // endpoint yet), and a pull on foreground. Cleanup on logout/paywall
   // closes the stream and stops the poll. Remote changes land via
   // applyRemoteTasks -> setTasks, which re-triggers the native
-  // wallpaper/widget/screensaver effect above. Notes/countdowns ride the
-  // same stream (notes-updated / countdowns-updated, ready stamps), the
-  // same 60s poll and the same foreground pull.
+  // wallpaper/widget/screensaver effect above. Notes/countdowns/tags ride
+  // the same stream (notes-updated / countdowns-updated / tags-updated,
+  // ready stamps), the same 60s poll and the same foreground pull. A tag
+  // rename/delete made elsewhere arrives as tags-updated plus the
+  // server-cascaded tasks-updated, so local tasks need no cascade here.
   useEffect(() => {
     if (authState !== 'ready' || !isLifetime(user)) return;
     const token = tokenRef.current;
@@ -2328,7 +2680,8 @@ export default function App() {
           event.type !== 'ready' &&
           event.type !== 'tasks-updated' &&
           event.type !== 'notes-updated' &&
-          event.type !== 'countdowns-updated'
+          event.type !== 'countdowns-updated' &&
+          event.type !== 'tags-updated'
         ) {
           return;
         }
@@ -2350,7 +2703,9 @@ export default function App() {
               ? lastRemoteNotesUpdatedAtRef
               : event.type === 'countdowns-updated'
                 ? lastRemoteCountdownsUpdatedAtRef
-                : lastRemoteUpdatedAtRef;
+                : event.type === 'tags-updated'
+                  ? lastRemoteTagsUpdatedAtRef
+                  : lastRemoteUpdatedAtRef;
           if (stamp > stampRef.current) {
             stampRef.current = stamp;
             persistSyncMeta();
@@ -2370,31 +2725,50 @@ export default function App() {
           if (!countdownsSyncReadyRef.current || countdownsStamp === 0 || countdownsStamp > lastRemoteCountdownsUpdatedAtRef.current) {
             void pullCountdowns(token, countdownsStamp);
           }
+          const tagsStamp = parseStamp(data.tagsUpdatedAt);
+          if (!tagsSyncReadyRef.current || tagsStamp === 0 || tagsStamp > lastRemoteTagsUpdatedAtRef.current) {
+            void pullTags(token, tagsStamp);
+          }
           return;
         }
-        if (event.type === 'notes-updated' || event.type === 'countdowns-updated') {
-          const isNotes = event.type === 'notes-updated';
-          const payload = isNotes ? data.notes : data.countdowns;
+        if (
+          event.type === 'notes-updated' ||
+          event.type === 'countdowns-updated' ||
+          event.type === 'tags-updated'
+        ) {
+          const payload =
+            event.type === 'notes-updated'
+              ? data.notes
+              : event.type === 'countdowns-updated'
+                ? data.countdowns
+                : data.tags;
           if (Array.isArray(payload)) {
             // Apply the payload directly, like tasks below.
-            if (isNotes) {
+            if (event.type === 'notes-updated') {
               const remote = payload
                 .map(normalizeNote)
                 .filter((note: Note | null): note is Note => note !== null);
               applyRemoteCollection(notesSync(), remote, stamp);
               notesSyncReadyRef.current = true;
-            } else {
+            } else if (event.type === 'countdowns-updated') {
               const remote = payload
                 .map(normalizeCountdown)
                 .filter((cd: Countdown | null): cd is Countdown => cd !== null);
               applyRemoteCollection(countdownsSync(), remote, stamp);
               countdownsSyncReadyRef.current = true;
+            } else {
+              const remote = payload
+                .map(normalizeTagDef)
+                .filter((tag: TagDef | null): tag is TagDef => tag !== null);
+              applyRemoteCollection(tagsSync(), remote, stamp);
+              tagsSyncReadyRef.current = true;
             }
             debugSync('stream applied', event.type);
           } else {
             // Payload-less event: pull canonical state.
-            if (isNotes) void pullNotes(token, stamp);
-            else void pullCountdowns(token, stamp);
+            if (event.type === 'notes-updated') void pullNotes(token, stamp);
+            else if (event.type === 'countdowns-updated') void pullCountdowns(token, stamp);
+            else void pullTags(token, stamp);
           }
           return;
         }
@@ -2418,12 +2792,14 @@ export default function App() {
       void pullTasks(token);
       void pullNotes(token);
       void pullCountdowns(token);
+      void pullTags(token);
     }, 60_000);
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void pullTasks(token);
         void pullNotes(token);
         void pullCountdowns(token);
+        void pullTags(token);
       } else if (state === 'background') {
         // Hand off to WorkManager before JS suspension: one pull now,
         // then the 15-min periodic worker keeps surfaces current.
@@ -2663,6 +3039,7 @@ export default function App() {
       void pullTasks(token);
       void pullNotes(token);
       void pullCountdowns(token);
+      void pullTags(token);
     } finally {
       setBusy(null);
     }
@@ -2782,7 +3159,7 @@ export default function App() {
   };
 
   const addDetailTag = () => {
-    const tag = tagDraft.trim().replace(/^#+/, '').toLowerCase().slice(0, 32);
+    const tag = normalizeTagName(tagDraft);
     if (tag && !detailTags.includes(tag)) setDetailTags((v) => [...v, tag]);
     setTagDraft('');
   };
@@ -2791,7 +3168,18 @@ export default function App() {
     if (!detailId) return;
     const title = detailTitle.trim();
     if (!title) return;
-    updateTask(detailId, { title, date: detailDate, tags: detailTags });
+    // A tag typed but not yet added with the Add button still counts.
+    const pending = normalizeTagName(tagDraft);
+    const finalTags =
+      pending && !detailTags.includes(pending)
+        ? [...detailTags, pending]
+        : detailTags;
+    // New typed tags join the registry (deterministic default color);
+    // removing a chip above only ever removes it from this task.
+    const registered = ensureTagDefs(finalTags);
+    updateTask(detailId, { title, date: detailDate, tags: finalTags });
+    // Registry first, task list behind it (see pushTagsThenTasks).
+    if (registered) pushTagsThenTasks();
     setDetailId(null);
   };
 
@@ -2942,6 +3330,169 @@ export default function App() {
     showToast(t.countdownDeleted);
   };
 
+  // --- Custom tags (Settings section + task detail) ---
+
+  /** Set registry state and its ref together: gated pushes read the ref
+   *  synchronously, before React re-renders and the persist effect runs. */
+  const applyTagDefs = (next: TagDef[]) => {
+    tagDefsRef.current = next;
+    setTagDefs(next);
+  };
+  const applyTasks = (next: Task[]) => {
+    tasksRef.current = next;
+    setTasks(next);
+  };
+
+  /**
+   * Register any of `names` missing from the registry with their
+   * deterministic default color. Returns true when the registry changed.
+   */
+  const ensureTagDefs = (names: string[]): boolean => {
+    const missing = names.filter(
+      (name) => !tagDefsRef.current.some((def) => def.name === name),
+    );
+    if (missing.length === 0) return false;
+    const now = Date.now();
+    touchTags();
+    applyTagDefs(
+      sortTagDefs([
+        ...tagDefsRef.current,
+        ...missing.map((name) => ({
+          id: Crypto.randomUUID(),
+          name,
+          color: defaultTagColorKey(name),
+          createdAt: now,
+          updatedAt: now,
+        })),
+      ]),
+    );
+    return true;
+  };
+
+  const openTagEditor = (def?: TagDef) => {
+    setTagEditor({ id: def?.id ?? null });
+    setTagNameDraft(def?.name ?? '');
+    setTagColorDraft(def?.color ?? 'yellow');
+  };
+
+  const saveTag = () => {
+    const name = normalizeTagName(tagNameDraft);
+    if (!name) {
+      showToast(t.enterTagName, 'error');
+      return;
+    }
+    const editingId = tagEditor?.id ?? null;
+    // Duplicate registry names are prevented. Creating a name that only
+    // exists as an orphan on tasks is allowed — it adopts/registers it.
+    if (tagDefsRef.current.some((def) => def.name === name && def.id !== editingId)) {
+      showToast(t.tagExists, 'error');
+      return;
+    }
+    const now = Date.now();
+    if (editingId) {
+      const prev = tagDefsRef.current.find((def) => def.id === editingId);
+      if (!prev) {
+        setTagEditor(null);
+        return;
+      }
+      const renamed = prev.name !== name;
+      // Renaming onto an orphan task tag would silently merge two tags.
+      if (renamed && tasksRef.current.some((task) => task.tags.includes(name))) {
+        showToast(t.tagExists, 'error');
+        return;
+      }
+      touchTags();
+      applyTagDefs(
+        sortTagDefs(
+          tagDefsRef.current.map((def) =>
+            def.id === editingId
+              ? { ...def, name, color: tagColorDraft, updatedAt: now }
+              : def,
+          ),
+        ),
+      );
+      if (renamed) {
+        // Cascade into local tasks immediately (the server does the same
+        // and broadcasts it; this keeps the UI correct offline). Seed
+        // tasks keep updatedAt 0 so they are never pushed as real tasks.
+        applyTasks(
+          tasksRef.current.map((task) =>
+            task.tags.includes(prev.name)
+              ? {
+                  ...task,
+                  tags: normalizeTags(
+                    task.tags.map((tag) => (tag === prev.name ? name : tag)),
+                  ),
+                  updatedAt: task.updatedAt > 0 ? now : 0,
+                }
+              : task,
+          ),
+        );
+        if (tagFilter === prev.name) setTagFilter(name);
+        pushTagsThenTasks();
+      }
+    } else {
+      touchTags();
+      applyTagDefs(
+        sortTagDefs([
+          ...tagDefsRef.current,
+          {
+            id: Crypto.randomUUID(),
+            name,
+            color: tagColorDraft,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]),
+      );
+    }
+    setTagEditor(null);
+    showToast(t.tagSaved);
+  };
+
+  const deleteTag = (def: TagDef) => {
+    const count = tasksRef.current.filter((task) =>
+      task.tags.includes(def.name),
+    ).length;
+    Alert.alert(
+      t.deleteTagTitle.replace('{name}', def.name),
+      count === 0
+        ? t.deleteTagBodyNone
+        : count === 1
+          ? t.deleteTagBodyOne
+          : t.deleteTagBody.replace('{count}', String(count)),
+      [
+        { text: t.cancel, style: 'cancel' },
+        {
+          text: t.deleteTag,
+          style: 'destructive',
+          onPress: () => {
+            const now = Date.now();
+            touchTags();
+            applyTagDefs(tagDefsRef.current.filter((item) => item.id !== def.id));
+            // Remove from local tasks now; server cascade is the backstop
+            // for other devices. Registry pushes before the task list.
+            applyTasks(
+              tasksRef.current.map((task) =>
+                task.tags.includes(def.name)
+                  ? {
+                      ...task,
+                      tags: task.tags.filter((tag) => tag !== def.name),
+                      updatedAt: task.updatedAt > 0 ? now : 0,
+                    }
+                  : task,
+              ),
+            );
+            if (tagFilter === def.name) setTagFilter(null);
+            setTagEditor(null);
+            pushTagsThenTasks();
+            showToast(t.tagDeleted);
+          },
+        },
+      ],
+    );
+  };
+
   /** Quick date chips for the editors; the text field takes any date. */
   const editorDateChips = (offsets: number[]): { date: string; label: string }[] =>
     offsets.map((offset) => {
@@ -3059,6 +3610,17 @@ export default function App() {
   };
 
 
+  // Server may report when the webhook last added a task; shown only when
+  // it actually sends a valid timestamp.
+  const webhookLastUsedOf = (value: unknown): string | null => {
+    if (!value || typeof value !== 'object') return null;
+    const obj = value as Record<string, unknown>;
+    const raw = [obj.lastUsedAt, obj.lastUsed, obj.last_used_at].find(
+      (v): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v)),
+    );
+    return raw ?? null;
+  };
+
   const loadWebhook = async () => {
     const token = tokenRef.current;
     if (!token) return;
@@ -3066,12 +3628,16 @@ export default function App() {
       const { status, data } = await apiFetch('/api/webhook', { token });
       if (tokenRef.current !== token) return;
       if (status >= 200 && status < 300 && data?.webhook) {
-        setWebhook({ enabled: data.webhook.enabled === true, tokenHint: data.webhook.tokenHint ?? null });
+        setWebhook({
+          enabled: data.webhook.enabled === true,
+          tokenHint: data.webhook.tokenHint ?? null,
+          lastUsedAt: webhookLastUsedOf(data.webhook),
+        });
       } else {
-        setWebhook({ enabled: false, tokenHint: null });
+        setWebhook({ enabled: false, tokenHint: null, lastUsedAt: null });
       }
     } catch {
-      setWebhook({ enabled: false, tokenHint: null });
+      setWebhook({ enabled: false, tokenHint: null, lastUsedAt: null });
     }
   };
 
@@ -3086,7 +3652,12 @@ export default function App() {
         return;
       }
       setWebhookUrl(data.url);
-      setWebhook({ enabled: true, tokenHint: data.webhook?.tokenHint ?? null });
+      setWebhook({
+        enabled: true,
+        tokenHint: data.webhook?.tokenHint ?? null,
+        lastUsedAt: webhookLastUsedOf(data.webhook),
+      });
+      setWebhookExpanded(true);
       showToast(data.rotated ? t.webhookRotated : t.webhookCreated);
     } catch {
       showToast(networkError, 'error');
@@ -3105,14 +3676,34 @@ export default function App() {
         showToast(friendlyApiError(data, t.webhookFailed), 'error');
         return;
       }
-      setWebhook({ enabled: false, tokenHint: null });
+      setWebhook({ enabled: false, tokenHint: null, lastUsedAt: null });
       setWebhookUrl('');
+      setWebhookDevExpanded(false);
       showToast(t.webhookRevoked);
     } catch {
       showToast(networkError, 'error');
     } finally {
       setWebhookBusy(false);
     }
+  };
+
+  // Rotate/revoke break any app already using the URL, so confirm first.
+  const confirmRotateWebhook = () => {
+    Alert.alert(t.webhookRotateTitle, t.webhookRotateBody, [
+      { text: t.cancel, style: 'cancel' },
+      { text: t.webhookRotate, onPress: () => void createWebhook() },
+    ]);
+  };
+
+  const confirmRevokeWebhook = () => {
+    Alert.alert(t.webhookRevokeTitle, t.webhookRevokeBody, [
+      { text: t.cancel, style: 'cancel' },
+      {
+        text: t.webhookRevoke,
+        style: 'destructive',
+        onPress: () => void revokeWebhook(),
+      },
+    ]);
   };
 
   const shareWebhookText = async (text: string) => {
@@ -3167,6 +3758,7 @@ export default function App() {
           if (merged?.find((i) => i.key === item.key)?.connected) {
             showToast(`${item.label}: ${t.connected}.`);
             void pullTasks(token);
+            void pullTags(token);
             return;
           }
         }
@@ -3178,6 +3770,7 @@ export default function App() {
       if (merged?.find((i) => i.key === item.key)?.connected) {
         showToast(`${item.label}: ${t.connected}.`);
         void pullTasks(token);
+        void pullTags(token);
       }
     } catch {
       showToast(networkError, 'error');
@@ -3333,6 +3926,7 @@ export default function App() {
       );
       await loadIntegrations();
       void pullTasks(token);
+      void pullTags(token);
     } catch {
       showToast(`${item.label}: ${networkError}`, 'error');
     } finally {
@@ -3351,9 +3945,30 @@ export default function App() {
   const previewPinnedNote = lockPinnedNote(notes);
   const detailTask = detailId ? tasks.find((task) => task.id === detailId) : undefined;
   const moveTaskItem = moveId ? tasks.find((task) => task.id === moveId) : undefined;
+  const sortedTagDefs = sortTagDefs(tagDefs);
+  // Task count per tag name, across all tasks (filter row + Settings).
+  const tagCounts = new Map<string, number>();
+  for (const task of tasks) {
+    for (const tag of task.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+  }
+  // Filter options: registry tags plus orphan task tags, alphabetical.
+  const filterTagNames = [
+    ...new Set([...sortedTagDefs.map((def) => def.name), ...tagCounts.keys()]),
+  ].sort((a, b) => a.localeCompare(b));
+  const matchesTagFilter = (task: Task) =>
+    !tagFilter || task.tags.includes(tagFilter);
+  const visibleSelectedTasks = selectedTasks.filter(matchesTagFilter);
+  // A filter whose tag vanished (deleted/renamed on another device, and
+  // no task carries it anymore) clears instead of showing an empty list
+  // with no filter row to undo it.
+  const tagFilterValid = !tagFilter || filterTagNames.includes(tagFilter);
+  useEffect(() => {
+    if (!tagFilterValid) setTagFilter(null);
+  }, [tagFilterValid]);
 
-  /** One task row: circle ticks, title tap edits, long-press moves. Tags
-   *  deliberately never render here — they live in the detail modal. */
+  /** One task row: circle ticks, title tap edits, long-press moves.
+   *  Up to 3 small tag chips under the title (+N opens the detail);
+   *  tapping a chip filters the list by that tag. */
   const renderTaskRow = (task: Task, i: number) => (
     <View key={task.id} style={[styles.task, i > 0 && styles.taskDivider]}>
       <Pressable
@@ -3366,15 +3981,51 @@ export default function App() {
       >
         {task.done ? <Text style={styles.tick}>✓</Text> : null}
       </Pressable>
-      <Pressable
-        onPress={() => openDetail(task)}
-        onLongPress={() => setMoveId(task.id)}
-        delayLongPress={350}
-        style={styles.taskBody}
-      >
-        <Text style={[styles.taskText, task.done && styles.taskDone]}>{task.title}</Text>
-        {task.source ? <Text style={styles.taskSource}>{task.source}</Text> : null}
-      </Pressable>
+      <View style={styles.taskBody}>
+        <Pressable
+          onPress={() => openDetail(task)}
+          onLongPress={() => setMoveId(task.id)}
+          delayLongPress={350}
+        >
+          <Text style={[styles.taskText, task.done && styles.taskDone]}>{task.title}</Text>
+          {task.source ? <Text style={styles.taskSource}>{task.source}</Text> : null}
+        </Pressable>
+        {task.tags.length > 0 ? (
+          <View style={styles.tagChipsRow}>
+            {task.tags.slice(0, 3).map((tag) => {
+              const hex = tagColorHex(tag, tagDefs);
+              return (
+                <Pressable
+                  key={tag}
+                  onPress={() => setTagFilter(tag)}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: tagFilter === tag }}
+                  accessibilityLabel={t.filterByTag.replace('{name}', tag)}
+                  style={[
+                    styles.tagChip,
+                    { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
+                  ]}
+                >
+                  <View style={[styles.tagDot, { backgroundColor: hex }]} />
+                  <Text style={styles.tagChipText}>{tag}</Text>
+                </Pressable>
+              );
+            })}
+            {task.tags.length > 3 ? (
+              <Pressable
+                onPress={() => openDetail(task)}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={t.tags}
+                style={styles.tagChipMore}
+              >
+                <Text style={styles.tagChipMoreText}>+{task.tags.length - 3}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 
@@ -3910,6 +4561,78 @@ export default function App() {
             </View>
           </View>
 
+          {filterTagNames.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.filterScroll}
+              contentContainerStyle={styles.filterRow}
+            >
+              <Pressable
+                onPress={() => setTagFilter(null)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: !tagFilter }}
+                style={[
+                  styles.filterChip,
+                  !tagFilter
+                    ? { backgroundColor: c.yellow, borderColor: c.yellow }
+                    : { backgroundColor: c.card, borderColor: c.border },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    !tagFilter && styles.filterChipTextOn,
+                  ]}
+                >
+                  {t.allTags}
+                </Text>
+              </Pressable>
+              {filterTagNames.map((tag) => {
+                const hex = tagColorHex(tag, tagDefs);
+                const selected = tagFilter === tag;
+                return (
+                  <Pressable
+                    key={tag}
+                    onPress={() => setTagFilter(tag)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={t.filterByTag.replace('{name}', tag)}
+                    style={[
+                      styles.filterChip,
+                      selected
+                        ? { backgroundColor: hex, borderColor: hex }
+                        : { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.tagDot,
+                        { backgroundColor: selected ? c.onYellow : hex },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        selected && styles.filterChipTextOn,
+                      ]}
+                    >
+                      {tag}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.filterCount,
+                        selected && styles.filterChipTextOn,
+                      ]}
+                    >
+                      {tagCounts.get(tag) ?? 0}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
           <Animated.View
             style={{
               opacity: viewAnim,
@@ -3927,10 +4650,14 @@ export default function App() {
             {viewMode === 'day' && (
               <>
                 <View style={styles.dayCard}>
-                  {selectedTasks.length === 0 ? (
-                    <Text style={styles.empty}>{t.nothing}</Text>
+                  {visibleSelectedTasks.length === 0 ? (
+                    <Text style={styles.empty}>
+                      {tagFilter && selectedTasks.length > 0
+                        ? t.noTasksWithTag
+                        : t.nothing}
+                    </Text>
                   ) : (
-                    selectedTasks.map((task, i) => renderTaskRow(task, i))
+                    visibleSelectedTasks.map((task, i) => renderTaskRow(task, i))
                   )}
                 </View>
                 <Text style={styles.moveHint}>{t.moveHint}</Text>
@@ -3944,7 +4671,9 @@ export default function App() {
               Array.from({ length: 7 }, (_, i) =>
                 addDaysKey(startOfWeekKey(selectedDate), i),
               ).map((date) => {
-                const items = sortDayTasks(tasks.filter((task) => task.date === date));
+                const items = sortDayTasks(
+                  tasks.filter((task) => task.date === date && matchesTagFilter(task)),
+                );
                 const shown = items.slice(0, 4);
                 return (
                   <View
@@ -3968,7 +4697,9 @@ export default function App() {
                       </Text>
                     </Pressable>
                     {items.length === 0 ? (
-                      <Text style={styles.empty}>{t.nothing}</Text>
+                      <Text style={styles.empty}>
+                        {tagFilter ? t.noTasksWithTag : t.nothing}
+                      </Text>
                     ) : (
                       <>
                         {shown.map((task, i) => renderTaskRow(task, i))}
@@ -4010,7 +4741,9 @@ export default function App() {
                     </View>
                     <View style={styles.monthGrid}>
                       {cells.map((date) => {
-                        const items = tasks.filter((task) => task.date === date);
+                        const items = tasks.filter(
+                          (task) => task.date === date && matchesTagFilter(task),
+                        );
                         const open = items.filter((task) => !task.done).length;
                         const inMonth = parseDateKey(date).getMonth() === month;
                         const isToday = date === todayKey;
@@ -4243,6 +4976,48 @@ export default function App() {
             </Pressable>
           </Section>
 
+          <Section label={t.tags} styles={styles}>
+            {sortedTagDefs.length === 0 ? (
+              <View style={[styles.row, styles.rowDivider]}>
+                <Text style={styles.rowValue}>{t.noTags}</Text>
+              </View>
+            ) : (
+              sortedTagDefs.map((def) => {
+                const count = tagCounts.get(def.name) ?? 0;
+                return (
+                  <Pressable
+                    key={def.id}
+                    onPress={() => openTagEditor(def)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t.editTag}: ${def.name}`}
+                    style={[styles.row, styles.rowDivider]}
+                  >
+                    <View
+                      style={[
+                        styles.tagRowDot,
+                        { backgroundColor: TAG_COLORS[def.color] },
+                      ]}
+                    />
+                    <Text style={styles.rowTitle}>{def.name}</Text>
+                    <Text style={styles.rowValue}>
+                      {count === 1
+                        ? t.tagTaskCountOne
+                        : t.tagTaskCount.replace('{count}', String(count))}
+                    </Text>
+                    <Text style={styles.chevron}>›</Text>
+                  </Pressable>
+                );
+              })
+            )}
+            <Pressable
+              onPress={() => openTagEditor()}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            >
+              <Text style={styles.addTagRowText}>+ {t.newTag}</Text>
+            </Pressable>
+          </Section>
+
           <Section label={t.lockScreen} styles={styles}>
             <Row styles={styles} title={t.wallpaper} right={<Toggle styles={styles} on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
             <Row styles={styles} title={t.widget} right={<Toggle styles={styles} on={settings.widget} onPress={() => flip('widget')} />} />
@@ -4432,52 +5207,116 @@ export default function App() {
           ) : null}
 
 
-          <Section label={t.webhook} styles={styles}>
-            <View style={styles.webhookBox}>
-              <Text style={styles.integrationStatus}>{t.webhookNote}</Text>
-              <Text style={styles.integrationStatus}>
-                {webhook === null
-                  ? '…'
-                  : webhook.enabled
-                    ? t.webhookActive.replace('{hint}', webhook.tokenHint ?? '')
-                    : t.webhookNotCreated}
-              </Text>
-              {webhookUrl ? (
-                <>
-                  <Text style={styles.integrationStatus}>{t.webhookCopyNow}</Text>
-                  <Text selectable style={styles.webhookCode}>{webhookUrl}</Text>
-                  <Text selectable style={styles.webhookCode}>
-                    {`curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`}
+          <Section label={t.advanced} styles={styles}>
+            <Pressable
+              onPress={() => setWebhookExpanded((v) => !v)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: webhookExpanded }}
+              accessibilityLabel={`${t.webhook}, ${webhookSummary}`}
+              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            >
+              <View style={styles.integrationText}>
+                <Text style={styles.rowTitle}>{t.webhook}</Text>
+                <Text style={styles.integrationStatus}>{webhookSummary}</Text>
+              </View>
+              {webhook?.enabled ? <View style={styles.webhookDot} /> : null}
+              <Text style={[styles.chevron, webhookExpanded && styles.chevronOpen]}>›</Text>
+            </Pressable>
+            {webhookExpanded ? (
+              <View style={styles.webhookBody}>
+                <Text style={styles.integrationStatus}>{t.webhookNote}</Text>
+                {webhook?.enabled && webhook.lastUsedAt ? (
+                  <Text style={styles.integrationStatus}>
+                    {t.webhookLastUsed.replace(
+                      '{date}',
+                      new Date(webhook.lastUsedAt).toLocaleDateString(localeFor(lang), {
+                        day: 'numeric',
+                        month: 'short',
+                      }),
+                    )}
                   </Text>
-                  <View style={styles.integrationBtns}>
-                    <Pressable onPress={() => void shareWebhookText(webhookUrl)}
-                      style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, pressed && styles.pressed]}>
-                      <Text style={styles.smallBtnPrimaryText}>{t.webhookCopyUrl}</Text>
-                    </Pressable>
+                ) : null}
+                {webhookUrl ? (
+                  <>
+                    <Text style={styles.webhookLabel}>{t.webhookUrlLabel}</Text>
+                    <Text selectable style={styles.webhookCode}>{webhookUrl}</Text>
+                    <Text style={styles.webhookHint}>{t.webhookCopyNow}</Text>
+                    <View style={styles.integrationBtns}>
+                      <Pressable
+                        onPress={() => void shareWebhookText(webhookUrl)}
+                        style={({ pressed }) => [
+                          styles.smallBtn,
+                          styles.smallBtnPrimary,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.smallBtnPrimaryText}>{t.webhookCopyUrl}</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                ) : null}
+                <View style={styles.integrationBtns}>
+                  <Pressable
+                    onPress={() =>
+                      webhook?.enabled ? confirmRotateWebhook() : void createWebhook()
+                    }
+                    disabled={webhookBusy || webhook === null}
+                    style={({ pressed }) => [
+                      styles.smallBtn,
+                      !webhookUrl && styles.smallBtnPrimary,
+                      (pressed || webhookBusy || webhook === null) && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={webhookUrl ? styles.smallBtnText : styles.smallBtnPrimaryText}
+                    >
+                      {webhookBusy ? '…' : webhook?.enabled ? t.webhookRotate : t.webhookCreate}
+                    </Text>
+                  </Pressable>
+                  {webhook?.enabled ? (
                     <Pressable
-                      onPress={() => void shareWebhookText(`curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`)}
-                      style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}>
-                      <Text style={styles.smallBtnText}>{t.webhookCopyCurl}</Text>
+                      onPress={confirmRevokeWebhook}
+                      disabled={webhookBusy}
+                      style={({ pressed }) => [
+                        styles.smallBtn,
+                        (pressed || webhookBusy) && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.smallBtnText}>{t.webhookRevoke}</Text>
                     </Pressable>
-                  </View>
-                </>
-              ) : null}
-              <View style={styles.integrationBtns}>
-                <Pressable onPress={() => void createWebhook()} disabled={webhookBusy || webhook === null}
-                  style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, (pressed || webhookBusy) && styles.pressed]}>
-                  <Text style={styles.smallBtnPrimaryText}>
-                    {webhookBusy ? '…' : webhook?.enabled ? t.webhookRotate : t.webhookCreate}
+                  ) : null}
+                </View>
+                <Pressable
+                  onPress={() => setWebhookDevExpanded((v) => !v)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: webhookDevExpanded }}
+                  style={({ pressed }) => [styles.webhookDevRow, pressed && styles.pressed]}
+                >
+                  <Text style={styles.webhookDevText}>{t.webhookDeveloper}</Text>
+                  <Text style={[styles.chevron, webhookDevExpanded && styles.chevronOpen]}>
+                    ›
                   </Text>
                 </Pressable>
-                {webhook?.enabled ? (
-                  <Pressable onPress={() => void revokeWebhook()} disabled={webhookBusy}
-                    style={({ pressed }) => [styles.smallBtn, (pressed || webhookBusy) && styles.pressed]}>
-                    <Text style={styles.smallBtnText}>{t.webhookRevoke}</Text>
-                  </Pressable>
+                {webhookDevExpanded ? (
+                  <View style={styles.webhookDevBody}>
+                    <Text style={[styles.integrationStatus, styles.webhookPresets]}>
+                      {t.webhookPresets}
+                    </Text>
+                    <Text selectable style={styles.webhookCode}>{webhookCurlExample}</Text>
+                    {webhookCurl ? (
+                      <View style={styles.integrationBtns}>
+                        <Pressable
+                          onPress={() => void shareWebhookText(webhookCurl)}
+                          style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+                        >
+                          <Text style={styles.smallBtnText}>{t.webhookCopyCurl}</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
                 ) : null}
               </View>
-              <Text style={styles.integrationStatus}>{t.webhookPresets}</Text>
-            </View>
+            ) : null}
           </Section>
 
           <Section label={t.notifications} styles={styles}>
@@ -4590,7 +5429,7 @@ export default function App() {
         </View>
       )}
 
-      {/* Task detail: title, date, tags (tags live here, not on the day). */}
+      {/* Task detail: title, date, colored tags + suggestions. */}
       <Modal
         visible={detailTask !== undefined}
         transparent
@@ -4640,16 +5479,24 @@ export default function App() {
             <Text style={styles.modalLabel}>{t.tags}</Text>
             {detailTags.length > 0 ? (
               <View style={styles.chips}>
-                {detailTags.map((tag) => (
-                  <Pressable
-                    key={tag}
-                    onPress={() => setDetailTags((v) => v.filter((item) => item !== tag))}
-                    style={[styles.chip, styles.chipOn]}
-                    accessibilityLabel={`${tag} ✕`}
-                  >
-                    <Text style={[styles.chipText, styles.chipTextOn]}>{tag} ✕</Text>
-                  </Pressable>
-                ))}
+                {detailTags.map((tag) => {
+                  const hex = tagColorHex(tag, tagDefs);
+                  return (
+                    <Pressable
+                      key={tag}
+                      onPress={() => setDetailTags((v) => v.filter((item) => item !== tag))}
+                      style={[
+                        styles.tagChip,
+                        styles.tagChipDetail,
+                        { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
+                      ]}
+                      accessibilityLabel={`${tag} ✕`}
+                    >
+                      <View style={[styles.tagDot, { backgroundColor: hex }]} />
+                      <Text style={styles.tagChipDetailText}>{tag} ✕</Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             ) : null}
             <View style={styles.addRow}>
@@ -4670,6 +5517,37 @@ export default function App() {
                 <Text style={styles.smallBtnPrimaryText}>{t.add}</Text>
               </Pressable>
             </View>
+            {filterTagNames.some((tag) => !detailTags.includes(tag)) ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.suggestionRow}
+                keyboardShouldPersistTaps="handled"
+              >
+                {filterTagNames
+                  .filter((tag) => !detailTags.includes(tag))
+                  .map((tag) => {
+                    const hex = tagColorHex(tag, tagDefs);
+                    return (
+                      <Pressable
+                        key={tag}
+                        onPress={() => setDetailTags((v) => [...v, tag])}
+                        hitSlop={4}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t.add}: ${tag}`}
+                        style={[
+                          styles.tagChip,
+                          styles.tagChipDetail,
+                          { backgroundColor: `${hex}1A`, borderColor: `${hex}40` },
+                        ]}
+                      >
+                        <View style={[styles.tagDot, { backgroundColor: hex }]} />
+                        <Text style={styles.tagChipDetailText}>+ {tag}</Text>
+                      </Pressable>
+                    );
+                  })}
+              </ScrollView>
+            ) : null}
             {detailTask?.source ? (
               <Text style={styles.taskSource}>
                 {t.source}: {detailTask.source}
@@ -4965,6 +5843,95 @@ export default function App() {
         </View>
       </Modal>
 
+      {/* Tag editor: create / rename / recolor / delete (Settings > Tags). */}
+      <Modal
+        visible={tagEditor !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTagEditor(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalBackdropTouch}
+            onPress={() => setTagEditor(null)}
+            accessibilityLabel={t.cancel}
+          />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {tagEditor?.id ? t.editTag : t.newTag}
+            </Text>
+            <Text style={styles.modalLabel}>{t.tagName}</Text>
+            <TextInput
+              value={tagNameDraft}
+              onChangeText={setTagNameDraft}
+              placeholder={t.tagNamePlaceholder}
+              placeholderTextColor={c.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="done"
+              onSubmitEditing={saveTag}
+              style={styles.modalInput}
+            />
+            <Text style={styles.fieldHint}>{t.tagNameHint}</Text>
+            <Text style={styles.modalLabel}>{t.tagColor}</Text>
+            <View style={styles.swatches}>
+              {TAG_COLOR_KEYS.map((key) => {
+                const selected = tagColorDraft === key;
+                return (
+                  <Pressable
+                    key={key}
+                    onPress={() => setTagColorDraft(key)}
+                    hitSlop={4}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={key}
+                    style={[
+                      styles.swatch,
+                      { backgroundColor: TAG_COLORS[key] },
+                      selected && styles.swatchOn,
+                    ]}
+                  >
+                    {selected ? <Text style={styles.swatchCheck}>✓</Text> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+            {tagEditor?.id ? (
+              <View style={styles.modalBtnRow}>
+                <Pressable
+                  onPress={() => {
+                    const def = tagDefs.find((item) => item.id === tagEditor.id);
+                    if (def) deleteTag(def);
+                  }}
+                  style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.deleteBtnText}>{t.deleteTag}</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            <View style={styles.modalBtnRow}>
+              <Pressable
+                onPress={() => setTagEditor(null)}
+                style={({ pressed }) => [styles.secondaryBtn, styles.modalBtnFlex, pressed && styles.pressed]}
+              >
+                <Text style={styles.secondaryBtnText}>{t.cancel}</Text>
+              </Pressable>
+              <Pressable
+                onPress={saveTag}
+                disabled={!normalizeTagName(tagNameDraft)}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  styles.modalBtnFlex,
+                  (pressed || !normalizeTagName(tagNameDraft)) && styles.pressed,
+                ]}
+              >
+                <Text style={styles.primaryBtnText}>{t.save}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {toasts.length > 0 ? (
         <View style={styles.toastStack} pointerEvents="box-none">
           {toasts.map((toast) => (
@@ -5250,6 +6217,47 @@ function makeStyles(c: Palette) {
     tick: { fontSize: 13, fontWeight: '800', color: c.onYellow },
     taskBody: { flex: 1, gap: 2 },
     taskText: { fontSize: 16, color: c.text },
+    // Tag chips: small, subtle — translucent color wash, dot, name.
+    tagChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 5 },
+    tagChip: {
+      flexDirection: 'row', alignItems: 'center', gap: 5,
+      borderRadius: 999, borderWidth: 1,
+      paddingHorizontal: 8, paddingVertical: 3,
+    },
+    tagDot: { width: 7, height: 7, borderRadius: 4 },
+    tagChipText: { fontSize: 11, fontWeight: '600', color: c.text },
+    tagChipMore: {
+      borderRadius: 999, borderWidth: 1, borderColor: c.border,
+      backgroundColor: c.bg, paddingHorizontal: 8, paddingVertical: 3,
+    },
+    tagChipMoreText: { fontSize: 11, fontWeight: '600', color: c.muted },
+    tagChipDetail: { paddingHorizontal: 11, paddingVertical: 6 },
+    tagChipDetailText: { fontSize: 13, fontWeight: '600', color: c.text },
+    suggestionRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+    // Filter row above the task list; bleeds to the screen edges.
+    filterScroll: { marginHorizontal: -20 },
+    filterRow: {
+      flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingVertical: 2,
+    },
+    filterChip: {
+      flexDirection: 'row', alignItems: 'center', gap: 6,
+      borderRadius: 999, borderWidth: 1,
+      paddingHorizontal: 12, paddingVertical: 7,
+    },
+    filterChipText: { fontSize: 13, fontWeight: '600', color: c.text },
+    filterChipTextOn: { color: c.onYellow },
+    filterCount: { fontSize: 12, fontWeight: '600', color: c.muted },
+    // Settings > Tags.
+    tagRowDot: { width: 12, height: 12, borderRadius: 6 },
+    addTagRowText: { fontSize: 16, fontWeight: '600', color: c.yellow },
+    swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    swatch: {
+      width: 36, height: 36, borderRadius: 18,
+      alignItems: 'center', justifyContent: 'center',
+      borderWidth: 2, borderColor: 'transparent',
+    },
+    swatchOn: { borderColor: c.text },
+    swatchCheck: { fontSize: 15, fontWeight: '800', color: c.onYellow },
     taskDone: { color: c.faint, textDecorationLine: 'line-through' },
     taskSource: { fontSize: 12, fontWeight: '600', color: c.faint },
     modalBackdrop: {
@@ -5306,9 +6314,28 @@ function makeStyles(c: Palette) {
     integrationStatus: { fontSize: 13, color: c.muted },
     integrationBtns: { flexDirection: 'row', gap: 8 },
     webhookBox: { paddingVertical: 14, gap: 10 },
+    // Settings > Advanced > Webhook & API (collapsed row + expanded body).
+    webhookDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.yellow },
+    chevronOpen: { transform: [{ rotate: '90deg' }] },
+    webhookBody: {
+      borderTopWidth: 1, borderTopColor: c.border,
+      paddingTop: 14, paddingBottom: 14, gap: 12,
+    },
+    webhookLabel: {
+      fontSize: 12, fontWeight: '700', letterSpacing: 1.2,
+      textTransform: 'uppercase', color: c.muted,
+    },
+    webhookHint: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.yellow },
+    webhookDevRow: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+      borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, marginTop: 2,
+    },
+    webhookDevText: { fontSize: 14, fontWeight: '600', color: c.muted },
+    webhookDevBody: { gap: 10 },
+    webhookPresets: { lineHeight: 20 },
     webhookCode: {
       fontSize: 12, lineHeight: 17, color: c.text, backgroundColor: c.bg,
-      borderWidth: 1, borderColor: c.border, borderRadius: 10,
+      borderWidth: 1, borderColor: c.border, borderRadius: 12,
       paddingHorizontal: 12, paddingVertical: 10, overflow: 'hidden',
     },
     integrationsError: {

@@ -52,6 +52,72 @@ export interface Note {
   updatedAt: number;
 }
 
+/** Tag colour keys (all surfaces). Hexes are the shared palette. */
+export type TagColor =
+  | 'yellow' | 'green' | 'blue' | 'purple' | 'pink'
+  | 'orange' | 'red' | 'teal' | 'gray';
+
+export const TAG_COLORS: Record<TagColor, string> = {
+  yellow: '#F7D774',
+  green: '#8FCB9B',
+  blue: '#7FB3D5',
+  purple: '#B39DDB',
+  pink: '#F2A7C3',
+  orange: '#F2B880',
+  red: '#F28B82',
+  teal: '#7FC8BC',
+  gray: '#B8B8B8',
+};
+
+export const TAG_COLOR_KEYS = Object.keys(TAG_COLORS) as TagColor[];
+
+/** A registered tag: name + colour, synced as a whole list like notes. */
+export interface TagDef {
+  id: string;
+  name: string;
+  color: TagColor;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * Canonical tag name: lowercase, no leading '#', spaces become '-',
+ * max 40 chars. Empty string when nothing usable remains.
+ */
+export function normalizeTagName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^#+/, '')
+    .replace(/\s+/g, '-')
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, '');
+}
+
+const SOURCE_TAG_COLORS: Record<string, TagColor> = {
+  jira: 'blue',
+  slack: 'purple',
+  notion: 'gray',
+  calendar: 'green',
+  webhook: 'orange',
+};
+
+/**
+ * Colour for a tag with no registry entry (or a new one): fixed colours
+ * for integration source tags, otherwise a stable hash into the palette
+ * so every device renders the same colour before registration syncs.
+ */
+export function defaultTagColor(name: string): TagColor {
+  const source = SOURCE_TAG_COLORS[name];
+  if (source) return source;
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return TAG_COLOR_KEYS[hash % TAG_COLOR_KEYS.length];
+}
+
 /** Countdown to a local YYYY-MM-DD day. */
 export interface Countdown {
   id: string;
@@ -139,6 +205,8 @@ export const NOTES_KEY = 'yoloday.notes';
 const NOTES_UPDATED_AT_KEY = 'yoloday.notesUpdatedAt';
 export const COUNTDOWNS_KEY = 'yoloday.countdowns';
 const COUNTDOWNS_UPDATED_AT_KEY = 'yoloday.countdownsUpdatedAt';
+export const TAGS_KEY = 'yoloday.tags';
+const TAGS_UPDATED_AT_KEY = 'yoloday.tagsUpdatedAt';
 const DEVICE_KEY = 'yoloday.deviceId';
 
 // Per-session id sent with notes/countdowns pushes; the realtime echo
@@ -190,6 +258,8 @@ export const storage = {
     localStorage.removeItem(NOTES_UPDATED_AT_KEY);
     localStorage.removeItem(COUNTDOWNS_KEY);
     localStorage.removeItem(COUNTDOWNS_UPDATED_AT_KEY);
+    localStorage.removeItem(TAGS_KEY);
+    localStorage.removeItem(TAGS_UPDATED_AT_KEY);
   },
   getTasks: (): Task[] => {
     try {
@@ -241,6 +311,21 @@ export const storage = {
   getCountdownsUpdatedAt: (): number | null => readUpdatedAt(COUNTDOWNS_UPDATED_AT_KEY),
   setCountdownsUpdatedAt: (updatedAt: number | null) =>
     writeUpdatedAt(COUNTDOWNS_UPDATED_AT_KEY, updatedAt),
+  getTags: (): TagDef[] => {
+    try {
+      const raw = localStorage.getItem(TAGS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? dedupeTagDefs(parsed.map(normalizeTagDef).filter(Boolean) as TagDef[])
+        : [];
+    } catch {
+      return [];
+    }
+  },
+  setTags: (tags: TagDef[]) => localStorage.setItem(TAGS_KEY, JSON.stringify(tags)),
+  getTagsUpdatedAt: (): number | null => readUpdatedAt(TAGS_UPDATED_AT_KEY),
+  setTagsUpdatedAt: (updatedAt: number | null) =>
+    writeUpdatedAt(TAGS_UPDATED_AT_KEY, updatedAt),
   getDeviceId: (): string => {
     let id = localStorage.getItem(DEVICE_KEY);
     if (!id) {
@@ -270,11 +355,43 @@ export function normalizeTags(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
   for (const v of raw) {
-    if (typeof v !== 'string') continue;
-    const tag = v.trim().toLowerCase().replace(/^#+/, '');
+    const tag = normalizeTagName(v);
     if (tag && !out.includes(tag)) out.push(tag);
   }
   return out;
+}
+
+export function normalizeTagDef(raw: unknown): TagDef | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const t = raw as Record<string, unknown>;
+  const name = normalizeTagName(t.name);
+  if (!name) return null;
+  // Colour arrives as a palette key; accept a palette hex too, and fall
+  // back to the deterministic default for anything unrecognised.
+  const rawColor = typeof t.color === 'string' ? t.color.trim().toLowerCase() : '';
+  const color: TagColor =
+    rawColor in TAG_COLORS
+      ? (rawColor as TagColor)
+      : (TAG_COLOR_KEYS.find((key) => TAG_COLORS[key].toLowerCase() === rawColor) ??
+        defaultTagColor(name));
+  const createdAt = parseTimestamp(t.createdAt);
+  return {
+    // Name-based fallback id keeps re-parsing a payload without ids stable.
+    id: String(t.id ?? t._id ?? `tag-${name}`),
+    name,
+    color,
+    createdAt,
+    updatedAt: parseTimestamp(t.updatedAt) || createdAt,
+  };
+}
+
+/** One def per name (first wins), sorted by name for a stable registry. */
+export function dedupeTagDefs(tags: TagDef[]): TagDef[] {
+  const byName = new Map<string, TagDef>();
+  for (const tag of tags) {
+    if (!byName.has(tag.name)) byName.set(tag.name, tag);
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function normalizeTask(raw: unknown): Task | null {
@@ -286,7 +403,10 @@ export function normalizeTask(raw: unknown): Task | null {
   // Legacy migration: box/category -> tags:[lowercase box]; missing date -> today.
   let tags = normalizeTags(t.tags);
   const legacyBox = typeof t.box === 'string' ? t.box : typeof t.category === 'string' ? t.category : '';
-  if (tags.length === 0 && legacyBox.trim()) tags = [legacyBox.trim().toLowerCase()];
+  if (tags.length === 0 && legacyBox.trim()) {
+    const legacy = normalizeTagName(legacyBox);
+    if (legacy) tags = [legacy];
+  }
   const createdRaw = t.createdAt ?? t.created_at;
   let createdAt = 0;
   if (typeof createdRaw === 'number' && Number.isFinite(createdRaw)) createdAt = createdRaw;
@@ -408,7 +528,7 @@ export function normalizeCountdown(raw: unknown): Countdown | null {
   };
 }
 
-/** A notes/countdowns list plus its server timestamp and origin, when sent. */
+/** A notes/countdowns/tags list plus its server timestamp and origin. */
 export interface CollectionSnapshot<T> {
   items: T[];
   updatedAt: number | null;
@@ -460,11 +580,16 @@ function parseCollectionSnapshot<T>(
 
 export type NotesSnapshot = CollectionSnapshot<Note>;
 export type CountdownsSnapshot = CollectionSnapshot<Countdown>;
+export type TagsSnapshot = CollectionSnapshot<TagDef>;
 
 export const parseNotesSnapshot = (body: unknown): NotesSnapshot | null =>
   parseCollectionSnapshot(body, 'notes', normalizeNote);
 export const parseCountdownsSnapshot = (body: unknown): CountdownsSnapshot | null =>
   parseCollectionSnapshot(body, 'countdowns', normalizeCountdown);
+export const parseTagsSnapshot = (body: unknown): TagsSnapshot | null => {
+  const snapshot = parseCollectionSnapshot(body, 'tags', normalizeTagDef);
+  return snapshot ? { ...snapshot, items: dedupeTagDefs(snapshot.items) } : null;
+};
 
 function normalizeUser(raw: unknown): User | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -811,6 +936,45 @@ export const api = {
       : { ...snapshot, items: countdowns, itemsIncluded: true };
   },
 
+  // --- Tags ------------------------------------------------------------------
+  // Same whole-list sync as notes/countdowns. The server cascades
+  // rename/delete into tasks and auto-registers tags seen on tasks.
+  pullTags: async (token: string): Promise<TagsSnapshot> => {
+    const body = await request<unknown>('/api/tags', { method: 'GET' }, token);
+    return (
+      parseTagsSnapshot(body) ?? {
+        items: [], updatedAt: null, conflict: false, itemsIncluded: false,
+      }
+    );
+  },
+
+  pushTags: async (
+    token: string,
+    tags: TagDef[],
+    updatedAtMs: number,
+  ): Promise<TagsSnapshot> => {
+    const body = await request<unknown>(
+      '/api/tags',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          tags,
+          updatedAt: new Date(updatedAtMs).toISOString(),
+          originDeviceId: storage.getDeviceId(),
+          originConnectionId: getConnectionId(),
+        }),
+      },
+      token,
+    );
+    const snapshot = parseTagsSnapshot(body);
+    if (!snapshot) {
+      return { items: tags, updatedAt: null, conflict: false, itemsIncluded: true };
+    }
+    return snapshot.itemsIncluded || snapshot.conflict
+      ? snapshot
+      : { ...snapshot, items: tags, itemsIncluded: true };
+  },
+
   updateMe: async (
     token: string,
     patch: { name?: string; avatarUrl?: string },
@@ -903,7 +1067,7 @@ export const api = {
   // header, so the JWT goes in the query string (backend also accepts
   // Bearer for non-browser clients).
   // deviceId/connectionId let the server skip this connection when
-  // broadcasting our own pushes back (tasks, notes and countdowns).
+  // broadcasting our own pushes back (tasks, notes, countdowns, tags).
   tasksStreamUrl: (token: string): string =>
     `${API_URL}/api/tasks/stream?token=${encodeURIComponent(token)}` +
     `&deviceId=${encodeURIComponent(storage.getDeviceId())}` +

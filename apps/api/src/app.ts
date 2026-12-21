@@ -42,6 +42,7 @@ import {
   loadOrders,
   loadSlackLinkCodes,
   loadSlackLinks,
+  loadTags,
   loadTasks,
   loadUsers,
   loadWebhooks,
@@ -52,6 +53,7 @@ import {
   saveOrders,
   saveSlackLinkCodes,
   saveSlackLinks,
+  saveTags,
   saveTasks,
   saveUsers,
   saveWebhooks,
@@ -69,6 +71,14 @@ import {
   normalizeNotes,
   Note,
 } from './notes';
+import {
+  cascadeTagDefsToTasks,
+  ensureTagDefs,
+  normalizeTagDefs,
+  TagDef,
+  TAG_COLORS,
+  TAGS_MAX,
+} from './tags';
 import {
   consumeHookRateLimit,
   generateWebhookToken,
@@ -98,6 +108,7 @@ import {
 import {
   cacheIntegrationState,
   clearIntegrationCache,
+  registerTagsBroadcaster,
   registerTasksBroadcaster,
   syncIntegration,
   syncSchedulerStatus,
@@ -745,6 +756,9 @@ app.post(
       if (!deduped || counts.updated > 0) {
         const updatedAt = new Date().toISOString();
         all[user.id] = { tasks, updatedAt };
+        // Registry entries for the new task's tags (slack + #tags),
+        // broadcast before tasks-updated so clients can colour it.
+        await autoRegisterTaskTags(user.id, incoming.tags);
         broadcastTasksUpdated(user.id, {
           tasks,
           updatedAt,
@@ -1730,13 +1744,14 @@ app.delete('/api/devices/:id', requireAuth, async (req: AuthedRequest, res, next
   }
 });
 
-// --- Tasks / notes / countdowns sync (last-write-wins on client updatedAt) ---
+// --- Tasks / notes / countdowns / tags sync (last-write-wins) ---
 //
 // Realtime: GET /api/tasks/stream is a per-user SSE channel shared
-// by all three sync lists. A successful (non-conflict) PUT
+// by all four sync lists. A successful (non-conflict) PUT
 // /api/tasks broadcasts a `tasks-updated` event (likewise
 // PUT /api/notes -> `notes-updated`, PUT /api/countdowns ->
-// `countdowns-updated`) to that user's OTHER stream subscribers so
+// `countdowns-updated`, PUT /api/tags -> `tags-updated`) to that
+// user's OTHER stream subscribers so
 // e.g. ticking a task on desktop updates mobile without a refresh.
 // The event carries the full tasks payload (bounded by the 512kb
 // JSON body limit, sent only to the same account's subscribers), so
@@ -1791,7 +1806,11 @@ interface SyncBroadcastPayload {
 /** Send a sync event to a user's subscribers, skipping the origin connection. */
 function broadcastSyncUpdated<P extends SyncBroadcastPayload>(
   userId: string,
-  event: 'tasks-updated' | 'notes-updated' | 'countdowns-updated',
+  event:
+    | 'tasks-updated'
+    | 'notes-updated'
+    | 'countdowns-updated'
+    | 'tags-updated',
   payload: P,
 ): void {
   const subscribers = taskStreamSubscribers.get(userId);
@@ -1832,8 +1851,58 @@ function broadcastCountdownsUpdated(
   broadcastSyncUpdated(userId, 'countdowns-updated', payload);
 }
 
+function broadcastTagsUpdated(
+  userId: string,
+  payload: SyncBroadcastPayload & { tags: TagDef[] },
+): void {
+  broadcastSyncUpdated(userId, 'tags-updated', payload);
+}
+
 // Scheduled integration syncs broadcast through the same channel.
 registerTasksBroadcaster(broadcastTasksUpdated);
+registerTagsBroadcaster(broadcastTagsUpdated);
+
+/**
+ * Auto-register tag-registry entries for task tag names that have
+ * none yet (default colours — source tags get their fixed colour,
+ * see tags.ts; existing entries are never removed or recoloured).
+ * Called whenever tasks enter/change server-side: PUT /api/tasks,
+ * integration sync (integrationSync.ts has its own copy of this
+ * flow), the Slack slash command and the webhook hook. Only saves
+ * and broadcasts `tags-updated` when something was added, with the
+ * registry updatedAt bumped past the stored version so
+ * last-write-wins clients pull/apply it. Origin ids are null: this
+ * is a server-generated change, so every device (including the one
+ * whose write introduced the tag) should apply it.
+ *
+ * Never called from PUT /api/tags itself: that handler cascades
+ * renames/deletes onto tasks instead, so a tag deleted in that
+ * request cannot be resurrected by auto-register in the same
+ * request.
+ */
+async function autoRegisterTaskTags(
+  userId: string,
+  names: Iterable<string>,
+): Promise<void> {
+  const allTags = await loadTags();
+  const stored = allTags[userId];
+  const { tags: existing } = normalizeTagDefs(
+    Array.isArray(stored?.tags) ? stored.tags : [],
+  );
+  const ensured = ensureTagDefs(existing, names);
+  if (!ensured.changed) return;
+  const updatedAt = new Date(
+    Math.max(Date.now(), (stored ? Date.parse(stored.updatedAt) : 0) + 1),
+  ).toISOString();
+  allTags[userId] = { tags: ensured.tags, updatedAt };
+  broadcastTagsUpdated(userId, {
+    tags: ensured.tags,
+    updatedAt,
+    originDeviceId: null,
+    originConnectionId: null,
+  });
+  await saveTags();
+}
 
 app.get(
   '/api/tasks/stream',
@@ -1910,22 +1979,24 @@ app.get(
     res.on('error', cleanup);
 
     try {
-      const [all, allNotes, allCountdowns] = await Promise.all([
+      const [all, allNotes, allCountdowns, allTags] = await Promise.all([
         loadTasks(),
         loadNotes(),
         loadCountdowns(),
+        loadTags(),
       ]);
       writeSseEvent(res, 'ready', {
         serverTime: new Date().toISOString(),
         // Current stored tasks version (null before first sync):
         // clients compare with local state and pull GET /api/tasks
         // if this is newer (covers anything missed while offline).
-        // notesUpdatedAt / countdownsUpdatedAt are the same signal
-        // for GET /api/notes and GET /api/countdowns (additive —
-        // older clients ignore them).
+        // notesUpdatedAt / countdownsUpdatedAt / tagsUpdatedAt are
+        // the same signal for GET /api/notes, GET /api/countdowns
+        // and GET /api/tags (additive — older clients ignore them).
         updatedAt: all[user.id]?.updatedAt ?? null,
         notesUpdatedAt: allNotes[user.id]?.updatedAt ?? null,
         countdownsUpdatedAt: allCountdowns[user.id]?.updatedAt ?? null,
+        tagsUpdatedAt: allTags[user.id]?.updatedAt ?? null,
         connectionId: subscriber.connectionId,
         deviceId: subscriber.deviceId,
       });
@@ -2007,6 +2078,15 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
       return res.json({ tasks: storedTasks, updatedAt: stored.updatedAt, conflict: true });
     }
     all[user.id] = { tasks: normalizedTasks, updatedAt };
+    // Auto-register registry entries for any task tags the registry
+    // does not know yet (default colours; existing entries are never
+    // recoloured). Broadcasts tags-updated before tasks-updated so
+    // other devices can colour the incoming tasks immediately. A
+    // stale/conflict write above registers nothing.
+    await autoRegisterTaskTags(
+      user.id,
+      normalizedTasks.flatMap((t) => t.tags),
+    );
     // Broadcast BEFORE the Mongo write: realtime clients (wallpaper,
     // screensaver, other device) must not wait on database latency.
     // Cache already holds the new state; persistence follows immediately.
@@ -2025,7 +2105,7 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
 
 
 
-// --- Notes / countdowns sync ---
+// --- Notes / countdowns / tags sync ---
 //
 // Same last-write-wins contract as PUT /api/tasks above, per list:
 // GET -> { <key>, updatedAt } (updatedAt null before first sync);
@@ -2034,15 +2114,29 @@ app.put('/api/tasks', requireAuth, async (req: AuthedRequest, res, next) => {
 // stored copy with conflict:true and broadcasts nothing; a fresh
 // write stores, broadcasts `<key>-updated` on the shared SSE
 // stream (skipping the origin connection), and returns
-// conflict:false. Models/normalization live in notes.ts: a note's
-// invalid/missing date becomes null (never a 400); a countdown
-// without a valid targetDate is 400 naming the index.
+// conflict:false. Models/normalization live in notes.ts / tags.ts:
+// a note's invalid/missing date becomes null (never a 400); a
+// countdown without a valid targetDate and a tag with an empty
+// name or unknown colour are 400 naming the index/field.
+//
+// Tags additionally cascade onto tasks on a successful PUT (see
+// tagsSyncConfig.prepareSideEffects): a renamed tag (same id, new
+// name) renames that tag on all the user's tasks, a deleted tag
+// (id gone, name not present under another id) is removed from all
+// tasks; changed tasks are persisted with a bumped updatedAt and
+// broadcast as tasks-updated with the tags PUT's origin ids.
 
 const NOTES_MAX = 1000;
 const COUNTDOWNS_MAX = 200;
 
+/** Extra broadcast/save a list PUT triggers (tags -> tasks cascade). */
+interface SyncListSideEffect {
+  broadcast?: () => void;
+  save?: () => Promise<void>;
+}
+
 interface SyncListConfig<T> {
-  key: 'notes' | 'countdowns';
+  key: 'notes' | 'countdowns' | 'tags';
   max: number;
   load: () => Promise<Record<string, { updatedAt: string } & Record<string, unknown>>>;
   save: () => Promise<void>;
@@ -2056,6 +2150,20 @@ interface SyncListConfig<T> {
     userId: string,
     payload: SyncBroadcastPayload & Record<string, unknown>,
   ) => void;
+  /**
+   * Optional, fresh writes only: given the new items and the
+   * previously stored ones, prepare a side effect (mutating other
+   * caches is fine — they are the in-memory source of truth). The
+   * handler broadcasts the list first, then sideEffect.broadcast(),
+   * then persists both. Returning null means nothing extra.
+   */
+  prepareSideEffects?: (ctx: {
+    user: User;
+    items: T[];
+    previousItems: T[];
+    originDeviceId: string | null;
+    originConnectionId: string | null;
+  }) => Promise<SyncListSideEffect | null>;
 }
 
 function syncListGetHandler<T>(config: SyncListConfig<T>) {
@@ -2126,6 +2234,24 @@ function syncListPutHandler<T>(config: SyncListConfig<T>) {
           conflict: true,
         });
       }
+      // Side effects (tags cascade) are prepared against the
+      // previously stored list before it is overwritten. A stale
+      // write above never reaches here, so it cascades nothing.
+      let sideEffect: SyncListSideEffect | null = null;
+      if (config.prepareSideEffects) {
+        const { items: previousItems } = config.normalize(
+          Array.isArray(stored?.[config.key])
+            ? (stored[config.key] as unknown[])
+            : [],
+        );
+        sideEffect = await config.prepareSideEffects({
+          user,
+          items,
+          previousItems,
+          originDeviceId,
+          originConnectionId,
+        });
+      }
       all[user.id] = { [config.key]: items, updatedAt };
       // Broadcast BEFORE the Mongo write, like tasks: realtime
       // clients must not wait on database latency. Cache already
@@ -2136,7 +2262,9 @@ function syncListPutHandler<T>(config: SyncListConfig<T>) {
         originDeviceId,
         originConnectionId,
       });
+      sideEffect?.broadcast?.();
       await config.save();
+      await sideEffect?.save?.();
       return res.json({ [config.key]: items, updatedAt, conflict: false });
     } catch (err) {
       return next(err);
@@ -2179,10 +2307,71 @@ const countdownsSyncConfig: SyncListConfig<Countdown> = {
     ),
 };
 
+const tagsSyncConfig: SyncListConfig<TagDef> = {
+  key: 'tags',
+  max: TAGS_MAX,
+  load: loadTags,
+  save: saveTags,
+  normalize: (raw) => {
+    const { tags, invalidIndex, invalidField } = normalizeTagDefs(raw);
+    return { items: tags, invalidIndex, invalidField };
+  },
+  invalidMessage: (index, field) =>
+    field === 'color'
+      ? `tags[${index}].color must be one of: ${TAG_COLORS.join(', ')}.`
+      : `tags[${index}].name is required (non-empty after normalization).`,
+  broadcast: (userId, payload) =>
+    broadcastTagsUpdated(
+      userId,
+      payload as unknown as SyncBroadcastPayload & { tags: TagDef[] },
+    ),
+  // Cascade renames/deletes onto the user's tasks (by tag id; see
+  // cascadeTagDefsToTasks in tags.ts). Runs only on a successful
+  // (non-conflict) PUT, and auto-register is deliberately NOT run
+  // here, so a tag deleted in this request stays deleted.
+  prepareSideEffects: async ({
+    user,
+    items,
+    previousItems,
+    originDeviceId,
+    originConnectionId,
+  }) => {
+    const allTasks = await loadTasks();
+    const storedTasks = allTasks[user.id];
+    const { tasks: existing } = normalizeTasks(
+      Array.isArray(storedTasks?.tasks) ? storedTasks.tasks : [],
+      todayInTimezone(user.timezone),
+    );
+    const cascaded = cascadeTagDefsToTasks(existing, previousItems, items);
+    if (!cascaded.changed) return null;
+    // Bumped past the stored tasks version so last-write-wins
+    // clients apply the cascaded tasks.
+    const tasksUpdatedAt = new Date(
+      Math.max(
+        Date.now(),
+        (storedTasks ? Date.parse(storedTasks.updatedAt) : 0) + 1,
+      ),
+    ).toISOString();
+    allTasks[user.id] = { tasks: cascaded.tasks, updatedAt: tasksUpdatedAt };
+    return {
+      broadcast: () =>
+        broadcastTasksUpdated(user.id, {
+          tasks: cascaded.tasks,
+          updatedAt: tasksUpdatedAt,
+          originDeviceId,
+          originConnectionId,
+        }),
+      save: () => saveTasks(),
+    };
+  },
+};
+
 app.get('/api/notes', requireAuth, syncListGetHandler(notesSyncConfig));
 app.put('/api/notes', requireAuth, syncListPutHandler(notesSyncConfig));
 app.get('/api/countdowns', requireAuth, syncListGetHandler(countdownsSyncConfig));
 app.put('/api/countdowns', requireAuth, syncListPutHandler(countdownsSyncConfig));
+app.get('/api/tags', requireAuth, syncListGetHandler(tagsSyncConfig));
+app.put('/api/tags', requireAuth, syncListPutHandler(tagsSyncConfig));
 
 // --- Sync integrations (Google Calendar / Jira / Notion sync; Slack
 // slash command; Confluence, GitHub, Outlook connect-only) ---
@@ -2711,6 +2900,7 @@ app.post(
           provider,
           record,
           broadcast: broadcastTasksUpdated,
+          broadcastTags: broadcastTagsUpdated,
         });
         return res.json({ ok: true, ...result });
       } catch (err) {
@@ -2922,6 +3112,9 @@ app.post('/api/hooks/:token', async (req, res, next) => {
     if (!deduped || counts.updated > 0) {
       const updatedAt = new Date().toISOString();
       all[user.id] = { tasks, updatedAt };
+      // Registry entries for the new task's tags (source tag +
+      // payload tags), broadcast before tasks-updated.
+      await autoRegisterTaskTags(user.id, incoming.tags);
       broadcastTasksUpdated(user.id, {
         tasks,
         updatedAt,
@@ -3272,6 +3465,11 @@ app.delete('/api/profile/:id', async (req, res, next) => {
     if (allTasks[auth.user.id]) {
       delete allTasks[auth.user.id];
       await saveTasks();
+    }
+    const allTags = await loadTags();
+    if (allTags[auth.user.id]) {
+      delete allTags[auth.user.id];
+      await saveTags();
     }
     return res.status(204).send();
   } catch (err) {

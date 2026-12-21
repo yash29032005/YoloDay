@@ -5,13 +5,14 @@ import { getDb, mongoConfigured } from './db';
 /**
  * Storage: MongoDB when MONGO_URL / MONGODB_URI / DATABASE_URL
  * (mongodb…) is set — collections `users`, `tasks`, `notes`,
- * `countdowns`, `orders` (see db.ts). Otherwise JSON files in
+ * `countdowns`, `tags`, `orders` (see db.ts). Otherwise JSON files in
  * DATA_DIR (default apps/api/data, gitignored) for local dev /
  * smoke tests:
  *   users.json   — accounts (auth identity + profile + entitlement + devices)
  *   tasks.json   — per-user task sync payloads { [userId]: { tasks, updatedAt } }
  *   notes.json   — per-user note sync payloads { [userId]: { notes, updatedAt } }
  *   countdowns.json — per-user countdown payloads { [userId]: { countdowns, updatedAt } }
+ *   tags.json    — per-user tag-registry payloads { [userId]: { tags, updatedAt } }
  *   orders.json  — Razorpay orders / claimed payments
  *   integrations.json — per-user provider connections (tokens are
  *                       AES-256-GCM encrypted; see integrations.ts)
@@ -106,6 +107,7 @@ export type SyncRecord<K extends string> = { [P in K]: unknown[] } & {
 export type TaskSyncRecord = SyncRecord<'tasks'>;
 export type NoteSyncRecord = SyncRecord<'notes'>;
 export type CountdownSyncRecord = SyncRecord<'countdowns'>;
+export type TagSyncRecord = SyncRecord<'tags'>;
 
 export interface OrderRecord {
   id: string;
@@ -144,6 +146,7 @@ const LEGACY_PROFILES_FILE = path.join(DATA_DIR, 'profiles.json');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const NOTES_FILE = path.join(DATA_DIR, 'notes.json');
 const COUNTDOWNS_FILE = path.join(DATA_DIR, 'countdowns.json');
+const TAGS_FILE = path.join(DATA_DIR, 'tags.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations.json');
 const WEBHOOKS_FILE = path.join(DATA_DIR, 'webhooks.json');
@@ -391,7 +394,7 @@ const usersStore = new CollectionStore<User[]>(
 );
 
 /**
- * Per-user sync payload store (tasks/notes/countdowns): JSON file
+ * Per-user sync payload store (tasks/notes/countdowns/tags): JSON file
  * { [userId]: { <field>, updatedAt } }, or a Mongo collection with
  * one document per user { _id: userId, userId, <field>, updatedAt }.
  */
@@ -443,6 +446,7 @@ function syncRecordStore<K extends string>(file: string, collection: string, fie
 const tasksStore = syncRecordStore(TASKS_FILE, 'tasks', 'tasks');
 const notesStore = syncRecordStore(NOTES_FILE, 'notes', 'notes');
 const countdownsStore = syncRecordStore(COUNTDOWNS_FILE, 'countdowns', 'countdowns');
+const tagsStore = syncRecordStore(TAGS_FILE, 'tags', 'tags');
 
 const ordersStore = new CollectionStore<OrderRecord[]>(
   ORDERS_FILE,
@@ -627,5 +631,7 @@ export const loadNotes = () => notesStore.load();
 export const saveNotes = () => notesStore.save();
 export const loadCountdowns = () => countdownsStore.load();
 export const saveCountdowns = () => countdownsStore.save();
+export const loadTags = () => tagsStore.load();
+export const saveTags = () => tagsStore.save();
 export const loadOrders = () => ordersStore.load();
 export const saveOrders = () => ordersStore.save();

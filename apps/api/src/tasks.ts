@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { normalizeTagName } from './tags';
 
 /**
  * Canonical task model shared by every surface:
@@ -93,8 +94,10 @@ export function normalizeTags(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
   for (const v of raw) {
-    if (typeof v !== 'string') continue;
-    const tag = v.trim().toLowerCase().replace(/^#+/, '').slice(0, 40);
+    // Same normalization as registry names (tags.ts) so a task tag
+    // always matches its TagDef name: trim, lowercase, strip
+    // leading #, whitespace -> '-', max 40.
+    const tag = normalizeTagName(v);
     if (tag && !out.includes(tag)) out.push(tag);
     if (out.length >= 20) break;
   }
@@ -128,7 +131,8 @@ export function normalizeTask(raw: unknown, today: string): Task | null {
   const legacyBox =
     typeof t.box === 'string' ? t.box : typeof t.category === 'string' ? t.category : '';
   if (tags.length === 0 && legacyBox.trim()) {
-    tags = [legacyBox.trim().toLowerCase().slice(0, 40)];
+    const boxTag = normalizeTagName(legacyBox);
+    tags = boxTag ? [boxTag] : [];
   }
 
   const id =

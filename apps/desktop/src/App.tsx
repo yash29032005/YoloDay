@@ -8,6 +8,10 @@ import {
   NotionDatabase,
   Note,
   Provider,
+  TAG_COLORS,
+  TAG_COLOR_KEYS,
+  TagColor,
+  TagDef,
   Task,
   User,
   WEB_URL,
@@ -16,12 +20,15 @@ import {
   api,
   countdownLabel,
   dateKey,
+  defaultTagColor,
   getConnectionId,
   isLifetime,
+  normalizeTagName,
   normalizeTags,
   parseCountdownsSnapshot,
   parseDateKey,
   parseNotesSnapshot,
+  parseTagsSnapshot,
   parseUpdatedAt,
   parseTasksSnapshot,
   sortCountdowns,
@@ -82,6 +89,20 @@ function dayLabel(key: string): string {
   });
 }
 
+/** Hex for a tag name: registry colour, else the deterministic default. */
+function tagHex(name: string, byName: Map<string, TagDef>): string {
+  return TAG_COLORS[byName.get(name)?.color ?? defaultTagColor(name)];
+}
+
+/** Subtle tinted chip colours from a palette hex (alpha-suffixed hex). */
+function tagChipStyle(hex: string, strong = false): React.CSSProperties {
+  return {
+    color: hex,
+    background: `${hex}${strong ? '3D' : '1F'}`,
+    borderColor: `${hex}${strong ? 'B3' : '59'}`,
+  };
+}
+
 function PencilIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -91,9 +112,15 @@ function PencilIcon() {
   );
 }
 
-/** Task detail: the only place tags are shown/edited. */
-function TaskDetailModal({ task, onClose, onSave, onDelete }: {
+/**
+ * Task detail: title/date/done plus tags. Chips are coloured from the
+ * registry (deterministic default for unregistered names); suggestions
+ * offer existing registry tags, and a brand-new typed tag is registered
+ * by the parent on save.
+ */
+function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
   task: Task;
+  tagDefs: TagDef[];
   onClose: () => void;
   onSave: (patch: Partial<Task>) => void;
   onDelete: () => void;
@@ -103,11 +130,14 @@ function TaskDetailModal({ task, onClose, onSave, onDelete }: {
   const [done, setDone] = useState(task.done);
   const [tags, setTags] = useState<string[]>(task.tags);
   const [tagDraft, setTagDraft] = useState('');
+  const byName = new Map(tagDefs.map((def) => [def.name, def]));
+  // Commas separate tags; spaces inside a name become '-' (normalizeTags).
+  const draftTags = () => tagDraft.split(',').map(normalizeTagName).filter(Boolean);
   const addTag = () => {
-    const next = normalizeTags([...tags, ...tagDraft.split(/[\s,]+/)]);
-    setTags(next);
+    setTags((prev) => normalizeTags([...prev, ...draftTags()]));
     setTagDraft('');
   };
+  const suggestions = tagDefs.filter((def) => !tags.includes(def.name));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -127,23 +157,37 @@ function TaskDetailModal({ task, onClose, onSave, onDelete }: {
           <span>Done</span>
           <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} />
         </label>
-        <div className="modal-row modal-tags-row">
-          <span>Tags</span>
-          <div className="tag-editor">
-            {tags.map((tag) => (
-              <span key={tag} className="tag-chip">
-                {tag}
-                <button type="button" aria-label={`Remove tag ${tag}`}
-                  onClick={() => setTags(tags.filter((t) => t !== tag))}>×</button>
-              </span>
-            ))}
-            <input value={tagDraft} placeholder="Add tag"
-              onChange={(e) => setTagDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); }
-              }}
-              onBlur={addTag} />
+        <div className="modal-tags-block">
+          <div className="modal-row modal-tags-row">
+            <span>Tags</span>
+            <div className="tag-editor">
+              {tags.map((tag) => (
+                <span key={tag} className="tag-chip" style={tagChipStyle(tagHex(tag, byName))}>
+                  <span className="tag-dot" style={{ background: tagHex(tag, byName) }} />
+                  {tag}
+                  <button type="button" aria-label={`Remove tag ${tag}`}
+                    onClick={() => setTags(tags.filter((t) => t !== tag))}>×</button>
+                </span>
+              ))}
+              <input value={tagDraft} placeholder="Add tag" maxLength={40}
+                onChange={(e) => setTagDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); }
+                }}
+                onBlur={addTag} />
+            </div>
           </div>
+          {suggestions.length > 0 && (
+            <div className="tag-suggestions">
+              {suggestions.map((def) => (
+                <button key={def.id} type="button" className="tag-suggest-chip"
+                  style={tagChipStyle(TAG_COLORS[def.color])}
+                  onClick={() => setTags((prev) => normalizeTags([...prev, def.name]))}>
+                  + {def.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         {task.source && (
           <p className="muted small">From {task.source}{task.externalId ? ` · ${task.externalId}` : ''}</p>
@@ -155,12 +199,21 @@ function TaskDetailModal({ task, onClose, onSave, onDelete }: {
             <button className="add-btn" disabled={!title.trim() || !date}
               onClick={() => onSave({
                 title: title.trim(), date, done,
-                tags: normalizeTags([...tags, ...tagDraft.split(/[\s,]+/)]),
+                tags: normalizeTags([...tags, ...draftTags()]),
               })}>Save</button>
           </span>
         </div>
       </div>
     </div>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
   );
 }
 
@@ -286,7 +339,7 @@ function CountdownModal({ countdown, onClose, onSave, onDelete }: {
 }
 
 /**
- * Whole-list sync for notes/countdowns, mirroring the task sync in App:
+ * Whole-list sync for notes/countdowns/tags, mirroring the task sync in App:
  * localStorage cache, load on sign-in, debounced push stamped with the
  * edit time, conflict adopts the server list, realtime snapshots
  * apply unless they are our own echo or local edits are still unsynced.
@@ -625,6 +678,15 @@ export default function App() {
   const [navDir, setNavDir] = useState(0);
   const [addingDate, setAddingDate] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  // Tag filter for the calendar views (null = All).
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  // Settings > Tags: create form, inline rename, recolour row, delete target.
+  const [newTagName, setNewTagName] = useState('');
+  const [newTagColor, setNewTagColor] = useState<TagColor>('yellow');
+  const [renamingTagId, setRenamingTagId] = useState<string | null>(null);
+  const [renameTagDraft, setRenameTagDraft] = useState('');
+  const [recolorTagId, setRecolorTagId] = useState<string | null>(null);
+  const [deleteTagTarget, setDeleteTagTarget] = useState<TagDef | null>(null);
   // Notes view editors: null closed; { note: null } = new note.
   const [noteEditor, setNoteEditor] = useState<{ note: Note | null } | null>(null);
   const [countdownEditor, setCountdownEditor] =
@@ -651,6 +713,11 @@ export default function App() {
   const [webhook, setWebhook] = useState<WebhookStatus | null>(null);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookBusy, setWebhookBusy] = useState('');
+  // Settings > Advanced: webhook row and its developer details both
+  // start collapsed so Settings stays uncluttered.
+  const [webhookOpen, setWebhookOpen] = useState(false);
+  const [webhookDetailsOpen, setWebhookDetailsOpen] = useState(false);
+  const [webhookConfirm, setWebhookConfirm] = useState<'rotate' | 'revoke' | null>(null);
   const [syncStatus, setSyncStatus] = useState('');
   const [deviceConflict, setDeviceConflict] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -730,6 +797,17 @@ export default function App() {
     clearCollectionsRef.current();
     setNoteEditor(null);
     setCountdownEditor(null);
+    setTagFilter(null);
+    setNewTagName('');
+    setRenamingTagId(null);
+    setRecolorTagId(null);
+    setDeleteTagTarget(null);
+    // The one-time webhook URL must not survive into the next account.
+    setWebhook(null);
+    setWebhookUrl('');
+    setWebhookOpen(false);
+    setWebhookDetailsOpen(false);
+    setWebhookConfirm(null);
     setView('today');
     setToken(null);
     setUser(null);
@@ -750,9 +828,10 @@ export default function App() {
     setPhase('login');
   }, []);
 
-  // Notes + countdowns: same sync pattern as tasks (see hook above).
+  // Notes + countdowns + tags: same sync pattern as tasks (see hook above).
   const [initialNotes] = useState(storage.getNotes);
   const [initialCountdowns] = useState(storage.getCountdowns);
+  const [initialTags] = useState(storage.getTags);
   const notesSync = useSyncedCollection<Note>({
     label: 'Note',
     initial: initialNotes,
@@ -781,8 +860,23 @@ export default function App() {
     onAuthError: logout,
     onError: (message) => showToast(message, 'error'),
   });
+  const tagsSync = useSyncedCollection<TagDef>({
+    label: 'Tag',
+    initial: initialTags,
+    getCachedUpdatedAt: storage.getTagsUpdatedAt,
+    setCachedUpdatedAt: storage.setTagsUpdatedAt,
+    persist: storage.setTags,
+    pull: api.pullTags,
+    push: api.pushTags,
+    itemUpdatedAt: (tag) => tag.updatedAt,
+    token,
+    phase,
+    onAuthError: logout,
+    onError: (message) => showToast(message, 'error'),
+  });
   const notes = notesSync.items;
   const countdowns = countdownsSync.items;
+  const tagDefs = tagsSync.items;
   const notesRef = useRef(notes);
   notesRef.current = notes;
   const countdownsRef = useRef(countdowns);
@@ -790,6 +884,7 @@ export default function App() {
   clearCollectionsRef.current = () => {
     notesSync.clear();
     countdownsSync.clear();
+    tagsSync.clear();
   };
   const {
     applyRemote: applyRemoteNotes,
@@ -803,6 +898,12 @@ export default function App() {
     syncNow: syncCountdownsNow,
     knownUpdatedAt: knownCountdownsUpdatedAt,
   } = countdownsSync;
+  const {
+    applyRemote: applyRemoteTags,
+    pull: pullTags,
+    syncNow: syncTagsNow,
+    knownUpdatedAt: knownTagsUpdatedAt,
+  } = tagsSync;
 
   const recordUpdatedAt = useCallback((updatedAt: number | null) => {
     if (updatedAt == null) return;
@@ -1117,7 +1218,7 @@ export default function App() {
         // Catch up on anything missed while disconnected. The initial
         // pull covers the first connect, so only pull once hydrated.
         if (hydrated.current) void pullAndApply();
-        // Notes/countdowns: pull when the server version differs from ours.
+        // Notes/countdowns/tags: pull when the server version differs.
         try {
           const payload = JSON.parse((event as MessageEvent).data) as Record<string, unknown>;
           const notesVersion = parseUpdatedAt(payload?.notesUpdatedAt);
@@ -1127,6 +1228,10 @@ export default function App() {
           const countdownsVersion = parseUpdatedAt(payload?.countdownsUpdatedAt);
           if (countdownsVersion != null && countdownsVersion !== knownCountdownsUpdatedAt()) {
             void pullCountdowns();
+          }
+          const tagsVersion = parseUpdatedAt(payload?.tagsUpdatedAt);
+          if (tagsVersion != null && tagsVersion !== knownTagsUpdatedAt()) {
+            void pullTags();
           }
         } catch {
           // Ready without a payload: the poll still catches up.
@@ -1153,6 +1258,10 @@ export default function App() {
       stream.addEventListener(
         'countdowns-updated',
         onCollectionEvent(parseCountdownsSnapshot, applyRemoteCountdowns),
+      );
+      stream.addEventListener(
+        'tags-updated',
+        onCollectionEvent(parseTagsSnapshot, applyRemoteTags),
       );
       stream.addEventListener('tasks-updated', (event) => {
         // The initial pull fetches the canonical state; applying events
@@ -1193,6 +1302,7 @@ export default function App() {
     const syncNow = () => {
       syncNotesNow();
       syncCountdownsNow();
+      syncTagsNow();
       if (!hydrated.current) return;
       if (dirty.current) void pushNow();
       else void pullAndApply();
@@ -1216,8 +1326,10 @@ export default function App() {
     };
   }, [
     phase, token, applySnapshot, pullAndApply, pushNow, recordUpdatedAt,
-    applyRemoteNotes, applyRemoteCountdowns, pullNotes, pullCountdowns,
-    syncNotesNow, syncCountdownsNow, knownNotesUpdatedAt, knownCountdownsUpdatedAt,
+    applyRemoteNotes, applyRemoteCountdowns, applyRemoteTags,
+    pullNotes, pullCountdowns, pullTags,
+    syncNotesNow, syncCountdownsNow, syncTagsNow,
+    knownNotesUpdatedAt, knownCountdownsUpdatedAt, knownTagsUpdatedAt,
   ]);
 
   // --- Desktop wallpaper -----------------------------------------------------
@@ -1785,9 +1897,9 @@ export default function App() {
   const tasksOn = useCallback(
     (key: string) =>
       tasks
-        .filter((t) => t.date === key)
+        .filter((t) => t.date === key && (!tagFilter || t.tags.includes(tagFilter)))
         .sort((a, b) => Number(a.done) - Number(b.done) || a.createdAt - b.createdAt),
-    [tasks],
+    [tasks, tagFilter],
   );
 
   const addTask = (date: string, title: string) => {
@@ -1825,6 +1937,122 @@ export default function App() {
   const deleteTask = (id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
     setDetailId(null);
+  };
+
+  // --- Tags ------------------------------------------------------------------
+  // Registry (synced) + any tag names still only on tasks (orphans, e.g.
+  // from an integration before the server auto-registration syncs back).
+  const tagByName = new Map(tagDefs.map((def) => [def.name, def]));
+  const tagCounts = new Map<string, number>();
+  for (const task of tasks) {
+    for (const name of task.tags) tagCounts.set(name, (tagCounts.get(name) ?? 0) + 1);
+  }
+  const allTagNames = [...new Set([...tagByName.keys(), ...tagCounts.keys()])]
+    .sort((a, b) => (tagCounts.get(b) ?? 0) - (tagCounts.get(a) ?? 0) || a.localeCompare(b));
+
+  // A filter whose tag vanished (deleted here or on another device) clears.
+  useEffect(() => {
+    if (tagFilter && !allTagNames.includes(tagFilter)) setTagFilter(null);
+    // allTagNames is rebuilt every render; its contents are the dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tagFilter, allTagNames.join(',')]);
+
+  const createTag = () => {
+    const name = normalizeTagName(newTagName);
+    if (!name) {
+      showToast('Enter a tag name.', 'error');
+      return;
+    }
+    if (tagByName.has(name)) {
+      showToast(`Tag "${name}" already exists.`, 'error');
+      return;
+    }
+    const now = Date.now();
+    // Adopting an orphan task tag just registers it with the chosen colour.
+    tagsSync.setItems((prev) => [
+      ...prev,
+      { id: newId(), name, color: newTagColor, createdAt: now, updatedAt: now },
+    ]);
+    setNewTagName('');
+    showToast(`Tag "${name}" created.`);
+  };
+
+  // Register names typed on a task so they appear in Settings/filter with
+  // the deterministic default colour. No-op for already-registered names.
+  const ensureTagsRegistered = (names: string[]) => {
+    const missing = names.filter((name) => !tagByName.has(name));
+    if (missing.length === 0) return;
+    const now = Date.now();
+    tagsSync.setItems((prev) => {
+      const known = new Set(prev.map((def) => def.name));
+      return [
+        ...prev,
+        ...missing
+          .filter((name) => !known.has(name))
+          .map((name) => ({
+            id: newId(), name, color: defaultTagColor(name),
+            createdAt: now, updatedAt: now,
+          })),
+      ];
+    });
+  };
+
+  const renameTag = (def: TagDef) => {
+    const name = normalizeTagName(renameTagDraft);
+    if (!name) {
+      showToast('Enter a tag name.', 'error');
+      return;
+    }
+    if (name === def.name) {
+      setRenamingTagId(null);
+      return;
+    }
+    if (tagByName.has(name) || tagCounts.has(name)) {
+      showToast(`Tag "${name}" already exists.`, 'error');
+      return;
+    }
+    const now = Date.now();
+    tagsSync.setItems((prev) =>
+      prev.map((t) => (t.id === def.id ? { ...t, name, updatedAt: now } : t)),
+    );
+    // Update local tasks now; the server cascades too. Both whole-list
+    // pushes are last-write-wins and the renamed task list is the final
+    // task write, so a stale in-flight push cannot resurrect the old name.
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.tags.includes(def.name)
+          ? { ...t, tags: normalizeTags(t.tags.map((tag) => (tag === def.name ? name : tag))) }
+          : t,
+      ),
+    );
+    if (tagFilter === def.name) setTagFilter(name);
+    setRenamingTagId(null);
+    showToast(`Tag renamed to "${name}".`);
+  };
+
+  const recolorTag = (def: TagDef, color: TagColor) => {
+    if (def.color !== color) {
+      tagsSync.setItems((prev) =>
+        prev.map((t) => (t.id === def.id ? { ...t, color, updatedAt: Date.now() } : t)),
+      );
+    }
+    setRecolorTagId(null);
+  };
+
+  const deleteTag = (def: TagDef) => {
+    tagsSync.setItems((prev) => prev.filter((t) => t.id !== def.id));
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.tags.includes(def.name)
+          ? { ...t, tags: t.tags.filter((tag) => tag !== def.name) }
+          : t,
+      ),
+    );
+    if (tagFilter === def.name) setTagFilter(null);
+    setDeleteTagTarget(null);
+    setRenamingTagId(null);
+    setRecolorTagId(null);
+    showToast(`Tag "${def.name}" deleted.`);
   };
 
   // --- Notes + countdowns ----------------------------------------------------
@@ -2474,6 +2702,26 @@ export default function App() {
   const initials = (user?.name || user?.email || 'Y')
     .trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'Y';
 
+  // Settings > Advanced > Webhook & API: one-line summary for the
+  // collapsed row; detail lives in the expanded panel.
+  const webhookLastUsed = webhook?.lastUsedAt
+    ? new Date(webhook.lastUsedAt).toLocaleString('en-IN', {
+      day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+    })
+    : null;
+  const webhookSummary = webhook === null
+    ? 'Checking…'
+    : !webhook.enabled
+      ? 'Add tasks from other apps'
+      : webhookUrl
+        ? 'New URL ready to copy'
+        : webhookLastUsed
+          ? `Last used ${webhookLastUsed}`
+          : 'Not used yet';
+  const webhookCurl = webhookUrl
+    ? `curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`
+    : '';
+
   const dropProps = (key: string) => ({
     onDragOver: (e: React.DragEvent) => {
       e.preventDefault();
@@ -2489,28 +2737,68 @@ export default function App() {
     },
   });
 
-  const renderTask = (t: Task, compact = false) => (
-    <div
-      key={t.id}
-      className={compact ? 'cal-task' : 'task'}
-      draggable={compact}
-      onDragStart={compact ? (e) => {
-        e.dataTransfer.setData('text/plain', t.id);
-        e.dataTransfer.effectAllowed = 'move';
-      } : undefined}
-    >
-      <input
-        type="checkbox"
-        checked={t.done}
-        onChange={() => toggle(t.id)}
-        aria-label={t.done ? `Mark ${t.title} not done` : `Mark ${t.title} done`}
-      />
-      <button type="button" className={t.done ? 'task-title done' : 'task-title'}
-        onClick={() => setDetailId(t.id)} title={t.title}>
-        {t.title}
-      </button>
-    </div>
+  const renderTagSwatches = (selected: TagColor, onPick: (color: TagColor) => void) => (
+    <span className="tag-swatches" role="radiogroup" aria-label="Tag colour">
+      {TAG_COLOR_KEYS.map((key) => (
+        <button key={key} type="button" role="radio" aria-checked={selected === key}
+          aria-label={`${key} tag colour`} title={key}
+          className={selected === key ? 'tag-swatch tag-swatch-on' : 'tag-swatch'}
+          style={{ background: TAG_COLORS[key] }}
+          onClick={() => onPick(key)} />
+      ))}
+    </span>
   );
+
+  const renderTask = (t: Task, compact = false) => {
+    // Compact week/month cells show fewer chips so rows stay short.
+    const maxChips = compact ? 2 : 3;
+    const shownTags = t.tags.slice(0, maxChips);
+    const extraTags = t.tags.slice(maxChips);
+    return (
+      <div
+        key={t.id}
+        className={compact ? 'cal-task' : 'task'}
+        draggable={compact}
+        onDragStart={compact ? (e) => {
+          e.dataTransfer.setData('text/plain', t.id);
+          e.dataTransfer.effectAllowed = 'move';
+        } : undefined}
+      >
+        <input
+          type="checkbox"
+          checked={t.done}
+          onChange={() => toggle(t.id)}
+          aria-label={t.done ? `Mark ${t.title} not done` : `Mark ${t.title} done`}
+        />
+        <span className="task-main">
+          <button type="button" className={t.done ? 'task-title done' : 'task-title'}
+            onClick={() => setDetailId(t.id)} title={t.title}>
+            {t.title}
+          </button>
+          {t.tags.length > 0 && (
+            <span className={t.done ? 'task-tags task-tags-done' : 'task-tags'}>
+              {shownTags.map((name) => (
+                <button key={name} type="button" className="task-tag"
+                  style={tagChipStyle(tagHex(name, tagByName), tagFilter === name)}
+                  title={tagFilter === name ? `Clear ${name} filter` : `Show only ${name}`}
+                  onClick={() => setTagFilter(tagFilter === name ? null : name)}>
+                  <span className="tag-dot" style={{ background: tagHex(name, tagByName) }} />
+                  <span className="task-tag-name">{name}</span>
+                </button>
+              ))}
+              {extraTags.length > 0 && (
+                <button type="button" className="task-tag task-tag-more"
+                  title={extraTags.join(', ')}
+                  onClick={() => setDetailId(t.id)}>
+                  +{extraTags.length}
+                </button>
+              )}
+            </span>
+          )}
+        </span>
+      </div>
+    );
+  };
 
   const renderAddForDate = (key: string) =>
     addingDate === key ? (
@@ -2553,7 +2841,9 @@ export default function App() {
         ? Array.from({ length: 7 }, (_, i) => addDaysKey(mondayOf(anchor), i))
         : Array.from({ length: 42 }, (_, i) =>
             addDaysKey(mondayOf(`${anchor.slice(0, 7)}-01`), i));
-  const visibleTasks = tasks.filter((t) => visibleKeys.includes(t.date));
+  const visibleTasks = tasks.filter(
+    (t) => visibleKeys.includes(t.date) && (!tagFilter || t.tags.includes(tagFilter)),
+  );
   const visibleDone = visibleTasks.filter((t) => t.done).length;
 
   const renderCalendar = () => (
@@ -2581,6 +2871,27 @@ export default function App() {
         </div>
       </header>
 
+      {allTagNames.length > 0 && (
+        <div className="tag-filter" role="group" aria-label="Filter by tag">
+          <button type="button"
+            className={tagFilter === null ? 'tag-filter-chip tag-filter-all-on' : 'tag-filter-chip'}
+            aria-pressed={tagFilter === null}
+            onClick={() => setTagFilter(null)}>
+            All
+          </button>
+          {allTagNames.map((name) => (
+            <button key={name} type="button" className="tag-filter-chip"
+              style={tagChipStyle(tagHex(name, tagByName), tagFilter === name)}
+              aria-pressed={tagFilter === name}
+              onClick={() => setTagFilter(tagFilter === name ? null : name)}>
+              <span className="tag-dot" style={{ background: tagHex(name, tagByName) }} />
+              {name}
+              <span className="tag-filter-count">{tagCounts.get(name) ?? 0}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div key={`${calMode}-${anchor}`}
         className={`cal-anim${navDir > 0 ? ' cal-from-right' : navDir < 0 ? ' cal-from-left' : ''}`}>
         {calMode === 'day' && (
@@ -2599,7 +2910,7 @@ export default function App() {
             </div>
             <section className="card day-card">
               {tasksOn(anchor).length === 0
-                ? <p className="muted small">Nothing planned. Add your first task above.</p>
+                ? <p className="muted small">{tagFilter ? `No tasks tagged "${tagFilter}" here.` : 'Nothing planned. Add your first task above.'}</p>
                 : tasksOn(anchor).map((t) => renderTask(t))}
             </section>
           </>
@@ -2812,6 +3123,114 @@ export default function App() {
             </section>
 
             <section className="card settings-card">
+              <h2>Tags</h2>
+              <p className="muted small">
+                Colour-code tasks. Renaming or deleting a tag updates every task.
+              </p>
+              <div className="tag-create">
+                <input value={newTagName} maxLength={40} placeholder="New tag"
+                  aria-label="New tag name"
+                  onChange={(e) => setNewTagName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && createTag()} />
+                {renderTagSwatches(newTagColor, setNewTagColor)}
+                <button type="button" className="connect" onClick={createTag}
+                  disabled={!newTagName.trim()}>
+                  Add tag
+                </button>
+              </div>
+              {tagDefs.length === 0 && allTagNames.length === 0 ? (
+                <p className="muted small">No tags yet. Add one above, or tag a task.</p>
+              ) : (
+                <div className="tag-list">
+                  {[...tagDefs]
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((def) => {
+                      const count = tagCounts.get(def.name) ?? 0;
+                      const renaming = renamingTagId === def.id;
+                      return (
+                        <div key={def.id} className="tag-row">
+                          <div className="tag-row-main">
+                            <button type="button" className="tag-dot-btn"
+                              aria-label={`Recolour tag ${def.name}`}
+                              title="Recolour"
+                              onClick={() => {
+                                setRecolorTagId(recolorTagId === def.id ? null : def.id);
+                                setRenamingTagId(null);
+                              }}>
+                              <span className="tag-dot tag-dot-lg"
+                                style={{ background: TAG_COLORS[def.color] }} />
+                            </button>
+                            {renaming ? (
+                              <input className="tag-rename-input" value={renameTagDraft}
+                                autoFocus maxLength={40} aria-label="Tag name"
+                                onChange={(e) => setRenameTagDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') renameTag(def);
+                                  if (e.key === 'Escape') setRenamingTagId(null);
+                                }} />
+                            ) : (
+                              <span className="tag-row-name">{def.name}</span>
+                            )}
+                            <span className="muted small">
+                              {count} task{count === 1 ? '' : 's'}
+                            </span>
+                            <span className="tag-row-actions">
+                              {renaming ? (
+                                <>
+                                  <button type="button" className="connect"
+                                    onClick={() => renameTag(def)}>Save</button>
+                                  <button type="button" className="btn-danger"
+                                    onClick={() => setRenamingTagId(null)}>Cancel</button>
+                                </>
+                              ) : (
+                                <>
+                                  <button type="button" className="btn-danger"
+                                    onClick={() => {
+                                      setRenamingTagId(def.id);
+                                      setRenameTagDraft(def.name);
+                                      setRecolorTagId(null);
+                                    }}>Rename</button>
+                                  <button type="button" className="btn-danger"
+                                    onClick={() => setDeleteTagTarget(def)}>Delete</button>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                          {recolorTagId === def.id && (
+                            <div className="tag-recolor-row">
+                              {renderTagSwatches(def.color, (color) => recolorTag(def, color))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  {allTagNames
+                    .filter((name) => !tagByName.has(name))
+                    .map((name) => (
+                      <div key={name} className="tag-row">
+                        <div className="tag-row-main">
+                          <span className="tag-dot tag-dot-lg tag-dot-orphan"
+                            style={{ background: tagHex(name, tagByName) }} />
+                          <span className="tag-row-name">{name}</span>
+                          <span className="muted small">
+                            {tagCounts.get(name) ?? 0} task{(tagCounts.get(name) ?? 0) === 1 ? '' : 's'}
+                          </span>
+                          <span className="tag-row-actions">
+                            <button type="button" className="btn-danger"
+                              title="Register this tag so it can be renamed and recoloured"
+                              onClick={() => {
+                                ensureTagsRegistered([name]);
+                                showToast(`Tag "${name}" created.`);
+                              }}>Add</button>
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </section>
+
+            <section className="card settings-card">
               <h2>Integrations</h2>
               <p className="muted small">Connect your work apps. Official OAuth only — YoloDay never sees your password.</p>
               {integrationsError && (
@@ -2926,50 +3345,141 @@ export default function App() {
             </section>
 
 
-            <section className="card settings-card">
-              <h2>Webhook &amp; API token</h2>
-              <p className="muted small">
-                One personal URL — any app can POST to it to add a task.
-                No OAuth, works with Slack, GitHub, Zapier, shortcuts, curl.
-              </p>
-              {webhook?.enabled ? (
-                <p className="muted small">
-                  Active · token …{webhook.tokenHint ?? ''}
-                  {webhook.lastUsedAt
-                    ? ` · Last used ${new Date(webhook.lastUsedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
-                    : ' · Not used yet'}
-                </p>
-              ) : (
-                <p className="muted small">{webhook === null ? 'Checking…' : 'Not created yet.'}</p>
-              )}
-              {webhookUrl && (
-                <>
-                  <p className="muted small">Copy it now — it won't be shown again.</p>
-                  <code className="webhook-code">{webhookUrl}</code>
-                  <code className="webhook-code">{`curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`}</code>
-                  <div className="integration-actions">
-                    <button className="connect" onClick={() => void copyText(webhookUrl, 'Webhook URL')}>Copy URL</button>
-                    <button className="connect" onClick={() => void copyText(`curl -X POST ${webhookUrl} -H 'Content-Type: application/json' -d '{"title":"Buy milk","tags":["home"]}'`, 'curl example')}>Copy curl</button>
+            <section className="card settings-card advanced-card">
+              <h2>Advanced</h2>
+              <button type="button" className="advanced-row"
+                aria-expanded={webhookOpen} aria-controls="webhook-panel"
+                onClick={() => setWebhookOpen((open) => !open)}>
+                <span className="advanced-row-meta">
+                  <span className="advanced-row-title">Webhook &amp; API</span>
+                  <span className="muted small">{webhookSummary}</span>
+                </span>
+                <span className={webhook?.enabled ? 'status-pill status-pill-on' : 'status-pill'}>
+                  <span className="status-dot" aria-hidden="true" />
+                  {webhook === null ? 'Checking' : webhook.enabled ? 'Active' : 'Off'}
+                </span>
+                <span className={webhookOpen ? 'chevron chevron-open' : 'chevron'}
+                  aria-hidden="true">
+                  <ChevronIcon />
+                </span>
+              </button>
+
+              {webhookOpen && (
+                <div className="advanced-panel" id="webhook-panel">
+                  <p className="muted small">
+                    Add tasks from other apps with one personal URL.
+                  </p>
+                  {webhook?.enabled && (
+                    <p className="muted small">
+                      Token …{webhook.tokenHint ?? ''}
+                      {webhookLastUsed ? ` · Last used ${webhookLastUsed}` : ' · Not used yet'}
+                    </p>
+                  )}
+
+                  {webhookUrl && (
+                    <div className="webhook-secret">
+                      <div className="webhook-secret-head">
+                        <span>Your webhook URL</span>
+                        <button type="button" className="connect"
+                          onClick={() => void copyText(webhookUrl, 'Webhook URL')}>
+                          Copy URL
+                        </button>
+                      </div>
+                      <code className="webhook-code">{webhookUrl}</code>
+                      <p className="muted small">
+                        Copy it now — it won&apos;t be shown again. Anyone with
+                        this URL can add tasks to your account.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="webhook-actions">
+                    {webhook?.enabled ? (
+                      <>
+                        <button type="button" className="connect"
+                          disabled={Boolean(webhookBusy)}
+                          onClick={() => setWebhookConfirm('rotate')}>
+                          {webhookBusy === 'create' ? 'Rotating…' : 'Rotate token'}
+                        </button>
+                        <button type="button" className="btn-danger webhook-revoke"
+                          disabled={Boolean(webhookBusy)}
+                          onClick={() => setWebhookConfirm('revoke')}>
+                          {webhookBusy === 'revoke' ? 'Revoking…' : 'Revoke'}
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" className="add-btn webhook-create"
+                        disabled={Boolean(webhookBusy) || webhook === null}
+                        onClick={() => void createWebhook()}>
+                        {webhookBusy === 'create' ? 'Creating…' : 'Create webhook'}
+                      </button>
+                    )}
                   </div>
-                </>
-              )}
-              <div className="integration-actions">
-                <button className="connect" disabled={Boolean(webhookBusy) || webhook === null}
-                  onClick={() => void createWebhook()}>
-                  {webhookBusy === 'create' ? 'Working…' : webhook?.enabled ? 'Rotate token' : 'Create webhook'}
-                </button>
-                {webhook?.enabled && (
-                  <button className="connect" disabled={Boolean(webhookBusy)}
-                    onClick={() => void revokeWebhook()}>
-                    {webhookBusy === 'revoke' ? 'Revoking…' : 'Revoke'}
+
+                  <button type="button" className="developer-toggle"
+                    aria-expanded={webhookDetailsOpen}
+                    aria-controls="webhook-developer-details"
+                    onClick={() => setWebhookDetailsOpen((open) => !open)}>
+                    Developer details
+                    <span className={webhookDetailsOpen ? 'chevron chevron-open' : 'chevron'}
+                      aria-hidden="true">
+                      <ChevronIcon />
+                    </span>
                   </button>
-                )}
-              </div>
-              <p className="muted small">
-                Presets: Slack slash command <code>/yoloday buy milk tomorrow</code> or
-                workflow webhook · GitHub Actions step with curl · phone shortcut
-                POSTing plain text. JSON: {'{'}title, date, tags, source{'}'}.
-              </p>
+
+                  {webhookDetailsOpen && (
+                    <div className="developer-details" id="webhook-developer-details">
+                      {webhookUrl ? (
+                        <>
+                          <div className="webhook-secret-head">
+                            <span>Example request</span>
+                            <button type="button" className="connect"
+                              onClick={() => void copyText(webhookCurl, 'curl example')}>
+                              Copy curl
+                            </button>
+                          </div>
+                          <code className="webhook-code">{webhookCurl}</code>
+                        </>
+                      ) : (
+                        <p className="muted small">
+                          {webhook?.enabled
+                            ? 'Rotate the token to get a new URL and a ready-to-use example.'
+                            : 'Create a webhook to get your URL and a ready-to-use example.'}
+                        </p>
+                      )}
+                      <dl className="webhook-presets">
+                        <div>
+                          <dt>Request</dt>
+                          <dd>
+                            POST JSON with{' '}
+                            <code className="webhook-inline-code">title</code>,{' '}
+                            <code className="webhook-inline-code">date</code>,{' '}
+                            <code className="webhook-inline-code">tags</code> and{' '}
+                            <code className="webhook-inline-code">source</code>,
+                            or plain text as the title.
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Slack</dt>
+                          <dd>
+                            Slash command{' '}
+                            <code className="webhook-inline-code">/yoloday buy milk tomorrow</code>,
+                            or a workflow webhook.
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>GitHub</dt>
+                          <dd>An Actions step running the curl example above.</dd>
+                        </div>
+                        <div>
+                          <dt>Shortcuts</dt>
+                          <dd>A phone shortcut POSTing plain text to your URL.</dd>
+                        </div>
+                      </dl>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             <section className="card settings-card">
@@ -3062,6 +3572,62 @@ export default function App() {
           ))}
         </div>
       )}
+      {webhookConfirm && (
+        <div className="modal-backdrop" onClick={() => setWebhookConfirm(null)}>
+          <div className="modal" role="alertdialog" aria-modal="true"
+            aria-label={webhookConfirm === 'rotate' ? 'Rotate webhook token' : 'Revoke webhook'}
+            onClick={(e) => e.stopPropagation()}>
+            <h2 className="modal-confirm-title">
+              {webhookConfirm === 'rotate' ? 'Rotate token?' : 'Revoke webhook?'}
+            </h2>
+            <p className="muted small">
+              {webhookConfirm === 'rotate'
+                ? 'Your current URL will stop working immediately. You will get a new one to copy.'
+                : 'Your URL will stop working immediately. Apps using it will no longer add tasks.'}
+            </p>
+            <div className="modal-actions">
+              <span />
+              <span className="modal-actions-right">
+                <button type="button" className="connect"
+                  onClick={() => setWebhookConfirm(null)}>Cancel</button>
+                <button type="button"
+                  className={webhookConfirm === 'rotate' ? 'add-btn' : 'btn-delete-confirm'}
+                  onClick={() => {
+                    const action = webhookConfirm;
+                    setWebhookConfirm(null);
+                    if (action === 'rotate') void createWebhook();
+                    else void revokeWebhook();
+                  }}>
+                  {webhookConfirm === 'rotate' ? 'Rotate token' : 'Revoke'}
+                </button>
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleteTagTarget && (
+        <div className="modal-backdrop" onClick={() => setDeleteTagTarget(null)}>
+          <div className="modal" role="alertdialog" aria-modal="true"
+            aria-label={`Delete tag ${deleteTagTarget.name}`}
+            onClick={(e) => e.stopPropagation()}>
+            <h2 className="modal-confirm-title">Delete tag "{deleteTagTarget.name}"?</h2>
+            <p className="muted small">
+              It will be removed from {tagCounts.get(deleteTagTarget.name) ?? 0}{' '}
+              task{(tagCounts.get(deleteTagTarget.name) ?? 0) === 1 ? '' : 's'}.
+              The tasks themselves stay.
+            </p>
+            <div className="modal-actions">
+              <span />
+              <span className="modal-actions-right">
+                <button type="button" className="connect"
+                  onClick={() => setDeleteTagTarget(null)}>Cancel</button>
+                <button type="button" className="btn-delete-confirm"
+                  onClick={() => deleteTag(deleteTagTarget)}>Delete tag</button>
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
       {noteEditor && (
         <NoteModal
           key={noteEditor.note?.id ?? 'new-note'}
@@ -3088,8 +3654,13 @@ export default function App() {
         <TaskDetailModal
           key={detailTask.id}
           task={detailTask}
+          tagDefs={tagDefs}
           onClose={() => setDetailId(null)}
-          onSave={(patch) => { updateTask(detailTask.id, patch); setDetailId(null); }}
+          onSave={(patch) => {
+            updateTask(detailTask.id, patch);
+            if (patch.tags) ensureTagsRegistered(patch.tags);
+            setDetailId(null);
+          }}
           onDelete={() => deleteTask(detailTask.id)}
         />
       )}

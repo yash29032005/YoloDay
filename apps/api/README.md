@@ -123,12 +123,14 @@ Mobile flow: open
 | PUT | `/api/notes` | Bearer | `{ notes, updatedAt?, originDeviceId?, originConnectionId? }` — same last-write-wins contract as `PUT /api/tasks` (stale write → stored copy + `conflict: true`, 200, no broadcast; otherwise stores, broadcasts `notes-updated`, returns `conflict: false`). Note model `{ id, title, body, date: "YYYY-MM-DD" \| null, pinned, createdAt: epoch-ms, updatedAt: epoch-ms }` (max 1000): at least one of `title`/`body` must be non-empty (else `400 VALIDATION` naming the index), `title` is trimmed/truncated to 200 chars, `body` truncated to 10000 (otherwise preserved as-is), a missing/invalid `date` normalizes to `null` (never a 400), `pinned` is true only for boolean `true`, ISO timestamps become epoch ms, unknown fields are dropped, duplicates by `id` collapse (last wins). Origin ids/headers as for tasks. |
 | GET | `/api/countdowns` | Bearer | `{ countdowns, updatedAt }` (`updatedAt: null` before first sync) |
 | PUT | `/api/countdowns` | Bearer | `{ countdowns, updatedAt?, originDeviceId?, originConnectionId? }` — same last-write-wins contract as `PUT /api/tasks`, broadcasting `countdowns-updated`. Countdown model `{ id, title, targetDate: "YYYY-MM-DD", createdAt: epoch-ms, updatedAt: epoch-ms }` (max 200): `title` required (trimmed, max 200) and `targetDate` must be a valid day key, else `400 VALIDATION` naming the index (e.g. `countdowns[1].targetDate …`); ISO timestamps become epoch ms, unknown fields are dropped, duplicates by `id` collapse (last wins). Origin ids/headers as for tasks. |
+| GET | `/api/tags` | Bearer | `{ tags, updatedAt }` (`updatedAt: null` before first sync) |
+| PUT | `/api/tags` | Bearer | `{ tags, updatedAt?, originDeviceId?, originConnectionId? }` — same last-write-wins contract as `PUT /api/tasks`, broadcasting `tags-updated`. Tag model `{ id, name, color, createdAt: epoch-ms, updatedAt: epoch-ms }` (max 200): `name` is normalized like a task tag (trim, lowercase, strip leading `#`, whitespace → `-`, max 40) and must be non-empty after normalization; `color` must be one of `yellow\|green\|blue\|purple\|pink\|orange\|red\|teal\|gray`; either violation is `400 VALIDATION` naming the index/field (e.g. `tags[1].color …`). ISO timestamps become epoch ms, unknown fields are dropped, duplicates by `id` or by `name` collapse (last wins). **Cascade:** on a successful PUT the previous registry is compared by `id` — a renamed tag (same `id`, new `name`) is renamed on all the account's tasks (deduped on collision), and a deleted tag (`id` gone and the name present under no other `id`) is removed from all tasks; if tasks changed they are persisted with a bumped `updatedAt` and broadcast as `tasks-updated` with this PUT's origin ids. A stale/conflict PUT cascades nothing. Origin ids/headers as for tasks. |
 | GET | `/api/tasks/stream` | Bearer **or** `?token=<jwt>` | Realtime SSE channel (see below). Query-token auth exists only here because browser `EventSource` / some React Native SSE clients cannot set headers — prefer the Bearer header where possible, since URLs can be logged. Unauthenticated → `401`; more than 20 open streams per account → `429 TOO_MANY_STREAMS`. |
 
-### Realtime sync (SSE: tasks, notes, countdowns)
+### Realtime sync (SSE: tasks, notes, countdowns, tags)
 
 `GET /api/tasks/stream` is the shared realtime channel for tasks,
-notes and countdowns. It keeps the connection open
+notes, countdowns and tags. It keeps the connection open
 (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`,
 `: heartbeat …` comment every 25s). Identify the connection with
 `?deviceId=<stable device id>` and optionally
@@ -138,7 +140,7 @@ generates one. Events:
 
 ```
 event: ready
-data: {"serverTime":"2026-12-21T07:00:00.000Z","updatedAt":"2026-12-20T10:00:00.000Z","notesUpdatedAt":null,"countdownsUpdatedAt":null,"connectionId":"conn-mobile","deviceId":"phone-2"}
+data: {"serverTime":"2026-12-21T07:00:00.000Z","updatedAt":"2026-12-20T10:00:00.000Z","notesUpdatedAt":null,"countdownsUpdatedAt":null,"tagsUpdatedAt":null,"connectionId":"conn-mobile","deviceId":"phone-2"}
 
 event: tasks-updated
 data: {"tasks":[…],"updatedAt":"2026-12-20T11:00:00.000Z","originDeviceId":"lap-1","originConnectionId":"conn-desktop"}
@@ -148,18 +150,24 @@ data: {"notes":[…],"updatedAt":"2026-12-20T17:00:00.000Z","originDeviceId":"la
 
 event: countdowns-updated
 data: {"countdowns":[…],"updatedAt":"2026-12-20T17:20:00.000Z","originDeviceId":"lap-1","originConnectionId":"conn-desktop"}
+
+event: tags-updated
+data: {"tags":[…],"updatedAt":"2026-12-20T17:30:00.000Z","originDeviceId":"lap-1","originConnectionId":"conn-desktop"}
 ```
 
 - `ready` is sent on connect; `updatedAt` is the currently stored
   tasks version (`null` before first sync), and `notesUpdatedAt` /
-  `countdownsUpdatedAt` are the same signal for notes/countdowns.
+  `countdownsUpdatedAt` / `tagsUpdatedAt` are the same signal for
+  notes/countdowns/tags.
   On (re)connect, if one is newer than local state, pull the
   matching `GET` — that covers writes missed while offline. (In a
   connect-time race an update event may arrive just before
   `ready`; compare `updatedAt` either way.)
-- `tasks-updated` / `notes-updated` / `countdowns-updated` are
-  broadcast after every successful non-conflict `PUT` of the
-  matching list, to the same account's other subscribers. Each
+- `tasks-updated` / `notes-updated` / `countdowns-updated` /
+  `tags-updated` are broadcast after every successful non-conflict
+  `PUT` of the matching list, to the same account's other
+  subscribers. A tags PUT that renames/deletes tags also broadcasts
+  the cascaded `tasks-updated` (same origin ids). Each
   carries the full list payload, so clients can apply it directly
   when `updatedAt` is newer than local state (no follow-up GET
   needed; pulling instead is equally valid). `originDeviceId` /
@@ -175,6 +183,26 @@ data: {"countdowns":[…],"updatedAt":"2026-12-20T17:20:00.000Z","originDeviceId
   works on a **single API instance** only (same constraint as email
   codes/auth sessions); scale-out needs a shared pub/sub. No new
   environment variables.
+
+### Tag auto-register
+
+Tasks carry tag names; `GET /api/tags` is the registry that gives
+each name a colour. Whenever tasks enter or change server-side —
+`PUT /api/tasks`, an integration sync, the Slack `/yoloday` command,
+or the generic webhook — any task tag with no registry entry is
+auto-registered with a default colour: source tags are fixed
+(`calendar` green, `jira` blue, `slack` purple, `notion` gray,
+`webhook` orange, `github` teal, `confluence` blue, `outlook`
+blue), other names get a deterministic colour from the palette by
+name hash. Existing entries are never removed or recoloured by
+auto-register. When entries are added, the registry `updatedAt` is
+bumped and a `tags-updated` event with null origin ids is broadcast
+to all of the account's subscribers (it is a server-generated
+change, so the writing device applies it too); when nothing is
+added, nothing is saved or broadcast. Auto-register never runs as
+part of `PUT /api/tags`, so a tag deleted in that request (and
+cascaded off tasks) is not resurrected by the same request — it
+only comes back if a later task write reintroduces the name.
 
 ## Sync integrations
 
@@ -485,7 +513,7 @@ existing clients. Changes from the MVP:
 
 **MongoDB** when `MONGO_URL` is set (also accepts `MONGODB_URI` or a
 `mongodb…` `DATABASE_URL`) — official `mongodb` driver, collections
-`users` (unique email index), `tasks` / `notes` / `countdowns`
+`users` (unique email index), `tasks` / `notes` / `countdowns` / `tags`
 (each unique `userId`, one sync record per account), `orders`,
 `integrations` (unique `userId+provider`, encrypted tokens),
 created with indexes on startup. `GET /health` reports
@@ -501,7 +529,7 @@ path (`mongodb+srv://<user>:<password>@<cluster>/yoloday?retryWrites=true&w=majo
 and redeploy. Verify `/health` shows `"database":"connected"`.
 
 Without `MONGO_URL` the API falls back to JSON files in `data/`
-(`users.json`, `tasks.json`, `notes.json`, `countdowns.json`,
+(`users.json`, `tasks.json`, `notes.json`, `countdowns.json`, `tags.json`,
 `orders.json`, …; gitignored, override with `DATA_DIR`), atomic
 writes, for local dev
 and smoke tests only — on Render's ephemeral filesystem that data

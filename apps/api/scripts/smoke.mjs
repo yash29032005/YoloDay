@@ -4,8 +4,9 @@
  * password signup/signin, code + link password reset, OAuth bounce
  * start/callback/session
  * polling) → entitlement → devices → tasks (canonical model +
- * legacy box migration) + notes/countdowns sync + realtime SSE
- * stream (tasks/notes/countdowns events) → integrations
+ * legacy box migration) + notes/countdowns/tags sync (tag rename/
+ * delete cascade + auto-register) + realtime SSE stream
+ * (tasks/notes/countdowns/tags events) → integrations
  * (status/connect/not-configured/callback page, encryption +
  * mapper + dedupe unit checks)
  * (ready/tasks-updated/echo exclusion) → Razorpay verify/webhook
@@ -183,6 +184,7 @@ try {
   const integrationsMod = await import('../dist/integrations.js');
   const tasksMod = await import('../dist/tasks.js');
   const notesMod = await import('../dist/notes.js');
+  const tagsMod = await import('../dist/tags.js');
   const pageMod = await import('../dist/resultPage.js');
   const sampleTokens = {
     accessToken: 'access-123', refreshToken: 'refresh-456',
@@ -259,6 +261,70 @@ try {
   check('countdown invalid targetDate -> invalidIndex + field',
     badCountdownUnit.invalidIndex === 1 && badCountdownUnit.invalidField === 'targetDate' &&
     notesMod.normalizeCountdowns([{ id: 'x', title: ' ', targetDate: '2027-01-01' }]).invalidField === 'title');
+  const normTags = tagsMod.normalizeTagDefs([
+    { id: 'tag1', name: ' #Deep Work ', color: 'BLUE', createdAt: 1766000000000, updatedAt: 1766000001000, extra: 'drop' },
+    { id: 'tag2', name: 'home', color: 'pink' },
+    { id: 'tag1', name: 'focus', color: 'teal', createdAt: 1766000000000, updatedAt: 1766000002000 },
+    { id: 'tag3', name: '#HOME', color: 'red', createdAt: 1766000000000 },
+  ], 1766000003000);
+  check('tags normalize: name like task tags, dedupe by id+name keep last, unknown dropped',
+    normTags.invalidIndex === -1 && normTags.tags.length === 2 &&
+    normTags.tags[0].id === 'tag1' && normTags.tags[0].name === 'focus' &&
+    normTags.tags[0].color === 'teal' && !('extra' in normTags.tags[0]) &&
+    normTags.tags[1].id === 'tag3' && normTags.tags[1].name === 'home' &&
+    normTags.tags[1].color === 'red' && normTags.tags[1].updatedAt === 1766000000000,
+    JSON.stringify(normTags));
+  check('tag invalid name/color -> invalidIndex + field',
+    tagsMod.normalizeTagDefs([{ id: 'x', name: ' # ', color: 'blue' }]).invalidField === 'name' &&
+    tagsMod.normalizeTagDefs([{ id: 'x', name: 'ok', color: 'magenta' }]).invalidIndex === 0 &&
+    tagsMod.normalizeTagDefs([{ id: 'x', name: 'ok', color: 'magenta' }]).invalidField === 'color' &&
+    tagsMod.normalizeTagName('  #My  Tag ') === 'my-tag' &&
+    tagsMod.normalizeTagName('x'.repeat(50)).length === 40);
+  check('tag default colours: source fixed, others deterministic from palette',
+    tagsMod.defaultColorForTag('calendar') === 'green' &&
+    tagsMod.defaultColorForTag('jira') === 'blue' &&
+    tagsMod.defaultColorForTag('slack') === 'purple' &&
+    tagsMod.defaultColorForTag('notion') === 'gray' &&
+    tagsMod.defaultColorForTag('webhook') === 'orange' &&
+    tagsMod.defaultColorForTag('github') === 'teal' &&
+    tagsMod.defaultColorForTag('confluence') === 'blue' &&
+    tagsMod.defaultColorForTag('outlook') === 'blue' &&
+    tagsMod.TAG_COLORS.includes(tagsMod.defaultColorForTag('deep-work')) &&
+    tagsMod.defaultColorForTag('deep-work') === tagsMod.defaultColorForTag('#Deep Work'));
+  const ensured = tagsMod.ensureTagDefs(
+    [{ id: 'keep', name: 'jira', color: 'pink', createdAt: 1, updatedAt: 2 }],
+    ['jira', '#Slack', 'slack', '  ', 'home'],
+    1766000003000,
+  );
+  check('ensureTagDefs adds missing with defaults, never removes/recolours',
+    ensured.changed === true && ensured.tags.length === 3 &&
+    ensured.tags[0].color === 'pink' &&
+    ensured.tags[1].name === 'slack' && ensured.tags[1].color === 'purple' &&
+    ensured.tags[1].createdAt === 1766000003000 &&
+    ensured.tags[2].name === 'home' &&
+    tagsMod.ensureTagDefs(ensured.tags, ['jira', 'home']).changed === false,
+    JSON.stringify(ensured));
+  const cascadeTasks = [
+    { id: 'a', tags: ['work', 'office', 'gone', 'kept'] },
+    { id: 'b', tags: ['home'] },
+  ];
+  const cascaded = tagsMod.cascadeTagDefsToTasks(cascadeTasks,
+    [
+      { id: '1', name: 'work', color: 'blue', createdAt: 1, updatedAt: 1 },
+      { id: '2', name: 'home', color: 'pink', createdAt: 1, updatedAt: 1 },
+      { id: '3', name: 'gone', color: 'gray', createdAt: 1, updatedAt: 1 },
+      { id: '4', name: 'kept', color: 'gray', createdAt: 1, updatedAt: 1 },
+    ],
+    [
+      { id: '1', name: 'office', color: 'blue', createdAt: 1, updatedAt: 2 },
+      { id: '2', name: 'work', color: 'pink', createdAt: 1, updatedAt: 2 },
+      { id: '9', name: 'kept', color: 'teal', createdAt: 2, updatedAt: 2 },
+    ]);
+  check('tag cascade: rename+swap simultaneous, collision dedupes, delete removes, name under new id kept',
+    cascaded.changed === true &&
+    cascaded.tasks[0].tags.join(',') === 'office,kept' &&
+    cascaded.tasks[1].tags.join(',') === 'work',
+    JSON.stringify(cascaded));
   const calTask = integrationsMod.googleEventToTask(
     { id: 'ev1', summary: 'Standup', status: 'confirmed' }, '2026-12-21',
   );
@@ -714,7 +780,8 @@ try {
     check('stream ready has serverTime, current updatedAt, connectionId',
       typeof ready.data.serverTime === 'string' &&
       ready.data.updatedAt === '2026-12-20T10:00:00.000Z' &&
-      ready.data.connectionId === 'conn-mobile' && ready.data.deviceId === 'phone-2',
+      ready.data.connectionId === 'conn-mobile' && ready.data.deviceId === 'phone-2' &&
+      ready.data.tagsUpdatedAt === null,
       JSON.stringify(ready.data));
     const bearerReady = await bearerStream.waitFor((e) => e.event === 'ready', 'bearer ready');
     check('tasks stream Bearer header auth + x-connection-id',
@@ -857,8 +924,9 @@ try {
   );
   try {
     const ready2 = await notesStream.waitFor((e) => e.event === 'ready', 'ready (notes)');
-    check('stream ready carries notesUpdatedAt/countdownsUpdatedAt (null before sync)',
+    check('stream ready carries notes/countdowns/tags UpdatedAt (tags auto-registered by tasks PUT)',
       ready2.data.notesUpdatedAt === null && ready2.data.countdownsUpdatedAt === null &&
+      typeof ready2.data.tagsUpdatedAt === 'string' &&
       typeof ready2.data.updatedAt === 'string',
       JSON.stringify(ready2.data));
 
@@ -1003,6 +1071,208 @@ try {
       JSON.stringify([tooManyNotes.json, tooManyCountdowns.json]));
   } finally {
     await notesStream.close();
+  }
+
+  // Tags registry sync: same LWW contract, rename/delete cascade
+  // onto tasks, auto-register from task writes. Fresh account so
+  // the registry starts empty.
+  const tagsNoAuthGet = await call('GET', '/api/tags');
+  const tagsNoAuthPut = await call('PUT', '/api/tags', { body: { tags: [] } });
+  check('tags without token 401',
+    tagsNoAuthGet.status === 401 && tagsNoAuthPut.status === 401);
+  const tagsUser = await login('tags@example.com');
+  const tokenTags = tagsUser.token;
+  const tagsEmpty = await call('GET', '/api/tags', { token: tokenTags });
+  check('tags GET before first sync: [] + updatedAt null',
+    tagsEmpty.json.tags.length === 0 && tagsEmpty.json.updatedAt === null,
+    JSON.stringify(tagsEmpty.json));
+
+  const tagsStream = await openSse(
+    `/api/tasks/stream?token=${encodeURIComponent(tokenTags)}&deviceId=phone-9&connectionId=conn-tags`,
+  );
+  try {
+    const tagsReady = await tagsStream.waitFor((e) => e.event === 'ready', 'ready (tags)');
+    check('stream ready carries tagsUpdatedAt (null before sync)',
+      tagsReady.data.tagsUpdatedAt === null, JSON.stringify(tagsReady.data));
+
+    // Auto-register: a tasks PUT introduces jira (source tag),
+    // deep-work and home; the registry gains entries with default
+    // colours and the stream gets tags-updated (null origin).
+    const tagsTasksPut = await call('PUT', '/api/tasks', {
+      token: tokenTags,
+      body: {
+        updatedAt: '2027-01-01T10:00:00.000Z',
+        originDeviceId: 'phone-9',
+        originConnectionId: 'conn-tags',
+        tasks: [
+          { id: 'tt1', title: 'Imported', done: false, date: '2027-01-02', tags: ['jira', '#Deep Work'], source: 'jira', externalId: 'ABC-9' },
+          { id: 'tt2', title: 'At home', done: false, date: '2027-01-02', tags: ['home', 'deep-work'] },
+        ],
+      },
+    });
+    check('tasks PUT with source tag accepted, tag name normalized',
+      tagsTasksPut.status === 200 && tagsTasksPut.json.conflict === false &&
+      tagsTasksPut.json.tasks[0].tags.join(',') === 'jira,deep-work',
+      JSON.stringify(tagsTasksPut.json));
+    const autoTags = await call('GET', '/api/tags', { token: tokenTags });
+    const autoByName = Object.fromEntries(autoTags.json.tags.map((t) => [t.name, t]));
+    check('auto-register created registry entries (jira blue, defaults for others)',
+      autoTags.json.tags.length === 3 && typeof autoTags.json.updatedAt === 'string' &&
+      autoByName.jira.color === 'blue' &&
+      typeof autoByName['deep-work'].id === 'string' &&
+      typeof autoByName.home.color === 'string',
+      JSON.stringify(autoTags.json));
+    const pushedAutoTags = await tagsStream.waitFor(
+      (e) => e.event === 'tags-updated' && e.data.tags.some((t) => t.name === 'jira'),
+      'tags-updated (auto-register)',
+    );
+    check('stream got auto-register tags-updated with null origin',
+      pushedAutoTags.data.originDeviceId === null &&
+      pushedAutoTags.data.originConnectionId === null &&
+      pushedAutoTags.data.tags.length === 3,
+      JSON.stringify(pushedAutoTags.data));
+
+    // Rename deep-work -> focus (same id), recolour via duplicate
+    // name (keep last: home gets the dup entry's id/colour, so the
+    // old home id is gone but the name survives -> not deleted).
+    const putTags = await call('PUT', '/api/tags', {
+      token: tokenTags,
+      body: {
+        updatedAt: '2027-01-01T11:00:00.000Z',
+        originDeviceId: 'lap-9',
+        originConnectionId: 'conn-desktop-9',
+        tags: [
+          { ...autoByName.jira, color: 'BLUE', extra: 'drop' },
+          { ...autoByName['deep-work'], name: ' #Focus ' },
+          autoByName.home,
+          { id: 'dup-home', name: '#HOME', color: 'red', createdAt: 1766000000000, updatedAt: 1766000000000 },
+        ],
+      },
+    });
+    check('tags PUT accepted: normalized, duplicate name deduped keep-last',
+      putTags.status === 200 && putTags.json.conflict === false &&
+      putTags.json.tags.length === 3 &&
+      putTags.json.tags.find((t) => t.name === 'focus')?.id === autoByName['deep-work'].id &&
+      putTags.json.tags.find((t) => t.name === 'home')?.id === 'dup-home' &&
+      putTags.json.tags.find((t) => t.name === 'home')?.color === 'red' &&
+      putTags.json.tags.find((t) => t.name === 'jira')?.color === 'blue' &&
+      !('extra' in putTags.json.tags[0]),
+      JSON.stringify(putTags.json));
+    const getTags = await call('GET', '/api/tags', { token: tokenTags });
+    check('tags GET roundtrip',
+      getTags.json.updatedAt === '2027-01-01T11:00:00.000Z' &&
+      JSON.stringify(getTags.json.tags) === JSON.stringify(putTags.json.tags));
+    const pushedTags = await tagsStream.waitFor(
+      (e) => e.event === 'tags-updated' && e.data.updatedAt === '2027-01-01T11:00:00.000Z',
+      'tags-updated 11:00',
+    );
+    check('stream got tags-updated with tags + origin ids',
+      pushedTags.data.originDeviceId === 'lap-9' &&
+      pushedTags.data.originConnectionId === 'conn-desktop-9' &&
+      pushedTags.data.tags.length === 3,
+      JSON.stringify(pushedTags.data));
+    const pushedCascade = await tagsStream.waitFor(
+      (e) => e.event === 'tasks-updated' &&
+        e.data.tasks.some((t) => t.id === 'tt1' && t.tags.includes('focus')),
+      'tasks-updated (rename cascade)',
+    );
+    check('rename cascaded: stream tasks-updated has focus, home kept, origin ids from tags PUT',
+      pushedCascade.data.originDeviceId === 'lap-9' &&
+      pushedCascade.data.originConnectionId === 'conn-desktop-9' &&
+      pushedCascade.data.tasks.find((t) => t.id === 'tt1').tags.join(',') === 'jira,focus' &&
+      pushedCascade.data.tasks.find((t) => t.id === 'tt2').tags.join(',') === 'home,focus',
+      JSON.stringify(pushedCascade.data));
+    const tasksAfterRename = await call('GET', '/api/tasks', { token: tokenTags });
+    check('rename cascade persisted on tasks with bumped updatedAt',
+      tasksAfterRename.json.tasks.find((t) => t.id === 'tt1').tags.join(',') === 'jira,focus' &&
+      Date.parse(tasksAfterRename.json.updatedAt) > Date.parse('2027-01-01T10:00:00.000Z'),
+      JSON.stringify(tasksAfterRename.json));
+
+    const staleTags = await call('PUT', '/api/tags', {
+      token: tokenTags,
+      body: { tags: [], updatedAt: '2027-01-01T10:30:00.000Z', originDeviceId: 'lap-9' },
+    });
+    const tasksAfterStale = await call('GET', '/api/tasks', { token: tokenTags });
+    check('stale tags PUT conflict:true keeps stored, cascades nothing',
+      staleTags.json.conflict === true && staleTags.json.tags.length === 3 &&
+      staleTags.json.updatedAt === '2027-01-01T11:00:00.000Z' &&
+      tasksAfterStale.json.tasks.find((t) => t.id === 'tt2').tags.includes('home'),
+      JSON.stringify(staleTags.json));
+    const badTagColor = await call('PUT', '/api/tags', {
+      token: tokenTags,
+      body: {
+        updatedAt: '2027-01-01T11:05:00.000Z',
+        tags: [
+          { id: 'ok', name: 'ok', color: 'blue' },
+          { id: 'bad', name: 'bad', color: 'magenta' },
+        ],
+      },
+    });
+    check('tag invalid color 400 VALIDATION naming tags[1].color',
+      badTagColor.status === 400 && badTagColor.json.code === 'VALIDATION' &&
+      badTagColor.json.error.includes('tags[1].color'),
+      JSON.stringify(badTagColor.json));
+    const badTagName = await call('PUT', '/api/tags', {
+      token: tokenTags,
+      body: {
+        updatedAt: '2027-01-01T11:06:00.000Z',
+        tags: [{ id: 'bad', name: ' # ', color: 'blue' }],
+      },
+    });
+    check('tag empty name 400 VALIDATION naming tags[0].name',
+      badTagName.status === 400 && badTagName.json.code === 'VALIDATION' &&
+      badTagName.json.error.includes('tags[0].name'),
+      JSON.stringify(badTagName.json));
+
+    // Delete home from this stream's own connection: cascade
+    // removes it from tasks, auto-register does not resurrect it,
+    // and the origin connection is not echoed.
+    const remainingTags = putTags.json.tags.filter((t) => t.name !== 'home');
+    const deleteTags = await call('PUT', '/api/tags', {
+      token: tokenTags,
+      body: {
+        updatedAt: '2027-01-01T12:00:00.000Z',
+        originDeviceId: 'phone-9',
+        originConnectionId: 'conn-tags',
+        tags: remainingTags,
+      },
+    });
+    const tasksAfterDelete = await call('GET', '/api/tasks', { token: tokenTags });
+    const tagsAfterDelete = await call('GET', '/api/tags', { token: tokenTags });
+    check('delete cascades to tasks and is not resurrected by auto-register',
+      deleteTags.status === 200 && deleteTags.json.conflict === false &&
+      tasksAfterDelete.json.tasks.find((t) => t.id === 'tt2').tags.join(',') === 'focus' &&
+      !tagsAfterDelete.json.tags.some((t) => t.name === 'home'),
+      JSON.stringify([tasksAfterDelete.json, tagsAfterDelete.json]));
+    const putTagsNext = await call('PUT', '/api/tags', {
+      token: tokenTags,
+      body: {
+        updatedAt: '2027-01-01T12:10:00.000Z',
+        originDeviceId: 'lap-9',
+        originConnectionId: 'conn-desktop-9',
+        tags: remainingTags,
+      },
+    });
+    check('tags second PUT accepted', putTagsNext.status === 200 && putTagsNext.json.conflict === false);
+    await tagsStream.waitFor(
+      (e) => e.event === 'tags-updated' && e.data.updatedAt === '2027-01-01T12:10:00.000Z',
+      'tags-updated 12:10',
+    );
+    check('origin connection not echoed; stale tags write never broadcast',
+      !tagsStream.events.some(
+        (e) => e.event === 'tags-updated' && e.data.updatedAt === '2027-01-01T12:00:00.000Z',
+      ) &&
+      !tagsStream.events.some(
+        (e) => e.event === 'tags-updated' && e.data.updatedAt === '2027-01-01T10:30:00.000Z',
+      ),
+      JSON.stringify(tagsStream.events));
+    const tooManyTags = await call('PUT', '/api/tags', {
+      token: tokenTags,
+      body: { tags: Array.from({ length: 201 }, (_, i) => ({ id: `tag${i}`, name: `t${i}`, color: 'blue' })) },
+    });
+    check('tags max 200 enforced (400)', tooManyTags.status === 400, JSON.stringify(tooManyTags.json));
+  } finally {
+    await tagsStream.close();
   }
 
   // Integrations: status list, connect URLs, not-configured honesty
@@ -1540,6 +1810,14 @@ try {
     raw: 'Plain text task', headers: { 'Content-Type': 'text/plain' },
   });
   check('hook text/plain creates task', hookText.status === 201 && hookText.json.task.title === 'Plain text task');
+  const hookTags = await call('GET', '/api/tags', { token: tokenA });
+  const hookTagByName = Object.fromEntries(hookTags.json.tags.map((t) => [t.name, t]));
+  check('webhook/slack tasks auto-registered source tags with fixed colours',
+    hookTagByName.github?.color === 'teal' &&
+    hookTagByName.slack?.color === 'purple' &&
+    hookTagByName.webhook?.color === 'orange' &&
+    Boolean(hookTagByName.work) && Boolean(hookTagByName.urgent),
+    JSON.stringify(hookTags.json));
   const hookBad = await call('POST', '/api/hooks/ydwh_invalidinvalidinvalidinvalidinvalid1', { body: { title: 'x' } });
   check('hook invalid token 401', hookBad.status === 401);
   const hookRotate = await call('POST', '/api/webhook', { token: tokenA, body: {} });
