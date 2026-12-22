@@ -50,6 +50,9 @@ export const COLOR = {
   border: COLORS.border,
   accent: COLORS.yellow,
   onAccent: COLORS.onYellow,
+  // Tab bar is black-and-white only: white selected pill, black on it.
+  tabSelected: COLORS.text,
+  onTabSelected: COLORS.bg,
   accentSoft: COLORS.chipOnBg,
   accentBorder: 'rgba(247,215,116,0.35)',
   accentBorderStrong: 'rgba(247,215,116,0.45)',

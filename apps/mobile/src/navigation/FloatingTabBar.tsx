@@ -16,8 +16,8 @@ import Animated, {
 import { BORDER_WIDTH, COLOR, FONT_WEIGHT, MOTION, RADII, SPACING, TAB_BAR, TYPE } from '../theme';
 
 // Floating pill tab bar: dark raised bar hovering above the safe area,
-// circular icon buttons, and the selected tab expanded into a yellow pill
-// with icon + label. The yellow indicator morphs between tabs: its leading
+// circular icon buttons, and the selected tab expanded into a white pill
+// with icon + label. The white indicator morphs between tabs: its leading
 // edge springs fast and its trailing edge lags, so it stretches gooey
 // across the gap before settling (reference screenshots).
 
@@ -109,7 +109,7 @@ function TabButton({
   const buttonStyle = useAnimatedStyle(() => ({ width: width.value }));
   const iconStyle = useAnimatedStyle(() => ({
     transform: [{ scale: iconScale.value }],
-    color: interpolateColor(progress.value, [0, 1], [COLOR.textMuted, COLOR.onAccent]),
+    color: interpolateColor(progress.value, [0, 1], [COLOR.textMuted, COLOR.onTabSelected]),
   }));
   const labelStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -307,7 +307,7 @@ const styles = StyleSheet.create({
     top: TAB_BAR.padding,
     height: TAB_BAR.pillHeight,
     borderRadius: RADII.pill,
-    backgroundColor: COLOR.accent,
+    backgroundColor: COLOR.tabSelected,
   },
   row: {
     flexDirection: 'row',
@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
     fontSize: TYPE.bodySmall.fontSize,
     lineHeight: TYPE.bodySmall.lineHeight,
     fontWeight: FONT_WEIGHT.semibold,
-    color: COLOR.onAccent,
+    color: COLOR.onTabSelected,
     overflow: 'hidden',
   },
 });
