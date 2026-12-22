@@ -214,17 +214,30 @@ function withYoloDayNativeFiles(config) {
         'app',
         'proguard-rules.pro',
       );
-      const keepRule = '-keep class com.yoloday.app.** { *; }';
+      // WorkManager/Room are reflection-driven too: WorkManagerInitializer
+      // (via androidx.startup) instantiates WorkDatabase_Impl by name.
+      // Without keeps, R8 strips its constructor and the release APK
+      // crashes on launch with NoSuchMethodException: WorkDatabase_Impl
+      // .<init> (confirmed by logcat on the v1.0.0 preview build).
+      const keepRules = [
+        '-keep class com.yoloday.app.** { *; }',
+        '-keep class androidx.work.** { *; }',
+        '-keep class androidx.room.** { *; }',
+        '-keep class androidx.startup.** { *; }',
+        '-keep class **_Impl { *; }',
+        '-keep class * extends androidx.work.ListenableWorker { <init>(...); }',
+      ];
       let proguard = '';
       try {
         proguard = await fs.promises.readFile(proguardPath, 'utf8');
       } catch (e) {
         proguard = '';
       }
-      if (!proguard.includes(keepRule)) {
+      const missing = keepRules.filter((rule) => !proguard.includes(rule));
+      if (missing.length > 0) {
         await fs.promises.writeFile(
           proguardPath,
-          `${proguard}\n# YoloDay native module/widget/dream/worker (reflection entry points)\n${keepRule}\n`,
+          `${proguard}\n# YoloDay native + WorkManager/Room/startup (reflection entry points)\n${missing.join('\n')}\n`,
         );
       }
       return config;
