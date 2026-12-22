@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0A0A0A",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      },
+      "package": "com.yoloday.app"
+    },
+    "icon": "./assets/icon.png",
+    "name": "YoloDay",
+    "orientation": "portrait",
+    "plugins": [
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0A0A0A",
+          "image": "./assets/icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ],
+      "expo-web-browser",
+      "./plugins/withYoloDayNative.js"
+    ],
+    "scheme": "yoloday",
+    "slug": "yoloday",
+    "userInterfaceStyle": "dark",
+    "version": "0.1.0"
+  }
+}
