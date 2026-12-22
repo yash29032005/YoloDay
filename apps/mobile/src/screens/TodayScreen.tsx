@@ -9,7 +9,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { DraggableTaskList } from '../components/DraggableTaskList';
-import { QuickAddButton, QuickAddSheet } from '../components/QuickAddSheet';
+import { AddTaskRow } from '../components/AddTaskRow';
 import { TagFilter } from '../components/TagFilter';
 import { ChickEmptyState, ProgressBar, TaskSkeleton } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
@@ -38,7 +38,6 @@ export function TodayScreen(props: Props) {
   } = props;
   const reduced = useReducedMotion();
   const [dragging, setDragging] = useState(false);
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const headerX = useSharedValue(0);
 
   const total = selectedTasks.length;
@@ -90,7 +89,6 @@ export function TodayScreen(props: Props) {
                 >
                   <Text style={styles.notesBtnText}>{t.tags}</Text>
                 </Pressable>
-                <QuickAddButton styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
               </View>
             </View>
             <Text style={styles.date}>{formatDayLabel(lang, selectedDate)}</Text>
@@ -157,6 +155,8 @@ export function TodayScreen(props: Props) {
 
         <TagFilter {...props} />
 
+        <AddTaskRow {...props} />
+
         <View style={styles.dayCard}>
           {loading ? (
             <TaskSkeleton styles={styles} label={t.loadingTasks} />
@@ -182,11 +182,6 @@ export function TodayScreen(props: Props) {
         </View>
       </ScrollView>
 
-      <QuickAddSheet
-        {...props}
-        visible={quickAddOpen}
-        onClose={() => setQuickAddOpen(false)}
-      />
     </View>
   );
 }

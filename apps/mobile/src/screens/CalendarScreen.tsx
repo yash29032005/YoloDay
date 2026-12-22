@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { MonthGrid } from '../components/MonthGrid';
-import { QuickAddButton, QuickAddSheet } from '../components/QuickAddSheet';
+import { AddTaskRow } from '../components/AddTaskRow';
 import { TagFilter } from '../components/TagFilter';
 import { CrossDayTaskRow, DayDropProvider, DayDropTarget } from '../components/DayDrop';
 import { ChickEmptyState, ProgressBar } from '../components/primitives';
@@ -26,7 +26,6 @@ export function CalendarScreen(props: Props) {
     visibleSelectedTasks, visibleDone, tasks, matchesTagFilter, integrationsError,
   } = props;
   const [mode, setMode] = useState<'month' | 'week'>('month');
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const shift = (dir: 1 | -1) => {
@@ -44,7 +43,6 @@ export function CalendarScreen(props: Props) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
         <View style={styles.settingsHeader}>
           <Text style={styles.settingsTitle} accessibilityRole="header">{t.calendar}</Text>
-          <QuickAddButton styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
         </View>
 
         {integrationsError ? (
@@ -191,6 +189,8 @@ export function CalendarScreen(props: Props) {
           </Text>
         </View>
 
+        <AddTaskRow {...props} />
+
         <View style={styles.dayCard}>
           {visibleSelectedTasks.length === 0 ? (
             <ChickEmptyState styles={styles} title={t.nothing} sub={t.nothingSub} />
@@ -209,7 +209,6 @@ export function CalendarScreen(props: Props) {
         </View>
       </ScrollView>
 
-      <QuickAddSheet {...props} visible={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
     </View>
     </DayDropProvider>
   );

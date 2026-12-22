@@ -12,29 +12,6 @@ import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { addDaysKey, formatShortDay } from '../utils/date';
 import { tagColorHex } from '../utils/tags';
 
-/** Small Notion-style + button for screen headers (no floating duck). */
-export function QuickAddButton({
-  styles,
-  label,
-  onPress,
-}: {
-  styles: YoloDayApp['styles'];
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.quickAddBtn, pressed && styles.ghostPressed]}
-    >
-      <Text style={styles.quickAddBtnText}>+</Text>
-    </Pressable>
-  );
-}
-
 type Props = Pick<
   YoloDayApp,
   | 't' | 'styles' | 'c' | 'lang' | 'todayKey' | 'selectedDate' | 'tagDefs'
