@@ -2093,9 +2093,9 @@ export function useYoloDayApp() {
       };
     });
 
+  // Today is day view only; Week lives in the Calendar tab.
   const shiftPeriod = (dir: 1 | -1) => {
-    if (viewMode === 'day') setSelectedDate((v) => addDaysKey(v, dir));
-    else setSelectedDate((v) => addDaysKey(v, dir * 7));
+    setSelectedDate((v) => addDaysKey(v, dir));
   };
 
   const shiftMonth = (dir: 1 | -1) => {

@@ -186,7 +186,10 @@ export function makeStyles(c: Palette) {
       borderRadius: RADII.sm, paddingHorizontal: SPACING.md, paddingVertical: SPACING.xs,
       borderWidth: BORDER_WIDTH.hairline, borderColor: c.border,
     },
+    navCenter: { flex: 1, alignItems: 'center' },
+    todayBtnOn: { backgroundColor: c.raised },
     todayBtnText: { fontSize: TYPE.footnote.fontSize, fontWeight: '500', color: c.text },
+    todayBtnTextOn: { color: c.muted },
     moreText: { fontSize: TYPE.footnote.fontSize, fontWeight: '500', color: c.muted, paddingVertical: SPACING.lg, paddingHorizontal: SPACING.md },
     dayCard: {
       backgroundColor: c.card,

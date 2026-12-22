@@ -8,34 +8,32 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { CrossDayTaskRow, DayDropProvider, DayDropTarget } from '../components/DayDrop';
 import { DraggableTaskList } from '../components/DraggableTaskList';
 import { QuickAddButton, QuickAddSheet } from '../components/QuickAddSheet';
 import { TagFilter } from '../components/TagFilter';
-import { ChickEmptyState, InfoButton, ProgressBar, TaskSkeleton, ViewModeIcon } from '../components/primitives';
+import { ChickEmptyState, InfoButton, ProgressBar, TaskSkeleton } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
-import type { ViewMode } from '../types';
-import { addDaysKey, formatDayLabel, formatShortDay, localeFor, parseDateKey, startOfWeekKey } from '../utils/date';
-import { sortDayTasks } from '../utils/tasks';
+import { formatDayLabel, localeFor, parseDateKey } from '../utils/date';
 
 type Props = Pick<
   YoloDayApp,
-  | 'setPage' | 'lang' | 'tasks' | 'tagFilter' | 'showInfo' | 'viewMode'
-  | 'setViewMode' | 'selectedDate' | 'setSelectedDate' | 'todayKey' | 'c' | 't'
-  | 'styles' | 'shiftPeriod' | 'openDay' | 'selectedTasks' | 'done'
-  | 'matchesTagFilter' | 'visibleSelectedTasks' | 'name' | 'tagDefs'
+  | 'setPage' | 'lang' | 'tasks' | 'tagFilter' | 'showInfo'
+  | 'selectedDate' | 'setSelectedDate' | 'todayKey' | 'c' | 't'
+  | 'styles' | 'shiftPeriod' | 'selectedTasks' | 'done'
+  | 'visibleSelectedTasks' | 'name' | 'tagDefs'
   | 'setTagFilter' | 'toggleTaskWithUndo' | 'deleteTaskWithUndo'
   | 'rescheduleTaskWithUndo' | 'reorderTasks' | 'addTaskWith' | 'openDetail'
   | 'tagCounts' | 'filterTagNames' | 'integrationsError' | 'busy'
 >;
 
-// Today: large title, animated progress, tag chips, swipeable task list.
+// Today is day view only (Week lives in the Calendar tab).
+// Header: date/title, then < Today > centered, then progress, then tags/list.
 // Swipe the header left/right to change day; rows swipe for actions.
 export function TodayScreen(props: Props) {
   const {
-    setPage, lang, tasks, tagFilter, showInfo, viewMode, setViewMode,
-    selectedDate, setSelectedDate, todayKey, c, t, styles, shiftPeriod,
-    openDay, selectedTasks, done, matchesTagFilter, visibleSelectedTasks,
+    setPage, lang, tasks, tagFilter, showInfo,
+    selectedDate, setSelectedDate, todayKey, t, styles, shiftPeriod,
+    selectedTasks, done, visibleSelectedTasks,
     integrationsError, busy,
   } = props;
   const reduced = useReducedMotion();
@@ -69,9 +67,9 @@ export function TodayScreen(props: Props) {
 
   const rowProps = { ...props };
   const loading = busy !== null && tasks.length === 0;
+  const isToday = selectedDate === todayKey;
 
   return (
-    <DayDropProvider>
     <View style={styles.screen}>
       <ScrollView
         contentContainerStyle={styles.content}
@@ -83,72 +81,28 @@ export function TodayScreen(props: Props) {
             <View style={styles.headerTop}>
               <Text style={styles.wordmark}>YoloDay</Text>
               <View style={styles.headerActions}>
-              <QuickAddButton styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
-              <Pressable
-                onPress={() => setPage('tags')}
-                style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={t.tags}
-              >
-                <Text style={styles.notesBtnText}>{t.tags}</Text>
-              </Pressable>
+                <QuickAddButton styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
+                <Pressable
+                  onPress={() => setPage('tags')}
+                  style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.tags}
+                >
+                  <Text style={styles.notesBtnText}>{t.tags}</Text>
+                </Pressable>
               </View>
             </View>
-            <Text style={styles.date}>
-              {viewMode === 'week'
-                ? `${formatShortDay(lang, startOfWeekKey(selectedDate))} – ${formatShortDay(lang, addDaysKey(startOfWeekKey(selectedDate), 6))}`
-                : formatDayLabel(lang, selectedDate)}
-            </Text>
+            <Text style={styles.date}>{formatDayLabel(lang, selectedDate)}</Text>
             <Text style={styles.title} accessibilityRole="header">
-              {viewMode === 'day'
-                ? selectedDate === todayKey
-                  ? t.today
-                  : parseDateKey(selectedDate).toLocaleDateString(localeFor(lang), {
-                      weekday: 'long',
-                    })
-                : t.week}
+              {isToday
+                ? t.today
+                : parseDateKey(selectedDate).toLocaleDateString(localeFor(lang), {
+                    weekday: 'long',
+                  })}
             </Text>
-            {viewMode === 'day' ? (
-              <View style={styles.progressRow}>
-                <ProgressBar
-                  done={done}
-                  total={total}
-                  styles={styles}
-                  label={`${done}/${total} ${t.done}`}
-                />
-                <Text style={styles.progressText}>
-                  {done}/{total} {t.done}
-                </Text>
-              </View>
-            ) : null}
           </Animated.View>
         </GestureDetector>
-
-        {integrationsError ? (
-          <View style={styles.banner} accessibilityLiveRegion="polite">
-            <Text style={styles.bannerText}>{t.syncErrorBanner}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.segmented} accessibilityRole="tablist">
-          {(['day', 'week'] as ViewMode[]).map((mode) => (
-            <Pressable
-              key={mode}
-              onPress={() => setViewMode(mode)}
-              accessibilityRole="tab"
-              accessibilityLabel={mode === 'day' ? t.day : t.week}
-              accessibilityState={{ selected: viewMode === mode }}
-              style={({ pressed }) => [
-                styles.segment,
-                viewMode === mode && styles.segmentOn,
-                pressed && viewMode !== mode && styles.ghostPressed,
-              ]}
-            >
-              <ViewModeIcon mode={mode} color={viewMode === mode ? c.text : c.muted} />
-            </Pressable>
-          ))}
-        </View>
 
         <View style={styles.navRow}>
           <Pressable
@@ -160,18 +114,25 @@ export function TodayScreen(props: Props) {
           >
             <Text style={styles.navBtnText}>‹</Text>
           </Pressable>
-          <View style={styles.navSpacer} />
-          {selectedDate !== todayKey ? (
+          <View style={styles.navCenter}>
             <Pressable
               onPress={() => setSelectedDate(todayKey)}
+              disabled={isToday}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={t.today}
-              style={({ pressed }) => [styles.todayBtn, pressed && styles.ghostPressed]}
+              accessibilityState={{ selected: isToday, disabled: isToday }}
+              style={({ pressed }) => [
+                styles.todayBtn,
+                isToday && styles.todayBtnOn,
+                pressed && !isToday && styles.ghostPressed,
+              ]}
             >
-              <Text style={styles.todayBtnText}>{t.today}</Text>
+              <Text style={[styles.todayBtnText, isToday && styles.todayBtnTextOn]}>
+                {t.today}
+              </Text>
             </Pressable>
-          ) : null}
+          </View>
           <Pressable
             onPress={() => shiftPeriod(1)}
             hitSlop={10}
@@ -183,128 +144,56 @@ export function TodayScreen(props: Props) {
           </Pressable>
         </View>
 
+        <View style={styles.progressRow}>
+          <ProgressBar
+            done={done}
+            total={total}
+            styles={styles}
+            label={`${done}/${total} ${t.done}`}
+          />
+          <Text style={styles.progressText}>
+            {done}/{total} {t.done}
+          </Text>
+        </View>
+
+        {integrationsError ? (
+          <View style={styles.banner} accessibilityLiveRegion="polite">
+            <Text style={styles.bannerText}>{t.syncErrorBanner}</Text>
+          </View>
+        ) : null}
+
         <TagFilter {...props} />
 
-        {viewMode === 'day' && (
-          <>
-            <View style={styles.dayCard}>
-              {loading ? (
-                <TaskSkeleton styles={styles} label={t.loadingTasks} />
-              ) : visibleSelectedTasks.length === 0 ? (
-                <ChickEmptyState
-                  styles={styles}
-                  title={
-                    tagFilter && selectedTasks.length > 0 ? t.noTasksWithTag : t.nothing
-                  }
-                  sub={tagFilter ? undefined : t.nothingSub}
-                />
-              ) : (
-                <DraggableTaskList
-                  tasks={visibleSelectedTasks}
-                  onReorder={props.reorderTasks}
-                  onDraggingChange={setDragging}
-                  rowProps={rowProps}
-                />
-              )}
-              {allDone && !tagFilter ? (
-                <ChickEmptyState styles={styles} title={t.allDone} hop={hop} />
-              ) : null}
-            </View>
-            <View style={styles.hintRow}>
-              <InfoButton
-                styles={styles}
-                label={t.moreInfo}
-                onPress={() => showInfo(t.today, t.reorderHint)}
-              />
-            </View>
-          </>
-        )}
-
-        {viewMode === 'week' &&
-          Array.from({ length: 7 }, (_, i) =>
-            addDaysKey(startOfWeekKey(selectedDate), i),
-          ).map((date) => {
-            const items = sortDayTasks(
-              tasks.filter((task) => task.date === date && matchesTagFilter(task)),
-            );
-            const shown = items.slice(0, 4);
-            const dayDone = items.filter((task) => task.done).length;
-            return (
-              <DayDropTarget
-                key={date}
-                date={date}
-                style={[styles.dayCard, date === todayKey && styles.dayCardToday]}
-              >
-                <Pressable
-                  onPress={() => openDay(date)}
-                  accessibilityRole="button"
-                  accessibilityLabel={formatShortDay(lang, date)}
-                  style={({ pressed }) => [
-                    styles.weekDayHeader,
-                    pressed && styles.rowPressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.weekDayLabel,
-                      date === todayKey && styles.weekDayLabelToday,
-                    ]}
-                  >
-                    {formatShortDay(lang, date)}
-                    {date === todayKey ? ` · ${t.today}` : ''}
-                  </Text>
-                  {items.length > 0 ? (
-                    <ProgressBar
-                      small
-                      done={dayDone}
-                      total={items.length}
-                      styles={styles}
-                      label={`${dayDone}/${items.length} ${t.done}`}
-                    />
-                  ) : null}
-                  <Text style={styles.weekDayCount}>
-                    {items.length ? `${dayDone}/${items.length}` : ''}
-                  </Text>
-                </Pressable>
-                {items.length === 0 ? (
-                  <Text style={styles.empty}>
-                    {tagFilter ? t.noTasksWithTag : t.nothing}
-                  </Text>
-                ) : (
-                  <>
-                    {shown.map((task, i) => (
-                      <CrossDayTaskRow
-                        key={task.id}
-                        task={task}
-                        index={i}
-                        rowProps={rowProps}
-                        onDrop={props.rescheduleTaskWithUndo}
-                        onDraggingChange={setDragging}
-                      />
-                    ))}
-                    {items.length > shown.length ? (
-                      <Pressable
-                        onPress={() => openDay(date)}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={t.moreTasks.replace(
-                          '{count}',
-                          String(items.length - shown.length),
-                        )}
-                      >
-                        <Text style={styles.moreText}>
-                          {t.moreTasks.replace(
-                            '{count}',
-                            String(items.length - shown.length),
-                          )}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </>
-                )}
-              </DayDropTarget>
-            );
-          })}
+        <View style={styles.dayCard}>
+          {loading ? (
+            <TaskSkeleton styles={styles} label={t.loadingTasks} />
+          ) : visibleSelectedTasks.length === 0 ? (
+            <ChickEmptyState
+              styles={styles}
+              title={
+                tagFilter && selectedTasks.length > 0 ? t.noTasksWithTag : t.nothing
+              }
+              sub={tagFilter ? undefined : t.nothingSub}
+            />
+          ) : (
+            <DraggableTaskList
+              tasks={visibleSelectedTasks}
+              onReorder={props.reorderTasks}
+              onDraggingChange={setDragging}
+              rowProps={rowProps}
+            />
+          )}
+          {allDone && !tagFilter ? (
+            <ChickEmptyState styles={styles} title={t.allDone} hop={hop} />
+          ) : null}
+        </View>
+        <View style={styles.hintRow}>
+          <InfoButton
+            styles={styles}
+            label={t.moreInfo}
+            onPress={() => showInfo(t.today, t.reorderHint)}
+          />
+        </View>
       </ScrollView>
 
       <QuickAddSheet
@@ -313,6 +202,5 @@ export function TodayScreen(props: Props) {
         onClose={() => setQuickAddOpen(false)}
       />
     </View>
-    </DayDropProvider>
   );
 }
