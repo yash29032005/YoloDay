@@ -1,11 +1,12 @@
 import { Router, Request, Response } from 'express';
-import { apiPublicUrl } from '../config/env';
+import { apiPublicUrl, oauthCallbackUrl } from '../config/env';
 import { AuthedRequest, requireAuth } from '../middleware/auth';
-import { IntegrationRecord, SlackLinkRecord, User, loadIntegrationOptions, loadIntegrations, loadSlackLinkCodes, loadSlackLinks, loadUsers, saveIntegrationOptions, saveIntegrations, saveSlackLinkCodes, saveSlackLinks } from '../models/store';
+import { IntegrationRecord, SlackLinkRecord, User, loadIntegrationOptions, loadIntegrations, loadSlackLinkCodes, loadSlackLinks, saveIntegrationOptions, saveIntegrations, saveSlackLinkCodes, saveSlackLinks } from '../models/store';
 import { getJwtSecret } from '../services/auth';
 import { IntegrationOptions, optionsForUser, validateIntegrationOptions } from '../services/integrationOptions';
 import { cacheIntegrationState, clearIntegrationCache, syncIntegration } from '../services/integrationSync';
-import { INTEGRATION_PROVIDERS, INTEGRATION_STATE_TTL_MS, IntegrationError, IntegrationProvider, buildAuthorizeUrl, decryptTokens, encryptTokens, encryptionConfigured, ensureFreshTokens, exchangeIntegrationCode, listNotionDatabases, missingEnvFor, parseIntegrationState, resolveProvider, signIntegrationState } from '../services/integrations';
+import { INTEGRATION_PROVIDERS, INTEGRATION_STATE_TTL_MS, IntegrationError, IntegrationProvider, buildAuthorizeUrl, decryptTokens, encryptTokens, encryptionConfigured, ensureFreshTokens, githubIntegrationUsesLoginApp, listNotionDatabases, missingEnvFor, resolveProvider, signIntegrationState } from '../services/integrations';
+import { handleIntegrationCallback } from '../services/integrationConnect';
 import { SLACK_LINK_CODE_MAX_ATTEMPTS, hashSlackLinkCode, normalizeSlackLinkCode } from '../services/slack';
 import { broadcastTagsUpdated, broadcastTasksUpdated } from '../services/syncBroadcast';
 import { oauthResultPage } from '../services/userService';
@@ -18,6 +19,13 @@ const router = Router();
 // README for per-provider app creation + redirect URIs.
 
 function integrationCallbackUrl(req: Request, provider: IntegrationProvider): string {
+  // GitHub on the sign-in OAuth app: that app's one registered callback
+  // is the login callback; the integration-marked state routes it to
+  // the connect completion there. A dedicated integration app (or any
+  // other provider) uses its own integration callback.
+  if (provider.id === 'github' && githubIntegrationUsesLoginApp()) {
+    return oauthCallbackUrl(req, 'github');
+  }
   return `${apiPublicUrl(req)}/api/integrations/${provider.id}/callback`;
 }
 
@@ -166,153 +174,12 @@ router.get('/api/integrations/:provider/callback', async (req, res, next) => {
     if (!secret) {
       return oauthResultPage(res, 503, 'Connection unavailable', 'Auth is not configured.');
     }
-    const stateParam = typeof req.query.state === 'string' ? req.query.state : '';
-    const state = stateParam ? parseIntegrationState(stateParam, secret) : null;
-    if (!state || state.provider !== provider.id) {
-      return oauthResultPage(
-        res,
-        400,
-        'Connection failed',
-        'This connection link is invalid or expired. You can close this tab and try again in YoloDay.',
-      );
-    }
-    const providerError = typeof req.query.error === 'string' ? req.query.error : '';
-    if (providerError) {
-      return oauthResultPage(
-        res,
-        401,
-        'Connection failed',
-        `${provider.name} connection was cancelled or denied. You can close this tab and try again in YoloDay.`,
-      );
-    }
-    const code = typeof req.query.code === 'string' ? req.query.code : '';
-    if (!code) {
-      return oauthResultPage(
-        res,
-        400,
-        'Connection failed',
-        'Missing authorization code. You can close this tab and try again in YoloDay.',
-      );
-    }
-    if (missingEnvFor(provider).length) {
-      return oauthResultPage(
-        res,
-        503,
-        'Connection unavailable',
-        `${provider.name} integration is not configured on the server. You can close this tab.`,
-      );
-    }
-    const users = await loadUsers();
-    if (!users.some((u) => u.id === state.userId)) {
-      return oauthResultPage(
-        res,
-        400,
-        'Connection failed',
-        'This account no longer exists. You can close this tab.',
-      );
-    }
-    let encryptedTokens: string;
-    let accountLabel: string | null;
-    let connectedTokens;
-    try {
-      const tokens = await exchangeIntegrationCode(
-        provider,
-        code,
-        integrationCallbackUrl(req, provider),
-      );
-      connectedTokens = tokens;
-      encryptedTokens = encryptTokens(tokens); // throws without a valid key
-      accountLabel = tokens.accountLabel;
-    } catch (err) {
-      if (err instanceof IntegrationError) {
-        return oauthResultPage(res, err.status, 'Connection failed', err.message);
-      }
-      console.error(err);
-      return oauthResultPage(
-        res,
-        502,
-        'Connection failed',
-        `Could not connect ${provider.name}. You can close this tab and try again in YoloDay.`,
-      );
-    }
-    const records = await loadIntegrations();
-    const now = new Date().toISOString();
-    const existing = records.find(
-      (r) => r.userId === state.userId && r.provider === provider.id,
-    );
-    let savedRecord: IntegrationRecord;
-    if (existing) {
-      existing.encryptedTokens = encryptedTokens;
-      existing.accountLabel = accountLabel;
-      existing.updatedAt = now;
-      existing.lastSyncError = null;
-      existing.needsReconnect = false;
-      if (provider.id === 'notion') {
-        // Reconnecting a different workspace invalidates the picked
-        // database; same workspace keeps it.
-        if (
-          connectedTokens.notionWorkspaceId &&
-          existing.notionWorkspaceId &&
-          connectedTokens.notionWorkspaceId !== existing.notionWorkspaceId
-        ) {
-          existing.notionDatabaseId = null;
-          existing.notionDatabaseName = null;
-        }
-        existing.notionWorkspaceId =
-          connectedTokens.notionWorkspaceId ?? existing.notionWorkspaceId ?? null;
-      }
-      savedRecord = existing;
-    } else {
-      savedRecord = {
-        id: `${state.userId}:${provider.id}`,
-        userId: state.userId,
-        provider: provider.id,
-        encryptedTokens,
-        accountLabel,
-        connectedAt: now,
-        updatedAt: now,
-        lastSyncAt: null,
-        lastSyncError: null,
-        needsReconnect: false,
-        lastSyncApiCalls: null,
-        notionWorkspaceId: connectedTokens.notionWorkspaceId ?? null,
-        notionDatabaseId: null,
-        notionDatabaseName: null,
-      };
-      records.push(savedRecord);
-    }
-    await saveIntegrations();
-    if (
-      provider.id === 'slack' &&
-      connectedTokens.slackTeamId &&
-      connectedTokens.slackUserId
-    ) {
-      // Link the installing Slack member to this account; other
-      // workspace members link by code from /yoloday (slack.ts).
-      const links = await loadSlackLinks();
-      const linkId = `${connectedTokens.slackTeamId}:${connectedTokens.slackUserId}`;
-      const existingLink = links.find((l) => l.id === linkId);
-      const linkRecord: SlackLinkRecord = {
-        id: linkId,
-        teamId: connectedTokens.slackTeamId,
-        teamName: connectedTokens.slackTeamName ?? null,
-        slackUserId: connectedTokens.slackUserId,
-        userId: state.userId,
-        encryptedBotToken: encryptedTokens,
-        connectedAt: existingLink?.connectedAt ?? now,
-        updatedAt: now,
-        lastUsedAt: existingLink?.lastUsedAt ?? null,
-      };
-      if (existingLink) Object.assign(existingLink, linkRecord);
-      else links.push(linkRecord);
-      await saveSlackLinks();
-    }
-    await cacheIntegrationState(savedRecord, connectedTokens);
-    return oauthResultPage(
+    return await handleIntegrationCallback(
+      req,
       res,
-      200,
-      'Connected',
-      `${provider.name} connected — you can close this tab.`,
+      provider,
+      integrationCallbackUrl(req, provider),
+      secret,
     );
   } catch (err) {
     return next(err);

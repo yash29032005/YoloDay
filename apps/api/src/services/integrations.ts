@@ -167,12 +167,17 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     id: 'github',
     name: 'GitHub',
     syncImplemented: true,
-    // Separate from the sign-in GITHUB_CLIENT_ID app: a GitHub OAuth
-    // App has exactly one callback URL, so integrations need their own.
+    // Dedicated integration app when GITHUB_INTEGRATION_* is set;
+    // otherwise reuse the sign-in app (GITHUB_CLIENT_ID/SECRET) and its
+    // single registered callback — connect state marks the flow as an
+    // integration so /api/auth/github/callback completes the connect
+    // instead of a login (see githubIntegrationUsesLoginApp).
     // `repo` is required to see private PRs/issues; OAuth App tokens
     // do not expire, so there is no refresh token (401 = reconnect).
     clientIdEnv: 'GITHUB_INTEGRATION_CLIENT_ID',
     clientSecretEnv: 'GITHUB_INTEGRATION_CLIENT_SECRET',
+    clientIdFallbackEnv: 'GITHUB_CLIENT_ID',
+    clientSecretFallbackEnv: 'GITHUB_CLIENT_SECRET',
     authorizeUrl: 'https://github.com/login/oauth/authorize',
     tokenUrl: 'https://github.com/login/oauth/access_token',
     scopes: ['repo', 'notifications', 'read:user'],
@@ -243,20 +248,53 @@ export function encryptionConfigured(env: NodeJS.ProcessEnv = process.env): bool
   return parseEncryptionKey(env[ENCRYPTION_KEY_ENV]) !== null;
 }
 
+/**
+ * Client id/secret as a pair: the provider's own pair wins, else the
+ * fallback pair (sign-in app). Never mix one half from each pair — a
+ * half-set dedicated pair falls back to the sign-in pair whole.
+ */
+function credentialsFromEnv(
+  provider: IntegrationProvider,
+  env: NodeJS.ProcessEnv,
+): { clientId: string; clientSecret: string } | null {
+  const clientId = env[provider.clientIdEnv]?.trim();
+  const clientSecret = env[provider.clientSecretEnv]?.trim();
+  if (clientId && clientSecret) return { clientId, clientSecret };
+  const fallbackId = provider.clientIdFallbackEnv
+    ? env[provider.clientIdFallbackEnv]?.trim()
+    : undefined;
+  const fallbackSecret = provider.clientSecretFallbackEnv
+    ? env[provider.clientSecretFallbackEnv]?.trim()
+    : undefined;
+  return fallbackId && fallbackSecret
+    ? { clientId: fallbackId, clientSecret: fallbackSecret }
+    : null;
+}
+
+/**
+ * True when the GitHub integration runs on the sign-in OAuth app (no
+ * dedicated GITHUB_INTEGRATION_* pair): connect must then use the
+ * sign-in callback URL, the one callback that app has registered.
+ */
+export function githubIntegrationUsesLoginApp(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const dedicated =
+    env.GITHUB_INTEGRATION_CLIENT_ID?.trim() &&
+    env.GITHUB_INTEGRATION_CLIENT_SECRET?.trim();
+  return !dedicated && Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim());
+}
+
 /** Env names that must be set before this provider can connect. */
 export function missingEnvFor(
   provider: IntegrationProvider,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const missing: string[] = [];
-  const hasId =
-    env[provider.clientIdEnv]?.trim() ||
-    (provider.clientIdFallbackEnv && env[provider.clientIdFallbackEnv]?.trim());
-  if (!hasId) missing.push(provider.clientIdEnv);
-  const hasSecret =
-    env[provider.clientSecretEnv]?.trim() ||
-    (provider.clientSecretFallbackEnv && env[provider.clientSecretFallbackEnv]?.trim());
-  if (!hasSecret) missing.push(provider.clientSecretEnv);
+  if (!credentialsFromEnv(provider, env)) {
+    if (!env[provider.clientIdEnv]?.trim()) missing.push(provider.clientIdEnv);
+    if (!env[provider.clientSecretEnv]?.trim()) missing.push(provider.clientSecretEnv);
+  }
   for (const name of provider.requiredEnv ?? []) {
     if (!env[name]?.trim()) missing.push(name);
   }
@@ -267,17 +305,7 @@ export function missingEnvFor(
 function providerCredentials(
   provider: IntegrationProvider,
 ): { clientId: string; clientSecret: string } | null {
-  const clientId =
-    process.env[provider.clientIdEnv]?.trim() ||
-    (provider.clientIdFallbackEnv
-      ? process.env[provider.clientIdFallbackEnv]?.trim()
-      : undefined);
-  const clientSecret =
-    process.env[provider.clientSecretEnv]?.trim() ||
-    (provider.clientSecretFallbackEnv
-      ? process.env[provider.clientSecretFallbackEnv]?.trim()
-      : undefined);
-  return clientId && clientSecret ? { clientId, clientSecret } : null;
+  return credentialsFromEnv(provider, process.env);
 }
 
 // --- AES-256-GCM token encryption ---
@@ -350,6 +378,9 @@ export function decryptTokens(
 export const INTEGRATION_STATE_TTL_MS = 10 * 60 * 1000;
 
 export interface IntegrationState {
+  /** Marks the flow as an integration connect (vs an OAuth login
+   * sharing the same callback, e.g. GitHub sign-in app reuse). */
+  purpose: 'integration';
   userId: string;
   provider: IntegrationProviderId;
   nonce: string;
@@ -365,6 +396,7 @@ export function signIntegrationState(
   secret: string,
 ): string {
   const payload: IntegrationState = {
+    purpose: 'integration',
     ...input,
     nonce: randomBytes(16).toString('base64url'),
     exp: Date.now() + INTEGRATION_STATE_TTL_MS,
@@ -387,6 +419,8 @@ export function parseIntegrationState(state: string, secret: string): Integratio
   } catch {
     return null;
   }
+  // Legacy states (pre-purpose, <=10 min old) still parse.
+  if (payload.purpose !== undefined && payload.purpose !== 'integration') return null;
   if (typeof payload.userId !== 'string' || !payload.userId) return null;
   if (!INTEGRATION_PROVIDERS.some((p) => p.id === payload.provider)) return null;
   if (typeof payload.exp !== 'number' || payload.exp < Date.now()) return null;

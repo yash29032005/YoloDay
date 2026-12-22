@@ -43,8 +43,9 @@ Environment: see `.env.example` for the full list
 `EMAIL_FROM`, `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET`,
 `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `WEB_URL`,
 `INTEGRATION_ENCRYPTION_KEY` + per-provider integration client
-id/secret pairs — incl. `GITHUB_INTEGRATION_CLIENT_ID` /
-`GITHUB_INTEGRATION_CLIENT_SECRET`, `GITLAB_CLIENT_ID` /
+id/secret pairs — incl. optional `GITHUB_INTEGRATION_CLIENT_ID` /
+`GITHUB_INTEGRATION_CLIENT_SECRET` (unset = GitHub integration reuses
+the sign-in app), `GITLAB_CLIENT_ID` /
 `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL` for
 self-managed GitLab) — optional `DATA_DIR`, `JIRA_SLA_FIELD_ID`,
 `SYNC_INTERVAL_MINUTES`, `REDIS_URL`).
@@ -454,7 +455,7 @@ Every redirect URI is `${API_PUBLIC_URL}/api/integrations/<provider>/callback`
 | Slack | See **Slack app setup** below. | `${API_PUBLIC_URL}/api/integrations/slack/callback` | `SLACK_CLIENT_ID/SECRET` + `SLACK_SIGNING_SECRET` |
 | Confluence | developer.atlassian.com → OAuth 2.0 integration → Permissions → Confluence API: `read:confluence-content.all`, `read:confluence-space.summary` → callback URL. | `${API_PUBLIC_URL}/api/integrations/confluence/callback` | `CONFLUENCE_CLIENT_ID/SECRET` |
 | Notion | notion.so/my-integrations → New integration, type **Public** → Capabilities: **Read content** → Redirect URI; OAuth client id/secret on its page. Users select which pages/databases to share during Connect, then pick one database in YoloDay Settings. | `${API_PUBLIC_URL}/api/integrations/notion/callback` | `NOTION_CLIENT_ID/SECRET` |
-| GitHub | github.com/settings/developers → New OAuth App. **Separate app from sign-in** — a GitHub OAuth App has exactly one callback URL. Scopes are requested at connect (`repo`, `notifications`, `read:user`), not set on the app. | `${API_PUBLIC_URL}/api/integrations/github/callback` | `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET` |
+| GitHub | **Reuses the sign-in OAuth app by default** — leave the integration env unset and connect runs through the sign-in callback (integration-marked state), so no second app/redirect URI. Optional dedicated app: github.com/settings/developers → New OAuth App. Scopes are requested at connect (`repo`, `notifications`, `read:user`), not set on the app. | sign-in app: `${API_PUBLIC_URL}/api/auth/github/callback` (already registered); dedicated app: `${API_PUBLIC_URL}/api/integrations/github/callback` | optional `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET` (fallback `GITHUB_CLIENT_ID/SECRET`) |
 | GitLab | gitlab.com → User settings → Applications → Add new application (self-managed: same screen on your instance, or Admin → Applications for an instance-wide app). Scope: `read_api` only; leave "Confidential" on. | `${API_PUBLIC_URL}/api/integrations/gitlab/callback` | `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL`, e.g. `https://gitlab.example.com`, for self-managed; unset = gitlab.com) |
 | Outlook | Azure App registration (portal.azure.com → Microsoft Entra ID → App registrations); Graph delegated `User.Read`, `Calendars.Read`, `Tasks.Read`, `offline_access`. | `${API_PUBLIC_URL}/api/integrations/outlook/callback` | `OUTLOOK_CLIENT_ID/SECRET` |
 
@@ -465,12 +466,14 @@ Plus `INTEGRATION_ENCRYPTION_KEY` for all of them.
 1. Set `API_PUBLIC_URL` (production API origin) and
    `INTEGRATION_ENCRYPTION_KEY` first — connect fails closed
    without them.
-2. GitHub: github.com/settings/developers → **New OAuth App**
-   (separate from the sign-in app) → Authorization callback URL
-   `${API_PUBLIC_URL}/api/integrations/github/callback` → copy
-   Client ID + a generated Client Secret into
+2. GitHub: nothing extra if sign-in already works — leave
+   `GITHUB_INTEGRATION_CLIENT_ID/SECRET` unset and the integration
+   reuses the sign-in app + its registered callback. (Dedicated app
+   instead: github.com/settings/developers → **New OAuth App** →
+   Authorization callback URL
+   `${API_PUBLIC_URL}/api/integrations/github/callback` → set
    `GITHUB_INTEGRATION_CLIENT_ID` /
-   `GITHUB_INTEGRATION_CLIENT_SECRET`. Users approve scopes
+   `GITHUB_INTEGRATION_CLIENT_SECRET`.) Users approve scopes
    `repo` + `notifications` + `read:user` at connect; orgs with
    OAuth App restrictions may need an org owner to approve the
    app before private-repo items appear.

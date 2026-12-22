@@ -93,7 +93,7 @@ or `VITE_` is shipped to clients — never put a secret there (the Razorpay
 | `EMAIL_FROM` | Verified Brevo sender, e.g. `YoloDay <you@example.com>`. Must match a sender/domain verified in Brevo or sends fail with "valid sender email required". |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth (web application type). |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth app (sign-in only). |
-| `INTEGRATION_ENCRYPTION_KEY` + per-provider pairs | Sync integrations (Calendar/Jira/Slack/Notion/GitHub/GitLab; Confluence/Outlook connect-only). GitHub needs a **separate** OAuth app: `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET`. GitLab: `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL` for self-managed). Full provider table + setup: `apps/api/README.md` → Sync integrations. |
+| `INTEGRATION_ENCRYPTION_KEY` + per-provider pairs | Sync integrations (Calendar/Jira/Slack/Notion/GitHub/GitLab; Confluence/Outlook connect-only). GitHub reuses the sign-in OAuth app unless optional `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET` are set for a dedicated app. GitLab: `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL` for self-managed). Full provider table + setup: `apps/api/README.md` → Sync integrations. |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Razorpay live keys (test keys until launch). Secret stays server-side. |
 | `RAZORPAY_WEBHOOK_SECRET` | Secret set on the Razorpay webhook; API verifies webhook signatures with it. |
 | `API_BASE_URL` | Public API origin, e.g. `https://yoloday-api.onrender.com` (no trailing slash). Used to build OAuth redirect URIs — must be a full URL, not a port. |

@@ -704,6 +704,22 @@ try {
       integrationsMod.resolveProvider('gitlab').syncImplemented === true &&
       integrationsMod.resolveProvider('github').scopes.includes('repo') &&
       integrationsMod.resolveProvider('gitlab').scopes.includes('read_api'));
+    check('github dedicated pair wins over sign-in fallback; half-set pair falls back whole',
+      integrationsMod.githubIntegrationUsesLoginApp(
+        { GITHUB_CLIENT_ID: 'login-id', GITHUB_CLIENT_SECRET: 'login-secret' }) === true &&
+      integrationsMod.githubIntegrationUsesLoginApp(
+        { GITHUB_CLIENT_ID: 'login-id', GITHUB_CLIENT_SECRET: 'login-secret',
+          GITHUB_INTEGRATION_CLIENT_ID: 'int-id', GITHUB_INTEGRATION_CLIENT_SECRET: 'int-secret' }) === false &&
+      integrationsMod.githubIntegrationUsesLoginApp(
+        { GITHUB_CLIENT_ID: 'login-id', GITHUB_CLIENT_SECRET: 'login-secret',
+          GITHUB_INTEGRATION_CLIENT_ID: 'int-id' }) === true &&
+      integrationsMod.githubIntegrationUsesLoginApp({}) === false &&
+      integrationsMod.missingEnvFor(integrationsMod.resolveProvider('github'),
+        { GITHUB_CLIENT_ID: 'login-id', GITHUB_CLIENT_SECRET: 'login-secret',
+          INTEGRATION_ENCRYPTION_KEY: INT_KEY_HEX }).length === 0 &&
+      integrationsMod.missingEnvFor(integrationsMod.resolveProvider('github'),
+        { INTEGRATION_ENCRYPTION_KEY: INT_KEY_HEX })
+        .includes('GITHUB_INTEGRATION_CLIENT_ID'));
     check('github changes-requested: latest review per reviewer wins',
       devSync.githubChangesRequested([
         { user: { login: 'a' }, state: 'CHANGES_REQUESTED' },
@@ -1600,14 +1616,15 @@ try {
     byProvider['google-calendar'].connected === false &&
     byProvider['google-calendar'].needsReconnect === false &&
     byProvider['google-calendar'].lastSyncApiCalls === null);
-  check('jira + notion configured + implemented; github/gitlab implemented not_configured; confluence/outlook connect-only',
+  check('jira + notion configured + implemented; github configured via sign-in app fallback, gitlab not_configured; confluence/outlook connect-only',
     byProvider.jira.configured === true && byProvider.jira.implemented === true &&
     byProvider.notion.configured === true && byProvider.notion.implemented === true &&
     byProvider.notion.status === 'not_connected' &&
     byProvider.notion.notionDatabaseId === null &&
-    ['github', 'gitlab'].every(
-      (id) => byProvider[id].status === 'not_configured' && byProvider[id].implemented === true,
-    ) &&
+    byProvider.github.configured === true && byProvider.github.implemented === true &&
+    byProvider.github.status === 'not_connected' &&
+    byProvider.github.missingEnv.length === 0 &&
+    byProvider.gitlab.status === 'not_configured' && byProvider.gitlab.implemented === true &&
     ['confluence', 'outlook'].every(
       (id) => byProvider[id].status === 'not_configured' && byProvider[id].implemented === false,
     ));
@@ -1663,6 +1680,26 @@ try {
     notionUrl.searchParams.get('owner') === 'user' &&
     notionConnect.json.redirectUri === `${API_PUBLIC_URL}/api/integrations/notion/callback`,
     JSON.stringify(notionConnect.json));
+  // GitHub integration env unset: reuses sign-in app + login callback.
+  const githubConnect = await call('POST', '/api/integrations/github/connect', { token: tokenA, body: {} });
+  const githubUrl = new URL(githubConnect.json.authUrl ?? 'http://invalid');
+  const githubState = JSON.parse(Buffer.from(
+    (githubUrl.searchParams.get('state') ?? '').split('.')[0], 'base64url').toString('utf8'));
+  check('github connect reuses sign-in client + login callback, integration-marked state',
+    githubConnect.status === 200 && githubUrl.host === 'github.com' &&
+    githubUrl.searchParams.get('client_id') === 'dummy-github-client-id' &&
+    githubConnect.json.redirectUri === `${API_PUBLIC_URL}/api/auth/github/callback` &&
+    githubUrl.searchParams.get('redirect_uri') === githubConnect.json.redirectUri &&
+    (githubUrl.searchParams.get('scope') ?? '').includes('repo') &&
+    githubState.purpose === 'integration' && githubState.provider === 'github' &&
+    Boolean(githubState.userId),
+    JSON.stringify(githubConnect.json));
+  const githubDenied = await call('GET',
+    `/api/auth/github/callback?error=access_denied&state=${encodeURIComponent(githubUrl.searchParams.get('state'))}`,
+    { redirect: 'manual' });
+  check('login callback routes integration state to connect completion (denied 401)',
+    githubDenied.status === 401 && githubDenied.text.includes('Connection failed') &&
+    githubDenied.text.includes('close this tab'), githubDenied.text.slice(0, 200));
   const notionSync = await call('POST', '/api/integrations/notion/sync', { token: tokenA, body: {} });
   check('notion sync before connect 409 NOT_CONNECTED',
     notionSync.status === 409 && notionSync.json.code === 'NOT_CONNECTED');

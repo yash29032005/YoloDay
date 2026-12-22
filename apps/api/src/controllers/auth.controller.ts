@@ -5,6 +5,8 @@ import { loadUsers, saveUsers } from '../models/store';
 import { AuthPlatform, CODE_TTL_MS, RESET_TOKEN_TTL_MS, createResetToken, getJwtSecret, hashPassword, hashResetToken, parseOAuthState, sendPasswordResetEmail, signJwt, signOAuthState, verifyPassword } from '../services/auth';
 import { authSessions, codeVerifyError, emailCodes, issueCode, issueCodeError, pendingSignups } from '../services/emailCodeService';
 import { AuthFlowError, authResponse, newUser, oauthResultPage, upsertIdentityUser } from '../services/userService';
+import { handleIntegrationCallback } from '../services/integrationConnect';
+import { parseIntegrationState, resolveProvider } from '../services/integrations';
 import { fail, isPlainObject } from '../utils/http';
 import { validateEmail, validateName, validatePassword } from '../utils/validation';
 
@@ -648,6 +650,22 @@ function oauthCallbackHandler(provider: OAuthProvider) {
         return oauthResultPage(res, 503, 'Sign-in unavailable', 'Auth is not configured.');
       }
       const stateParam = typeof req.query.state === 'string' ? req.query.state : '';
+      // GitHub integration on the sign-in OAuth app shares this single
+      // registered callback: an integration-marked state completes the
+      // connect instead of a login. Login states never parse as
+      // integration states (and vice versa).
+      if (provider === 'github' && stateParam) {
+        const integrationState = parseIntegrationState(stateParam, secret);
+        if (integrationState?.provider === 'github') {
+          return await handleIntegrationCallback(
+            req,
+            res,
+            resolveProvider('github')!,
+            oauthCallbackUrl(req, 'github'),
+            secret,
+          );
+        }
+      }
       const state = stateParam ? parseOAuthState(stateParam, secret) : null;
       if (!state) {
         // Platform unknown (state untrusted) → plain HTML error page.
