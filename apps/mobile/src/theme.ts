@@ -58,6 +58,11 @@ export const COLOR = {
   accentBorderStrong: 'rgba(247,215,116,0.45)',
   borderStrong: 'rgba(255,255,255,0.18)',
   success: '#30D158',
+  // OAuth/integration success mark (mirrors api resultPage.ts).
+  successRing: '#22C55E',
+  successCheck: '#4ADE80',
+  successSoft: 'rgba(34,197,94,0.12)',
+  successHalo: 'rgba(34,197,94,0.06)',
   danger: '#B3261E',
   warning: '#FF9F0A',
   neutralDot: 'rgba(255,255,255,0.35)',

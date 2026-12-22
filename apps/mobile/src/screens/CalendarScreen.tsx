@@ -5,7 +5,7 @@ import { MonthGrid } from '../components/MonthGrid';
 import { AddTaskRow } from '../components/AddTaskRow';
 import { TagFilter } from '../components/TagFilter';
 import { CrossDayTaskRow, DayDropProvider, DayDropTarget } from '../components/DayDrop';
-import { ChickEmptyState, ProgressBar } from '../components/primitives';
+import { EmptyState, ProgressBar } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { addDaysKey, formatDayLabel, formatShortDay, localeFor, parseDateKey, startOfWeekKey } from '../utils/date';
 
@@ -193,7 +193,7 @@ export function CalendarScreen(props: Props) {
 
         <View style={styles.dayCard}>
           {visibleSelectedTasks.length === 0 ? (
-            <ChickEmptyState styles={styles} title={t.nothing} sub={t.nothingSub} />
+            <EmptyState styles={styles} title={t.nothing} sub={t.nothingSub} />
           ) : (
             visibleSelectedTasks.map((task, i) => (
               <CrossDayTaskRow

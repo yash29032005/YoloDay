@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import {
   Animated,
-  Easing,
   Image,
   Modal,
   Pressable,
@@ -10,15 +9,18 @@ import {
   View,
 } from 'react-native';
 import Reanimated, {
+  Easing,
+  useAnimatedProps,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { MOTION } from '../theme';
+import { COLOR } from '../theme';
 import type { PressableProps, StyleProp, TextStyle, ViewStyle } from 'react-native';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import type { Styles } from '../styles';
 import type { ViewMode } from '../types';
 
@@ -196,30 +198,99 @@ export function TaskSkeleton({ styles, label }: { styles: Styles; label: string 
   );
 }
 
-/** Chick empty / all-done state. The mascot lives here and on the FAB. */
-export function ChickEmptyState({
+const AnimatedCircle = Reanimated.createAnimatedComponent(Circle);
+const AnimatedPath = Reanimated.createAnimatedComponent(Path);
+
+// Same mark as the OAuth/integration success page (api resultPage.ts):
+// green ring draws in, then the check, inside a soft green disc + halo.
+const RING_LENGTH = 277;
+const CHECK_LENGTH = 54;
+
+function SuccessTick({ styles }: { styles: Styles }) {
+  const reduced = useReducedMotion();
+  const pop = useSharedValue(reduced ? 1 : 0);
+  const ring = useSharedValue(reduced ? 1 : 0);
+  const check = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    if (reduced) {
+      pop.value = 1;
+      ring.value = 1;
+      check.value = 1;
+      return;
+    }
+    pop.value = withSpring(1, { damping: 13, stiffness: 200, mass: 0.8 });
+    ring.value = withDelay(
+      100,
+      withTiming(1, { duration: 700, easing: Easing.out(Easing.ease) }),
+    );
+    check.value = withDelay(
+      550,
+      withTiming(1, { duration: 450, easing: Easing.out(Easing.ease) }),
+    );
+  }, [check, pop, reduced, ring]);
+  const popStyle = useAnimatedStyle(() => ({
+    opacity: pop.value,
+    transform: [{ scale: 0.82 + pop.value * 0.18 }],
+  }));
+  const ringProps = useAnimatedProps(() => ({
+    strokeDashoffset: RING_LENGTH * (1 - ring.value),
+  }));
+  const checkProps = useAnimatedProps(() => ({
+    strokeDashoffset: CHECK_LENGTH * (1 - check.value),
+  }));
+  return (
+    <Reanimated.View
+      style={[styles.emptyTickHalo, popStyle]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View style={styles.emptyTick}>
+        <Svg width={76} height={76} viewBox="0 0 96 96" fill="none">
+          <AnimatedCircle
+            cx={48}
+            cy={48}
+            r={44}
+            stroke={COLOR.successRing}
+            strokeWidth={3}
+            strokeDasharray={RING_LENGTH}
+            transform="rotate(-90 48 48)"
+            animatedProps={ringProps}
+          />
+          <AnimatedPath
+            d="M30 49.5 43 62 67 36"
+            stroke={COLOR.successCheck}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={CHECK_LENGTH}
+            animatedProps={checkProps}
+          />
+        </Svg>
+      </View>
+    </Reanimated.View>
+  );
+}
+
+/**
+ * Empty / all-done state. Task states show the animated success tick;
+ * the chick stays for Notes (`variant="chick"`).
+ */
+export function EmptyState({
   styles,
   title,
   sub,
-  hop,
+  variant = 'tick',
 }: {
   styles: Styles;
   title: string;
   sub?: string;
-  hop?: boolean;
+  variant?: 'tick' | 'chick';
 }) {
-  const reduced = useReducedMotion();
-  const y = useSharedValue(0);
-  useEffect(() => {
-    if (!hop || reduced) return;
-    y.value = withSpring(-14, { damping: 8, stiffness: 320 }, () => {
-      y.value = withSpring(0, { damping: 10, stiffness: 260 });
-    });
-  }, [hop, reduced, y]);
-  const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
   return (
     <View style={styles.emptyState} accessibilityLabel={sub ? `${title} ${sub}` : title}>
-      <Reanimated.View style={style}>
+      {variant === 'tick' ? (
+        <SuccessTick styles={styles} />
+      ) : (
         <Image
           source={require('../../assets/duck.png')}
           style={styles.emptyChick}
@@ -227,7 +298,7 @@ export function ChickEmptyState({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         />
-      </Reanimated.View>
+      )}
       <Text style={styles.emptyTitle}>{title}</Text>
       {sub ? <Text style={styles.emptySub}>{sub}</Text> : null}
     </View>

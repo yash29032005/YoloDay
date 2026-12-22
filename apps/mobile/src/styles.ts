@@ -706,6 +706,17 @@ export function makeStyles(c: Palette) {
     bannerText: { flex: 1, fontSize: TYPE.footnote.fontSize, lineHeight: TYPE.footnote.lineHeight, color: c.text },
     emptyState: { alignItems: 'center', gap: SPACING.xs, paddingVertical: SPACING.huge, paddingHorizontal: SPACING.xl },
     emptyChick: { width: 56, height: 56 },
+    emptyTickHalo: {
+      width: 88, height: 88, borderRadius: RADII.pill,
+      backgroundColor: COLOR.successHalo,
+      alignItems: 'center', justifyContent: 'center',
+      marginBottom: SPACING.sm,
+    },
+    emptyTick: {
+      width: 76, height: 76, borderRadius: RADII.pill,
+      backgroundColor: COLOR.successSoft,
+      alignItems: 'center', justifyContent: 'center',
+    },
     emptyTitle: { fontSize: TYPE.body.fontSize, fontWeight: '600', color: c.text, textAlign: 'center' },
     emptySub: { fontSize: TYPE.footnote.fontSize, lineHeight: TYPE.footnote.lineHeight, color: c.faint, textAlign: 'center' },
     skeletonRow: {

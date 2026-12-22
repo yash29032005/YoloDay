@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import Animated, {
@@ -11,7 +11,7 @@ import Animated, {
 import { DraggableTaskList } from '../components/DraggableTaskList';
 import { AddTaskRow } from '../components/AddTaskRow';
 import { TagFilter } from '../components/TagFilter';
-import { ChickEmptyState, ProgressBar, TaskSkeleton } from '../components/primitives';
+import { EmptyState, ProgressBar, TaskSkeleton } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { formatDayLabel } from '../utils/date';
 
@@ -42,12 +42,6 @@ export function TodayScreen(props: Props) {
 
   const total = selectedTasks.length;
   const allDone = total > 0 && done === total;
-  const wasAllDone = useRef(false);
-  const [hop, setHop] = useState(false);
-  useEffect(() => {
-    if (allDone && !wasAllDone.current) setHop(true);
-    wasAllDone.current = allDone;
-  }, [allDone]);
 
   const daySwipe = Gesture.Pan()
     .activeOffsetX([-24, 24])
@@ -161,7 +155,7 @@ export function TodayScreen(props: Props) {
           {loading ? (
             <TaskSkeleton styles={styles} label={t.loadingTasks} />
           ) : visibleSelectedTasks.length === 0 ? (
-            <ChickEmptyState
+            <EmptyState
               styles={styles}
               title={
                 tagFilter && selectedTasks.length > 0 ? t.noTasksWithTag : t.nothing
@@ -177,7 +171,7 @@ export function TodayScreen(props: Props) {
             />
           )}
           {allDone && !tagFilter ? (
-            <ChickEmptyState styles={styles} title={t.allDone} hop={hop} />
+            <EmptyState styles={styles} title={t.allDone} />
           ) : null}
         </View>
       </ScrollView>

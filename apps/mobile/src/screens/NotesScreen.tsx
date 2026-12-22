@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
-import { ChickEmptyState } from '../components/primitives';
+import { EmptyState } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { formatShortDay } from '../utils/date';
 
@@ -55,7 +55,8 @@ export function NotesScreen(
 
       <View style={styles.dayCard}>
         {shown.length === 0 ? (
-          <ChickEmptyState
+          <EmptyState
+            variant="chick"
             styles={styles}
             title={query.trim() ? t.nothing : t.noNotes}
             sub={query.trim() ? undefined : t.nothingSub}
