@@ -641,34 +641,3 @@ export function ConfirmDialog(props: Pick<YoloDayApp, 'confirmDialog' | 'setConf
   );
 }
 
-export function InfoDialog(props: Pick<YoloDayApp, 'infoDialog' | 'setInfoDialog' | 'webhook' | 't' | 'styles'>) {
-  const {
-    infoDialog,
-    setInfoDialog,
-    t,
-    styles,
-  } = props;
-  // ⓘ explanation dialog (lock screen, webhook, …).
-  return (
-    <AppModal visible={infoDialog !== null} onRequestClose={() => setInfoDialog(null)}>
-      <View style={styles.modalBackdrop}>
-        <Pressable
-          style={styles.modalBackdropTouch}
-          onPress={() => setInfoDialog(null)}
-          accessibilityLabel={t.ok}
-        />
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>{infoDialog?.title}</Text>
-          <Text style={styles.integrationStatusLine}>{infoDialog?.body}</Text>
-          <Button
-            onPress={() => setInfoDialog(null)}
-            style={styles.primaryBtn}
-            pressedStyle={styles.pressed}
-            textStyle={styles.primaryBtnText}
-            label={t.ok}
-          />
-        </View>
-      </View>
-    </AppModal>
-  );
-}

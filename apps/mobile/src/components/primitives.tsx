@@ -234,50 +234,18 @@ export function ChickEmptyState({
   );
 }
 
-/** Small ⓘ that opens an explanation dialog; keeps helper text off-screen. */
-export function InfoButton({
-  styles,
-  label,
-  onPress,
-}: {
-  styles: Styles;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={12}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.infoBtn, pressed && styles.pressed]}
-    >
-      <Text style={styles.infoBtnText}>ⓘ</Text>
-    </Pressable>
-  );
-}
-
 export function Section({
   label,
   styles,
   children,
-  infoLabel,
-  onInfo,
 }: {
   label: string;
   styles: Styles;
   children: ReactNode;
-  infoLabel?: string;
-  onInfo?: () => void;
 }) {
   return (
     <View style={styles.section}>
-      <View style={styles.sectionLabelRow}>
-        <Text style={styles.sectionLabel}>{label}</Text>
-        {onInfo ? (
-          <InfoButton styles={styles} label={infoLabel ?? label} onPress={onInfo} />
-        ) : null}
-      </View>
+      <Text style={styles.sectionLabel}>{label}</Text>
       <View style={styles.sectionCard}>{children}</View>
     </View>
   );
@@ -291,8 +259,6 @@ export function Row({
   onPress,
   right,
   styles,
-  infoLabel,
-  onInfo,
 }: {
   title: string;
   value?: string;
@@ -301,15 +267,10 @@ export function Row({
   onPress?: () => void;
   right?: ReactNode;
   styles: Styles;
-  infoLabel?: string;
-  onInfo?: () => void;
 }) {
   const content = (
     <>
       <Text style={styles.rowTitle}>{title}</Text>
-      {onInfo ? (
-        <InfoButton styles={styles} label={infoLabel ?? title} onPress={onInfo} />
-      ) : null}
       {right}
       {value ? <Text style={styles.rowValue}>{value}</Text> : null}
       {chevron ? <Text style={styles.chevron}>›</Text> : null}

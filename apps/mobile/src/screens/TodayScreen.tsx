@@ -11,13 +11,13 @@ import Animated, {
 import { DraggableTaskList } from '../components/DraggableTaskList';
 import { QuickAddButton, QuickAddSheet } from '../components/QuickAddSheet';
 import { TagFilter } from '../components/TagFilter';
-import { ChickEmptyState, InfoButton, ProgressBar, TaskSkeleton } from '../components/primitives';
+import { ChickEmptyState, ProgressBar, TaskSkeleton } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
-import { formatDayLabel, localeFor, parseDateKey } from '../utils/date';
+import { formatDayLabel } from '../utils/date';
 
 type Props = Pick<
   YoloDayApp,
-  | 'setPage' | 'lang' | 'tasks' | 'tagFilter' | 'showInfo'
+  | 'setPage' | 'lang' | 'tasks' | 'tagFilter'
   | 'selectedDate' | 'setSelectedDate' | 'todayKey' | 'c' | 't'
   | 'styles' | 'shiftPeriod' | 'selectedTasks' | 'done'
   | 'visibleSelectedTasks' | 'name' | 'tagDefs'
@@ -27,11 +27,11 @@ type Props = Pick<
 >;
 
 // Today is day view only (Week lives in the Calendar tab).
-// Header: date/title, then < Today > centered, then progress, then tags/list.
+// Header: small date, then < Today > centered, then progress, then tags/list.
 // Swipe the header left/right to change day; rows swipe for actions.
 export function TodayScreen(props: Props) {
   const {
-    setPage, lang, tasks, tagFilter, showInfo,
+    setPage, lang, tasks, tagFilter,
     selectedDate, setSelectedDate, todayKey, t, styles, shiftPeriod,
     selectedTasks, done, visibleSelectedTasks,
     integrationsError, busy,
@@ -81,7 +81,6 @@ export function TodayScreen(props: Props) {
             <View style={styles.headerTop}>
               <Text style={styles.wordmark}>YoloDay</Text>
               <View style={styles.headerActions}>
-                <QuickAddButton styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
                 <Pressable
                   onPress={() => setPage('tags')}
                   style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
@@ -91,16 +90,10 @@ export function TodayScreen(props: Props) {
                 >
                   <Text style={styles.notesBtnText}>{t.tags}</Text>
                 </Pressable>
+                <QuickAddButton styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
               </View>
             </View>
             <Text style={styles.date}>{formatDayLabel(lang, selectedDate)}</Text>
-            <Text style={styles.title} accessibilityRole="header">
-              {isToday
-                ? t.today
-                : parseDateKey(selectedDate).toLocaleDateString(localeFor(lang), {
-                    weekday: 'long',
-                  })}
-            </Text>
           </Animated.View>
         </GestureDetector>
 
@@ -186,13 +179,6 @@ export function TodayScreen(props: Props) {
           {allDone && !tagFilter ? (
             <ChickEmptyState styles={styles} title={t.allDone} hop={hop} />
           ) : null}
-        </View>
-        <View style={styles.hintRow}>
-          <InfoButton
-            styles={styles}
-            label={t.moreInfo}
-            onPress={() => showInfo(t.today, t.reorderHint)}
-          />
         </View>
       </ScrollView>
 

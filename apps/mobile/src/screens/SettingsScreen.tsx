@@ -6,19 +6,18 @@ import {
   View,
 } from 'react-native';
 import { IntegrationCard } from '../components/IntegrationCard';
-import { Button, InfoButton, Row, Section, Toggle } from '../components/primitives';
+import { Button, Row, Section, Toggle } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { isLifetime } from '../utils/auth';
 import { localeFor } from '../utils/date';
 
 // Settings page.
-export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'name' | 'settings' | 'showInfo' | 'setNameDraft' | 'integrations' | 'integrationsError' | 'webhook' | 'webhookUrl' | 'webhookBusy' | 'webhookExpanded' | 'setWebhookExpanded' | 'webhookDevExpanded' | 'setWebhookDevExpanded' | 'user' | 'nativeBusy' | 't' | 'styles' | 'nativeAvailable' | 'webhookSummary' | 'webhookCurl' | 'webhookCurlExample' | 'flip' | 'toggleScreensaver' | 'applyWallpaper' | 'createWebhook' | 'confirmRotateWebhook' | 'confirmRevokeWebhook' | 'shareWebhookText' | 'today' | 'openIntegrationDetail' | 'integrationStatusOf' | 'connectIntegration' | 'syncIntegration' | 'integrationsBusy'>) {
+export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'name' | 'settings' | 'setNameDraft' | 'integrations' | 'integrationsError' | 'webhook' | 'webhookUrl' | 'webhookBusy' | 'webhookExpanded' | 'setWebhookExpanded' | 'webhookDevExpanded' | 'setWebhookDevExpanded' | 'user' | 'nativeBusy' | 't' | 'styles' | 'nativeAvailable' | 'webhookSummary' | 'webhookCurl' | 'webhookCurlExample' | 'flip' | 'toggleScreensaver' | 'applyWallpaper' | 'createWebhook' | 'confirmRotateWebhook' | 'confirmRevokeWebhook' | 'shareWebhookText' | 'today' | 'openIntegrationDetail' | 'integrationStatusOf' | 'connectIntegration' | 'syncIntegration' | 'integrationsBusy'>) {
   const {
     setPage,
     lang,
     name,
     settings,
-    showInfo,
     setNameDraft,
     integrations,
     integrationsError,
@@ -81,21 +80,12 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
         </Pressable>
       </Section>
 
-      <Section
-        label={t.lockScreen}
-        styles={styles}
-        infoLabel={t.moreInfo}
-        onInfo={() =>
-          showInfo(t.lockScreen, `${t.lockNoteSettings}\n\n${t.widgetGuide}`)
-        }
-      >
+      <Section label={t.lockScreen} styles={styles}>
         <Row styles={styles} title={t.wallpaper} right={<Toggle styles={styles} on={settings.wallpaper} onPress={() => flip('wallpaper')} />} />
         <Row styles={styles} title={t.widget} right={<Toggle styles={styles} on={settings.widget} onPress={() => flip('widget')} />} />
         <Row
           styles={styles}
           title={t.screensaver}
-          infoLabel={t.moreInfo}
-          onInfo={() => showInfo(t.screensaver, t.screensaverInfo)}
           right={<Toggle styles={styles} on={settings.screensaver} onPress={toggleScreensaver} />}
         />
         <Row styles={styles} title={t.previewLock} chevron onPress={() => setPage('lock')} />
@@ -149,11 +139,6 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
             <Text style={styles.integrationStatus}>{webhookSummary}</Text>
           </View>
           {webhook?.enabled ? <View style={styles.webhookDot} /> : null}
-          <InfoButton
-            styles={styles}
-            label={t.moreInfo}
-            onPress={() => showInfo(t.webhook, t.webhookNote)}
-          />
           <Text style={[styles.chevron, webhookExpanded && styles.chevronOpen]}>›</Text>
         </Pressable>
         {webhookExpanded ? (

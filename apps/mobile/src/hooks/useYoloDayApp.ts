@@ -61,12 +61,6 @@ export function useYoloDayApp() {
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
-  // ⓘ explanation dialog: helper text lives here, not on the screen.
-  const [infoDialog, setInfoDialog] = useState<{
-    title: string;
-    body: string;
-  } | null>(null);
-  const showInfo = (title: string, body: string) => setInfoDialog({ title, body });
   const [draft, setDraft] = useState('');
   // Note editor: null id = adding, string id = editing that one.
   const [noteEditor, setNoteEditor] = useState<{ id: string | null } | null>(null);
@@ -2803,7 +2797,6 @@ export function useYoloDayApp() {
     selectNotionDatabase,
     disconnectIntegration,
     syncIntegration,
-    showInfo,
     optionsBusy,
     jiraProjectFilterDraft,
     setJiraProjectFilterDraft,
@@ -2935,8 +2928,6 @@ export function useYoloDayApp() {
     deleteTag,
     confirmDialog,
     setConfirmDialog,
-    infoDialog,
-    setInfoDialog,
     toasts,
     dismissToast,
     integrationDetail,

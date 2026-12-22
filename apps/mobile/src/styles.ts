@@ -458,11 +458,6 @@ export function makeStyles(c: Palette) {
     settingsTitle: { fontSize: TYPE.title.fontSize, lineHeight: TYPE.title.lineHeight, fontWeight: '700', letterSpacing: -0.4, color: c.text },
 
     section: { gap: SPACING.xs },
-    sectionLabelRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xxs },
-    infoBtn: { paddingHorizontal: SPACING.xs, paddingVertical: SPACING.xxs },
-    infoBtnText: { fontSize: TYPE.bodySmall.fontSize, lineHeight: 16, color: c.faint },
-    hintRow: { flexDirection: 'row', justifyContent: 'flex-end' },
-    labelRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xxs },
     navSpacer: { flex: 1 },
     sectionLabel: {
       fontSize: TYPE.caption.fontSize, fontWeight: '600', letterSpacing: 0.8,

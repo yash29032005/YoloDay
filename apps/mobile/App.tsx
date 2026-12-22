@@ -14,7 +14,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   ConfirmDialog,
-  InfoDialog,
   NoteEditorModal,
   TagEditorModal,
   TaskDetailModal,
@@ -109,7 +108,6 @@ export default function App() {
               <NoteEditorModal {...app} />
               <TagEditorModal {...app} />
               <ConfirmDialog {...app} />
-              <InfoDialog {...app} />
               {toasts.length > 0 ? (
                 <View style={styles.toastStack} pointerEvents="box-none">
                   {toasts.map((toast) => (

@@ -6,16 +6,15 @@ import {
   View,
 } from 'react-native';
 import { IntegrationBrandIcon } from '../components/IntegrationBrandIcon';
-import { Button, Chip, InfoButton, Section, Toggle } from '../components/primitives';
+import { Button, Chip, Section, Toggle } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import type { IntegrationOptions, IntegrationState } from '../types';
 import { localeFor } from '../utils/date';
 import { SYNCABLE_INTEGRATIONS, defaultIntegrationOptions } from '../utils/integrations';
 import { normalizeTagName } from '../utils/tasks';
 
-function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'optionsBusy' | 'jiraProjectFilterDraft' | 'setJiraProjectFilterDraft' | 'slackDefaultTagDraft' | 'setSlackDefaultTagDraft' | 'c' | 't' | 'styles' | 'saveIntegrationOptions' | 'done' | 'today'> & { item: IntegrationState }) {
+function IntegrationOptionsSection(props: Pick<YoloDayApp, 'optionsBusy' | 'jiraProjectFilterDraft' | 'setJiraProjectFilterDraft' | 'slackDefaultTagDraft' | 'setSlackDefaultTagDraft' | 'c' | 't' | 'styles' | 'saveIntegrationOptions' | 'done' | 'today'> & { item: IntegrationState }) {
   const {
-    showInfo,
     optionsBusy,
     jiraProjectFilterDraft,
     setJiraProjectFilterDraft,
@@ -106,14 +105,7 @@ function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'options
             save({ includeDone: !o.includeDone }),
           )}
           <View style={styles.integrationOptionBlock}>
-            <View style={styles.labelRow}>
-              <Text style={styles.integrationOptionLabel}>{t.jiraProjectFilter}</Text>
-              <InfoButton
-                styles={styles}
-                label={t.moreInfo}
-                onPress={() => showInfo(t.jiraProjectFilter, t.jiraProjectFilterHint)}
-              />
-            </View>
+            <Text style={styles.integrationOptionLabel}>{t.jiraProjectFilter}</Text>
             <TextInput
               keyboardAppearance="dark"
               selectionColor={c.yellow}
@@ -248,7 +240,7 @@ function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'options
 }
 
 // Integration detail: status, connect/sync, options.
-export function IntegrationDetailScreen(props: Pick<YoloDayApp, 'lang' | 'integrationsBusy' | 'integrationsError' | 'slackLinkCode' | 'setSlackLinkCode' | 'notionDatabases' | 'setIntegrationDetailKey' | 'c' | 't' | 'styles' | 'connectIntegration' | 'linkSlack' | 'selectNotionDatabase' | 'disconnectIntegration' | 'syncIntegration' | 'integrationStatusOf' | 'showInfo' | 'optionsBusy' | 'jiraProjectFilterDraft' | 'setJiraProjectFilterDraft' | 'slackDefaultTagDraft' | 'setSlackDefaultTagDraft' | 'saveIntegrationOptions' | 'done' | 'today'> & { item: IntegrationState }) {
+export function IntegrationDetailScreen(props: Pick<YoloDayApp, 'lang' | 'integrationsBusy' | 'integrationsError' | 'slackLinkCode' | 'setSlackLinkCode' | 'notionDatabases' | 'setIntegrationDetailKey' | 'c' | 't' | 'styles' | 'connectIntegration' | 'linkSlack' | 'selectNotionDatabase' | 'disconnectIntegration' | 'syncIntegration' | 'integrationStatusOf' | 'optionsBusy' | 'jiraProjectFilterDraft' | 'setJiraProjectFilterDraft' | 'slackDefaultTagDraft' | 'setSlackDefaultTagDraft' | 'saveIntegrationOptions' | 'done' | 'today'> & { item: IntegrationState }) {
   const {
     lang,
     integrationsBusy,
