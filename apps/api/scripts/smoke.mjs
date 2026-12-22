@@ -792,11 +792,295 @@ try {
       pruned.counts.removed === 4 && pruned.tasks.length === 2 &&
       pruned.tasks.some((x) => x.id === 'mine'));
   }
+
+  // Confluence/Outlook sync: stubbed fetch, mapping + prune.
+  {
+    const workSync = await import('../dist/services/workSync.js');
+    const confluence = integrationsMod.resolveProvider('confluence');
+    const outlook = integrationsMod.resolveProvider('outlook');
+    check('confluence/outlook sync-implemented, refresh required, scopes set',
+      confluence.syncImplemented === true && outlook.syncImplemented === true &&
+      confluence.refreshTokenRequired === true && outlook.refreshTokenRequired === true &&
+      confluence.scopes.includes('search:confluence') &&
+      confluence.scopes.includes('read:task:confluence') &&
+      confluence.scopes.includes('offline_access') &&
+      outlook.scopes.join(' ') === 'offline_access User.Read Calendars.Read Mail.Read');
+    check('confluence falls back to Jira Atlassian app pair whole',
+      integrationsMod.missingEnvFor(confluence,
+        { JIRA_CLIENT_ID: 'jira-id', JIRA_CLIENT_SECRET: 'jira-secret',
+          INTEGRATION_ENCRYPTION_KEY: INT_KEY_HEX }).length === 0 &&
+      integrationsMod.missingEnvFor(confluence,
+        { JIRA_CLIENT_ID: 'jira-id', JIRA_CLIENT_SECRET: 'jira-secret',
+          CONFLUENCE_CLIENT_ID: 'half-set',
+          INTEGRATION_ENCRYPTION_KEY: INT_KEY_HEX }).length === 0 &&
+      integrationsMod.missingEnvFor(confluence,
+        { INTEGRATION_ENCRYPTION_KEY: INT_KEY_HEX })
+        .includes('CONFLUENCE_CLIENT_ID'));
+    check('confluence task body storage -> plain text',
+      workSync.confluenceTaskText(
+        { storage: { value: '<p>Ship <strong>docs</strong> &amp; review&nbsp;now</p>' } },
+      ) === 'Ship docs & review now' &&
+      workSync.confluenceTaskText(null) === '');
+    const confUrls = [];
+    let confTaskCalls = 0;
+    const confFetch = async (url) => {
+      const u = String(url);
+      confUrls.push(u);
+      if (u.includes('/rest/api/user/current')) {
+        return jsonRes(200, { accountId: 'acc-1', displayName: 'Yash' });
+      }
+      if (u.includes('/api/v2/tasks')) {
+        confTaskCalls += 1;
+        return confTaskCalls === 1
+          ? jsonRes(200, { results: [
+              { id: 11, pageId: '101', status: 'incomplete', dueAt: '2026-12-25T00:00:00.000Z',
+                body: { storage: { value: '<p>Ship <strong>docs</strong></p>' } } },
+              { id: 12, pageId: '102', status: 'incomplete', dueAt: '2026-12-01T00:00:00.000Z', body: null },
+              { id: 13, pageId: '102', status: 'complete', body: { storage: { value: 'Done thing' } } },
+            ], _links: { next: '/wiki/api/v2/tasks?cursor=c2' } })
+          : jsonRes(200, { results: [
+              { id: 14, pageId: '103', status: 'incomplete',
+                body: { storage: { value: 'Review RFC' } } },
+            ] });
+      }
+      if (u.includes('/rest/api/content/search')) {
+        const cql = new URL(u).searchParams.get('cql');
+        if (cql.includes('mention')) {
+          return jsonRes(200, { results: [
+            { id: '101', title: 'Launch plan', _links: { webui: '/spaces/ENG/pages/101' } },
+            { id: '102', title: 'Retro notes', _links: { webui: '/spaces/ENG/pages/102' } },
+          ] });
+        }
+        return jsonRes(200, { results: [
+          { id: '101', title: 'Launch plan', _links: { webui: '/spaces/ENG/pages/101' } },
+          { id: '103', title: 'Roadmap', _links: { webui: '/spaces/ENG/pages/103' } },
+        ] });
+      }
+      return jsonRes(404, {});
+    };
+    const confCounter = { count: 0 };
+    const confTasks = await workSync.fetchConfluenceTasks(
+      'tok', 'cloud-9', '2026-12-22',
+      { fetchImpl: confFetch, sleep: noSleep, counter: confCounter,
+        siteUrl: 'https://acme.atlassian.net' });
+    const confByExt = Object.fromEntries(confTasks.map((x) => [x.externalId, x]));
+    check('confluence sync: assigned (paginated, due dates) + mentions + watched deduped',
+      confTasks.length === 6 &&
+      confByExt['task:11'].title === 'Ship docs' &&
+      confByExt['task:11'].date === '2026-12-25' &&
+      confByExt['task:11'].priority === 'needs-you' &&
+      confByExt['task:11'].tags.join(',') === 'confluence,needs-you,assigned' &&
+      confByExt['task:11'].url === 'https://acme.atlassian.net/wiki/pages/viewpage.action?pageId=101' &&
+      confByExt['task:12'].title === 'Assigned Confluence task' &&
+      confByExt['task:12'].date === '2026-12-22' &&
+      !confByExt['task:13'] && Boolean(confByExt['task:14']) &&
+      confByExt['mention:101'].title === 'Mention: Launch plan' &&
+      confByExt['mention:101'].url === 'https://acme.atlassian.net/wiki/spaces/ENG/pages/101' &&
+      !confByExt['watched:101'] &&
+      confByExt['watched:103'].title === 'Updated: Roadmap' &&
+      confByExt['watched:103'].priority === undefined &&
+      confByExt['watched:103'].tags.join(',') === 'confluence,watched' &&
+      confTasks.every((x) => x.source === 'confluence'),
+      JSON.stringify(confTasks.map((x) => [x.externalId, x.title, x.date])));
+    check('confluence sync: accountId filter, CQL windows, api calls counted',
+      confUrls.some((u) => u.includes('/ex/confluence/cloud-9/wiki/api/v2/tasks') &&
+        u.includes('assigned-to=acc-1') && u.includes('status=incomplete')) &&
+      confUrls.some((u) => decodeURIComponent(u.replace(/\+/g, ' ')).includes('mention = currentUser()') &&
+        decodeURIComponent(u).includes('now("-30d")')) &&
+      confUrls.some((u) => decodeURIComponent(u.replace(/\+/g, ' ')).includes('watcher = currentUser()') &&
+        decodeURIComponent(u).includes('now("-7d")')) &&
+      confCounter.count === 5, confUrls.join(' '));
+    confUrls.length = 0;
+    confTaskCalls = 0;
+    const confAssignedOnly = await workSync.fetchConfluenceTasks(
+      'tok', 'cloud-9', '2026-12-22',
+      { fetchImpl: confFetch, sleep: noSleep,
+        options: { includeMentions: false, includeWatchedUpdates: false } });
+    check('confluence options toggle mentions/watched off (no search calls)',
+      confAssignedOnly.length === 3 &&
+      !confUrls.some((u) => u.includes('/content/search')));
+    let confNoCloud = null;
+    try {
+      await workSync.fetchConfluenceTasks('tok', null, '2026-12-22', { sleep: noSleep });
+    } catch (e) { confNoCloud = e; }
+    check('confluence sync without cloudId -> 409 reconnect',
+      confNoCloud?.status === 409 && confNoCloud?.code === 'INTEGRATION_INCOMPLETE');
+    let confFail = null;
+    try {
+      await workSync.fetchConfluenceTasks('tok', 'cloud-9', '2026-12-22', {
+        sleep: noSleep,
+        fetchImpl: async (url) => String(url).includes('/user/current')
+          ? jsonRes(200, { accountId: 'acc-1' })
+          : jsonRes(500, {}),
+      });
+    } catch (e) { confFail = e; }
+    check('confluence fetch failure throws (never a partial prune set)',
+      confFail?.code === 'PROVIDER_UNAVAILABLE' && confFail?.transient === true);
+    const confPruned = tasksMod.mergeImportedTasks(
+      [...confTasks, { id: 'mine', title: 'Mine', done: false, date: '2026-12-22', time: null, tags: [], createdAt: 1 }],
+      confTasks.slice(0, 2), { pruneSource: 'confluence' });
+    check('merge pruneSource removes resolved confluence tasks, keeps manual',
+      confPruned.counts.removed === 4 && confPruned.tasks.length === 3 &&
+      confPruned.tasks.some((x) => x.id === 'mine'));
+
+    // Outlook: calendarView today (IST) + flagged mail.
+    const todayKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+    const [oy, om, od] = todayKey.split('-').map(Number);
+    const tomorrowKey = new Date(Date.UTC(oy, om - 1, od + 1)).toISOString().slice(0, 10);
+    const outUrls = [];
+    let outPrefer = null;
+    const longId = 'AAMkAGI2' + 'x'.repeat(180);
+    const outFetch = async (url, init) => {
+      const u = String(url);
+      outUrls.push(u);
+      if (u.includes('skiptoken=p2')) {
+        return jsonRes(200, { value: [
+          { id: 'ev-page2', subject: 'Design review', isAllDay: false,
+            start: { dateTime: `${todayKey}T09:00:00.0000000`, timeZone: 'UTC' } },
+        ] });
+      }
+      if (u.includes('/me/calendarView')) {
+        outPrefer = init.headers.Prefer;
+        return jsonRes(200, { value: [
+          { id: longId, subject: 'Standup', isAllDay: false,
+            start: { dateTime: `${todayKey}T04:30:00.0000000`, timeZone: 'UTC' },
+            webLink: 'https://outlook.office.com/calendar/item/1' },
+          { id: 'ev-allday', subject: 'Holiday', isAllDay: true,
+            start: { dateTime: `${todayKey}T00:00:00.0000000`, timeZone: 'UTC' } },
+          { id: 'ev-declined', subject: 'Skip me', isAllDay: false,
+            responseStatus: { response: 'declined' },
+            start: { dateTime: `${todayKey}T06:00:00.0000000`, timeZone: 'UTC' } },
+          { id: 'ev-cancelled', subject: 'Gone', isCancelled: true,
+            start: { dateTime: `${todayKey}T07:00:00.0000000`, timeZone: 'UTC' } },
+        ], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p2' });
+      }
+      if (u.includes('/me/messages')) {
+        return jsonRes(200, { value: [
+          { id: 'msg-1', subject: 'Contract to sign', isDraft: false,
+            flag: { flagStatus: 'flagged', dueDateTime: { dateTime: `${tomorrowKey}T00:00:00.0000000`, timeZone: 'UTC' } },
+            webLink: 'https://outlook.office.com/mail/msg-1' },
+          { id: 'msg-2', subject: 'FYI only', flag: { flagStatus: 'notFlagged' } },
+          { id: 'msg-3', subject: 'Draft flag', isDraft: true, flag: { flagStatus: 'flagged' } },
+        ] });
+      }
+      return jsonRes(404, {});
+    };
+    const outCounter = { count: 0 };
+    const outTasks = await workSync.fetchOutlookTasks('tok', 'Asia/Kolkata',
+      { fetchImpl: outFetch, sleep: noSleep, counter: outCounter });
+    const outByTitle = Object.fromEntries(outTasks.map((x) => [x.title, x]));
+    check('outlook sync: timed (tz-converted) + all-day + paginated events, declined/cancelled skipped',
+      outTasks.length === 4 &&
+      outByTitle.Standup.date === todayKey && outByTitle.Standup.time === '10:00' &&
+      outByTitle.Standup.tags.join(',') === 'outlook,calendar' &&
+      outByTitle.Holiday.date === todayKey && outByTitle.Holiday.time === null &&
+      outByTitle['Design review'].time === '14:30' &&
+      !outByTitle['Skip me'] && !outByTitle.Gone &&
+      outTasks.every((x) => x.source === 'outlook' && x.externalId.length <= 64),
+      JSON.stringify(outTasks));
+    check('outlook sync: flagged email needs-you with flag due date, others skipped',
+      outByTitle['Flagged: Contract to sign'].date === tomorrowKey &&
+      outByTitle['Flagged: Contract to sign'].priority === 'needs-you' &&
+      outByTitle['Flagged: Contract to sign'].tags.join(',') === 'outlook,needs-you,flagged' &&
+      !outByTitle['Flagged: FYI only'] && !outByTitle['Flagged: Draft flag']);
+    check('outlook sync: calendarView day bounds + UTC Prefer, flag filter without orderby',
+      outPrefer === 'outlook.timezone="UTC"' &&
+      outUrls.some((u) => u.includes('/me/calendarView') &&
+        u.includes('startDateTime=') && u.includes('endDateTime=')) &&
+      outUrls.some((u) => u.includes('/me/messages') &&
+        decodeURIComponent(u.replace(/\+/g, ' ')).includes("flag/flagStatus eq 'flagged'") &&
+        !u.includes('orderby')) &&
+      outCounter.count === 3, outUrls.join(' '));
+    const outNoAllDay = await workSync.fetchOutlookTasks('tok', 'Asia/Kolkata',
+      { fetchImpl: outFetch, sleep: noSleep,
+        options: { includeAllDay: false, includeFlaggedEmails: false } });
+    check('outlook options toggle all-day + flagged off',
+      outNoAllDay.length === 2 && !outNoAllDay.some((x) => x.title === 'Holiday'));
+    check('outlook externalId is a stable hash of the Graph id',
+      workSync.outlookExternalId('event', longId) ===
+        outByTitle.Standup.externalId &&
+      workSync.outlookExternalId('event', longId) !==
+        workSync.outlookExternalId('flagged', longId));
+    let out401 = null;
+    try {
+      await workSync.fetchOutlookTasks('tok', 'Asia/Kolkata',
+        { sleep: noSleep, fetchImpl: async () => jsonRes(401, {}) });
+    } catch (e) { out401 = e; }
+    check('outlook 401 -> INTEGRATION_EXPIRED (sync refreshes once)',
+      out401?.status === 401 && out401?.code === 'INTEGRATION_EXPIRED');
+    const outPruned = tasksMod.mergeImportedTasks(
+      [...outTasks, { id: 'mine', title: 'Mine', done: false, date: todayKey, time: null, tags: [], createdAt: 1 }],
+      [], { pruneSource: 'outlook' });
+    check('merge pruneSource removes all resolved outlook tasks, keeps manual',
+      outPruned.counts.removed === 4 && outPruned.tasks.length === 1);
+
+    // Connect-time exchange: Confluence picks the confluence-scoped
+    // site from the shared Atlassian app; Outlook labels via Graph /me.
+    const confExchange = await integrationsMod.exchangeIntegrationCode(
+      confluence, 'code-1', 'https://api.example/api/integrations/confluence/callback', {
+        sleep: noSleep,
+        fetchImpl: async (url, init) => {
+          const u = String(url);
+          if (u.includes('auth.atlassian.com/oauth/token')) {
+            const body = JSON.parse(init.body);
+            if (body.client_id !== 'dummy-jira-client-id') throw new Error('fallback creds not used');
+            return jsonRes(200, { access_token: 'conf-access', refresh_token: 'conf-refresh', expires_in: 3600 });
+          }
+          if (u.includes('accessible-resources')) {
+            return jsonRes(200, [
+              { id: 'cloud-jira', name: 'Acme', url: 'https://acme.atlassian.net', scopes: ['read:jira-work'] },
+              { id: 'cloud-conf', name: 'Acme Wiki', url: 'https://acme.atlassian.net', scopes: ['read:confluence-content.all'] },
+            ]);
+          }
+          return jsonRes(404, {});
+        },
+      });
+    check('confluence connect: Jira-app fallback creds, confluence site picked, refresh kept',
+      confExchange.cloudId === 'cloud-conf' &&
+      confExchange.siteUrl === 'https://acme.atlassian.net' &&
+      confExchange.accountLabel === 'Acme Wiki' &&
+      confExchange.refreshToken === 'conf-refresh');
+    let confNoRefresh = null;
+    try {
+      await integrationsMod.exchangeIntegrationCode(
+        confluence, 'code-2', 'https://api.example/cb', {
+          sleep: noSleep,
+          fetchImpl: async () => jsonRes(200, { access_token: 'only-access' }),
+        });
+    } catch (e) { confNoRefresh = e; }
+    check('confluence connect without refresh token fails loudly',
+      confNoRefresh?.code === 'PROVIDER_ERROR' &&
+      confNoRefresh.message.includes('refresh token'));
+    process.env.OUTLOOK_CLIENT_ID = 'dummy-outlook-client-id';
+    process.env.OUTLOOK_CLIENT_SECRET = 'dummy-outlook-client-secret';
+    let outlookTokenBody = null;
+    const outlookExchange = await integrationsMod.exchangeIntegrationCode(
+      outlook, 'code-3', 'https://api.example/api/integrations/outlook/callback', {
+        sleep: noSleep,
+        fetchImpl: async (url, init) => {
+          const u = String(url);
+          if (u.includes('login.microsoftonline.com')) {
+            outlookTokenBody = String(init.body);
+            return jsonRes(200, { access_token: 'out-access', refresh_token: 'out-refresh', expires_in: 3600 });
+          }
+          if (u.includes('graph.microsoft.com/v1.0/me')) {
+            return jsonRes(200, { displayName: 'Yash', mail: 'yash@acme.example', userPrincipalName: 'yash@acme.example' });
+          }
+          return jsonRes(404, {});
+        },
+      });
+    check('outlook connect: Mail.Read scope in token request, /me label, refresh kept',
+      decodeURIComponent(outlookTokenBody).includes('Mail.Read') &&
+      outlookExchange.accountLabel === 'yash@acme.example' &&
+      outlookExchange.refreshToken === 'out-refresh');
+  }
   // Integration options: defaults, normalize/validate, JQL builder,
   // calendar/notion mapping + fetch honouring options, Slack defaults.
   {
     const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    check('options defaults fully defaulted per provider (connect-only {})',
+    check('options defaults fully defaulted per provider',
       eq(integrationsMod.normalizeIntegrationOptions('jira'),
         { assignedToMeOnly: true, orderBy: 'sla', includeDone: false, projectFilter: '' }) &&
       eq(integrationsMod.normalizeIntegrationOptions('notion'),
@@ -809,7 +1093,10 @@ try {
         { includeReviews: true, includeChangesRequested: true, includeCi: true, includeAssigned: true, includeMentions: true }) &&
       eq(integrationsMod.normalizeIntegrationOptions('gitlab'),
         integrationsMod.normalizeIntegrationOptions('github')) &&
-      eq(integrationsMod.defaultIntegrationOptions('confluence'), {}));
+      eq(integrationsMod.defaultIntegrationOptions('confluence'),
+        { includeAssignedTasks: true, includeMentions: true, includeWatchedUpdates: true }) &&
+      eq(integrationsMod.defaultIntegrationOptions('outlook'),
+        { includeCalendar: true, includeFlaggedEmails: true, includeAllDay: true }));
     check('options normalize: unknown dropped, bad values fall back, tag/projectFilter cleaned',
       eq(integrationsMod.normalizeIntegrationOptions('jira',
         { assignedToMeOnly: 'yes', orderBy: 'bogus', nope: 1, projectFilter: '  ABC, DEF  ' }),
@@ -831,7 +1118,10 @@ try {
       integrationsMod.validateIntegrationOptions('slack', { defaultDate: 'next-week' }, {}).error.includes('defaultDate') &&
       integrationsMod.validateIntegrationOptions('slack', { defaultTag: 42 }, {}).error.includes('defaultTag') &&
       integrationsMod.validateIntegrationOptions('notion', 'nope', {}).error !== null &&
-      eq(integrationsMod.validateIntegrationOptions('outlook', { anything: 1 }, {}).options, {}));
+      integrationsMod.validateIntegrationOptions('outlook', { includeCalendar: 'yes' }, {}).error.includes('includeCalendar') &&
+      integrationsMod.validateIntegrationOptions('confluence', { includeMentions: 'yes' }, {}).error.includes('includeMentions') &&
+      eq(integrationsMod.validateIntegrationOptions('outlook', { anything: 1 }, {}).options,
+        { includeCalendar: true, includeFlaggedEmails: true, includeAllDay: true }));
     check('jira JQL: defaults reproduce original query exactly',
       integrationsMod.buildJiraJql() === integrationsMod.JIRA_JQL &&
       integrationsMod.JIRA_JQL ===
@@ -989,8 +1279,10 @@ try {
       mkRecord('u2', 'jira'),
       mkRecord('u3', 'jira', { needsReconnect: true }),
       mkRecord('u4', 'slack'),
+      mkRecord('u5', 'confluence'),
+      mkRecord('u6', 'outlook'),
     ];
-    const users = ['u1', 'u2', 'u3', 'u4'].map((id) => ({ id, timezone: 'Asia/Kolkata' }));
+    const users = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'].map((id) => ({ id, timezone: 'Asia/Kolkata' }));
     const logs = [];
     const summary = await syncMod.runScheduledSync({
       loadRecords: async () => records,
@@ -1006,13 +1298,13 @@ try {
         return { providerApiCalls: 2, imported: 3 };
       },
     });
-    check('scheduled sync: isolation, needs-reconnect skipped, counts',
-      summary.accounts === 2 && summary.ok === 1 && summary.failed === 1 &&
+    check('scheduled sync: isolation, needs-reconnect skipped, confluence/outlook included, counts',
+      summary.accounts === 4 && summary.ok === 3 && summary.failed === 1 &&
       summary.needsReconnect === 2 && summary.skipped === 2 &&
-      summary.providerApiCalls === 3 && summary.imported === 3,
+      summary.providerApiCalls === 7 && summary.imported === 9,
       JSON.stringify(summary));
     check('scheduled sync log has counts only (no user ids)',
-      logs.length === 1 && logs[0].includes('accounts=2') &&
+      logs.length === 1 && logs[0].includes('accounts=4') &&
       !logs[0].includes('u1') && !logs[0].includes('u2'), logs[0]);
     // Overlap: a second run while one is in flight is skipped.
     let release;
@@ -1616,7 +1908,7 @@ try {
     byProvider['google-calendar'].connected === false &&
     byProvider['google-calendar'].needsReconnect === false &&
     byProvider['google-calendar'].lastSyncApiCalls === null);
-  check('jira + notion configured + implemented; github configured via sign-in app fallback, gitlab not_configured; confluence/outlook connect-only',
+  check('jira + notion configured + implemented; github/confluence configured via fallback apps, gitlab/outlook not_configured but implemented',
     byProvider.jira.configured === true && byProvider.jira.implemented === true &&
     byProvider.notion.configured === true && byProvider.notion.implemented === true &&
     byProvider.notion.status === 'not_connected' &&
@@ -1625,9 +1917,13 @@ try {
     byProvider.github.status === 'not_connected' &&
     byProvider.github.missingEnv.length === 0 &&
     byProvider.gitlab.status === 'not_configured' && byProvider.gitlab.implemented === true &&
-    ['confluence', 'outlook'].every(
-      (id) => byProvider[id].status === 'not_configured' && byProvider[id].implemented === false,
-    ));
+    byProvider.confluence.configured === true &&
+    byProvider.confluence.implemented === true &&
+    byProvider.confluence.status === 'not_connected' &&
+    byProvider.confluence.missingEnv.length === 0 &&
+    byProvider.outlook.status === 'not_configured' &&
+    byProvider.outlook.implemented === true &&
+    byProvider.outlook.missingEnv.includes('OUTLOOK_CLIENT_ID'));
   check('slack configured (client pair + signing secret), not_connected, no sync',
     byProvider.slack.configured === true && byProvider.slack.status === 'not_connected' &&
     byProvider.slack.implemented === false && byProvider.slack.missingEnv.length === 0,
@@ -1641,8 +1937,10 @@ try {
       { rangeDays: 1, includeAllDay: true }) &&
     JSON.stringify(byProvider.slack.options) === JSON.stringify(
       { defaultTag: 'slack', defaultDate: 'today' }) &&
-    ['confluence', 'outlook'].every(
-      (id) => JSON.stringify(byProvider[id].options) === '{}') &&
+    JSON.stringify(byProvider.confluence.options) === JSON.stringify(
+      { includeAssignedTasks: true, includeMentions: true, includeWatchedUpdates: true }) &&
+    JSON.stringify(byProvider.outlook.options) === JSON.stringify(
+      { includeCalendar: true, includeFlaggedEmails: true, includeAllDay: true }) &&
     ['github', 'gitlab'].every(
       (id) => byProvider[id].options.includeReviews === true &&
         byProvider[id].options.includeMentions === true),
@@ -1703,6 +2001,27 @@ try {
   const notionSync = await call('POST', '/api/integrations/notion/sync', { token: tokenA, body: {} });
   check('notion sync before connect 409 NOT_CONNECTED',
     notionSync.status === 409 && notionSync.json.code === 'NOT_CONNECTED');
+  const confConnect = await call('POST', '/api/integrations/confluence/connect', { token: tokenA, body: {} });
+  const confUrl = new URL(confConnect.json.authUrl ?? 'http://invalid');
+  check('confluence connect reuses Jira Atlassian app, confluence callback + scopes',
+    confConnect.status === 200 && confUrl.host === 'auth.atlassian.com' &&
+    confUrl.searchParams.get('client_id') === 'dummy-jira-client-id' &&
+    confConnect.json.redirectUri === `${API_PUBLIC_URL}/api/integrations/confluence/callback` &&
+    (confUrl.searchParams.get('scope') ?? '').includes('search:confluence') &&
+    (confUrl.searchParams.get('scope') ?? '').includes('read:task:confluence') &&
+    (confUrl.searchParams.get('scope') ?? '').includes('offline_access'),
+    JSON.stringify(confConnect.json));
+  const confSync = await call('POST', '/api/integrations/confluence/sync', { token: tokenA, body: {} });
+  check('confluence sync before connect 409 NOT_CONNECTED (not 501)',
+    confSync.status === 409 && confSync.json.code === 'NOT_CONNECTED',
+    JSON.stringify(confSync.json));
+  const outlookConnect = await call('POST', '/api/integrations/outlook/connect', { token: tokenA, body: {} });
+  const outlookSync = await call('POST', '/api/integrations/outlook/sync', { token: tokenA, body: {} });
+  check('outlook connect/sync without env 503 NOT_CONFIGURED + missingEnv',
+    outlookConnect.status === 503 && outlookConnect.json.code === 'NOT_CONFIGURED' &&
+    outlookConnect.json.missingEnv.includes('OUTLOOK_CLIENT_ID') &&
+    outlookSync.status === 503 && outlookSync.json.code === 'NOT_CONFIGURED',
+    JSON.stringify([outlookConnect.json, outlookSync.json]));
   const notionDbs = await call('GET', '/api/integrations/notion/databases', { token: tokenA });
   check('notion databases before connect 409 NOT_CONNECTED',
     notionDbs.status === 409 && notionDbs.json.code === 'NOT_CONNECTED');
@@ -1726,7 +2045,7 @@ try {
     disconnect.status === 200 && disconnect.json.ok === true &&
     disconnect.json.integration.connected === false);
   // Integration options PUT: persist before connect, partial merge,
-  // normalization, invalid handling, connect-only no-op, kept on disconnect.
+  // normalization, invalid handling, kept on disconnect.
   const optNoAuth = await call('PUT', '/api/integrations/jira/options',
     { body: { options: { includeDone: true } } });
   check('options PUT without token 401', optNoAuth.status === 401);
@@ -1793,6 +2112,19 @@ try {
     gitlabOptBad.status === 400 && gitlabOptBad.json.code === 'INVALID_OPTIONS' &&
     unknownOpt.status === 404 && unknownOpt.json.code === 'UNKNOWN_PROVIDER',
     JSON.stringify([githubOpt.json, unknownOpt.json]));
+  const confOpt = await call('PUT', '/api/integrations/confluence/options',
+    { token: tokenA, body: { options: { includeWatchedUpdates: false } } });
+  const outlookOpt = await call('PUT', '/api/integrations/outlook/options',
+    { token: tokenA, body: { options: { includeAllDay: false, nope: 1 } } });
+  const outlookOptBad = await call('PUT', '/api/integrations/outlook/options',
+    { token: tokenA, body: { options: { includeFlaggedEmails: 'yes' } } });
+  check('options PUT confluence/outlook toggles stored; bad boolean 400',
+    confOpt.status === 200 && confOpt.json.options.includeWatchedUpdates === false &&
+    confOpt.json.options.includeAssignedTasks === true &&
+    outlookOpt.json.options.includeAllDay === false &&
+    outlookOpt.json.options.includeCalendar === true &&
+    outlookOptBad.status === 400 && outlookOptBad.json.code === 'INVALID_OPTIONS',
+    JSON.stringify([confOpt.json, outlookOpt.json, outlookOptBad.json]));
   const jiraDisconnect = await call('DELETE', '/api/integrations/jira', { token: tokenA });
   const intListOpt = await call('GET', '/api/integrations', { token: tokenA });
   const byProviderOpt = Object.fromEntries(
@@ -1802,7 +2134,9 @@ try {
     byProviderOpt.jira.options.projectFilter === 'ABC, DEF' &&
     byProviderOpt.slack.options.defaultTag === 'my-tag' &&
     byProviderOpt['google-calendar'].options.rangeDays === 7 &&
-    byProviderOpt.notion.options.includeUndated === true,
+    byProviderOpt.notion.options.includeUndated === true &&
+    byProviderOpt.confluence.options.includeWatchedUpdates === false &&
+    byProviderOpt.outlook.options.includeAllDay === false,
     JSON.stringify(intListOpt.json.integrations.map((i) => [i.provider, i.options])));
   const intBadState = await call('GET', '/api/integrations/jira/callback?code=x&state=tampered.state', { redirect: 'manual' });
   check('integration callback invalid state 400 branded HTML page',

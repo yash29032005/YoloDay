@@ -14,7 +14,7 @@ import { fail, isPlainObject } from '../utils/http';
 
 const router = Router();
 
-// --- Sync integrations (Calendar / Jira / Notion / GitHub / GitLab sync; Slack slash command; Confluence, Outlook connect-only) ---
+// --- Sync integrations (Calendar / Jira / Notion / GitHub / GitLab / Confluence / Outlook sync; Slack slash command only) ---
 // See integrations.ts for the framework, encryption and provider registry,
 // README for per-provider app creation + redirect URIs.
 
@@ -48,7 +48,7 @@ function integrationStatus(
     // actionable state (prompt the user to reconnect).
     connected: Boolean(record) || Boolean(slackLink),
     needsReconnect,
-    /** Sync imports tasks (Calendar, Jira, Notion, GitHub, GitLab). */
+    /** Sync imports tasks (all providers except Slack). */
     implemented: provider.syncImplemented,
     syncImplemented: provider.syncImplemented,
     status: needsReconnect
@@ -234,7 +234,7 @@ router.delete(
 /**
  * PUT /api/integrations/:provider/options — partial merge, unknown keys
  * dropped, bad value is 400 INVALID_OPTIONS. Persisted even when not
- * connected, kept on disconnect; connect-only providers are a {} no-op.
+ * connected, kept on disconnect; providers without options are a {} no-op.
  */
 router.put(
   '/api/integrations/:provider/options',

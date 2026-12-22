@@ -83,6 +83,14 @@ export function IntegrationOptionsView({ def, entry, integrations, optionsBusy,
     serverValue: string) => Promise<void>;
 }) {
   const o: IntegrationOptions = entry?.options ?? {};
+  // Default-on toggles (GitHub/GitLab/Confluence/Outlook), one shared row.
+  const toggle = (label: string, field:
+    | 'includeReviews' | 'includeChangesRequested' | 'includeCi'
+    | 'includeAssigned' | 'includeMentions' | 'includeAssignedTasks'
+    | 'includeWatchedUpdates' | 'includeCalendar' | 'includeFlaggedEmails'
+    | 'includeAllDay') => (
+    <OptionToggle key={label} label={label} value={o[field] ?? true} disabled={optionsBusy === def.provider || integrations === null} onSave={(patch) => void saveIntegrationOptions(def.provider, patch)} patch={(v) => ({ [field]: v })} />
+  );
   let rows: ReactNode = null;
   if (def.provider === 'jira') {
     rows = (
@@ -115,9 +123,6 @@ export function IntegrationOptionsView({ def, entry, integrations, optionsBusy,
       </>
     );
   } else if (def.provider === 'github' || def.provider === 'gitlab') {
-    const toggle = (label: string, field: 'includeReviews' | 'includeChangesRequested' | 'includeCi' | 'includeAssigned' | 'includeMentions') => (
-      <OptionToggle key={label} label={label} value={o[field] ?? true} disabled={optionsBusy === def.provider || integrations === null} onSave={(patch) => void saveIntegrationOptions(def.provider, patch)} patch={(v) => ({ [field]: v })} />
-    );
     rows = (
       <>
         {toggle('Reviews', 'includeReviews')}
@@ -125,6 +130,22 @@ export function IntegrationOptionsView({ def, entry, integrations, optionsBusy,
         {toggle('CI & pipelines', 'includeCi')}
         {toggle('Assigned', 'includeAssigned')}
         {toggle('Mentions', 'includeMentions')}
+      </>
+    );
+  } else if (def.provider === 'confluence') {
+    rows = (
+      <>
+        {toggle('Assigned tasks', 'includeAssignedTasks')}
+        {toggle('Mentions', 'includeMentions')}
+        {toggle('Watched updates', 'includeWatchedUpdates')}
+      </>
+    );
+  } else if (def.provider === 'outlook') {
+    rows = (
+      <>
+        {toggle('Calendar', 'includeCalendar')}
+        {toggle('Flagged emails', 'includeFlaggedEmails')}
+        {toggle('All-day', 'includeAllDay')}
       </>
     );
   } else if (def.provider === 'slack') {

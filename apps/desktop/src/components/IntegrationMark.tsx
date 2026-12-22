@@ -11,10 +11,10 @@ export const INTEGRATION_DEFS: IntegrationDef[] = [
   { provider: 'jira', name: 'Jira', hint: 'Tickets assigned to you', sync: true },
   { provider: 'slack', name: 'Slack', hint: '/yoloday in Slack adds tasks', sync: false },
   { provider: 'notion', name: 'Notion', hint: 'Database pages with a due date', sync: true },
-  { provider: 'confluence', name: 'Confluence', hint: 'Connect-only for now', sync: false },
+  { provider: 'confluence', name: 'Confluence', hint: 'Tasks & mentions that need you', sync: true },
   { provider: 'github', name: 'GitHub', hint: 'PRs that need you', sync: true },
   { provider: 'gitlab', name: 'GitLab', hint: 'MRs that need you', sync: true },
-  { provider: 'outlook', name: 'Outlook', hint: 'Connect-only for now', sync: false },
+  { provider: 'outlook', name: 'Outlook', hint: 'Events & flagged emails', sync: true },
 ];
 
 export function IntegrationMark({ def, size = 42 }: { def: IntegrationDef; size?: number }) {

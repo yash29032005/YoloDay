@@ -83,6 +83,7 @@ export interface IntegrationOptions {
   includeUndated?: boolean;
   // google-calendar
   rangeDays?: 1 | 7;
+  // google-calendar + outlook
   includeAllDay?: boolean;
   // slack
   defaultTag?: string;
@@ -92,7 +93,14 @@ export interface IntegrationOptions {
   includeChangesRequested?: boolean;
   includeCi?: boolean;
   includeAssigned?: boolean;
+  // github + gitlab + confluence
   includeMentions?: boolean;
+  // confluence
+  includeAssignedTasks?: boolean;
+  includeWatchedUpdates?: boolean;
+  // outlook
+  includeCalendar?: boolean;
+  includeFlaggedEmails?: boolean;
 }
 
 

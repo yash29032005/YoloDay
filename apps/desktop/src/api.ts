@@ -169,6 +169,8 @@ const SOURCE_TAG_COLORS: Record<string, TagColor> = {
   webhook: 'orange',
   github: 'teal',
   gitlab: 'orange',
+  confluence: 'blue',
+  outlook: 'blue',
   'needs-you': 'red',
 };
 
@@ -691,6 +693,7 @@ export interface IntegrationOptions {
   includeUndated?: boolean;
   // Google Calendar
   rangeDays?: 1 | 7;
+  // Google Calendar + Outlook
   includeAllDay?: boolean;
   // Slack
   defaultTag?: string;
@@ -700,7 +703,14 @@ export interface IntegrationOptions {
   includeChangesRequested?: boolean;
   includeCi?: boolean;
   includeAssigned?: boolean;
+  // GitHub + GitLab + Confluence
   includeMentions?: boolean;
+  // Confluence
+  includeAssignedTasks?: boolean;
+  includeWatchedUpdates?: boolean;
+  // Outlook
+  includeCalendar?: boolean;
+  includeFlaggedEmails?: boolean;
 }
 
 export function defaultIntegrationOptions(provider: string): IntegrationOptions {
@@ -721,6 +731,18 @@ export function defaultIntegrationOptions(provider: string): IntegrationOptions 
         includeCi: true,
         includeAssigned: true,
         includeMentions: true,
+      };
+    case 'confluence':
+      return {
+        includeAssignedTasks: true,
+        includeMentions: true,
+        includeWatchedUpdates: true,
+      };
+    case 'outlook':
+      return {
+        includeCalendar: true,
+        includeFlaggedEmails: true,
+        includeAllDay: true,
       };
     default:
       return {};
@@ -751,6 +773,16 @@ export function normalizeIntegrationOptions(
   if (typeof o.includeCi === 'boolean') out.includeCi = o.includeCi;
   if (typeof o.includeAssigned === 'boolean') out.includeAssigned = o.includeAssigned;
   if (typeof o.includeMentions === 'boolean') out.includeMentions = o.includeMentions;
+  if (typeof o.includeAssignedTasks === 'boolean') {
+    out.includeAssignedTasks = o.includeAssignedTasks;
+  }
+  if (typeof o.includeWatchedUpdates === 'boolean') {
+    out.includeWatchedUpdates = o.includeWatchedUpdates;
+  }
+  if (typeof o.includeCalendar === 'boolean') out.includeCalendar = o.includeCalendar;
+  if (typeof o.includeFlaggedEmails === 'boolean') {
+    out.includeFlaggedEmails = o.includeFlaggedEmails;
+  }
   return out;
 }
 

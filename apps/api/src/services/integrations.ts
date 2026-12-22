@@ -28,20 +28,22 @@ export {
   validateIntegrationOptions,
 } from './integrationOptions';
 export type {
+  ConfluenceIntegrationOptions,
   DevIntegrationOptions,
   GoogleCalendarIntegrationOptions,
   IntegrationOptions,
   JiraIntegrationOptions,
   NotionIntegrationOptions,
+  OutlookIntegrationOptions,
   SlackIntegrationOptions,
 } from './integrationOptions';
 
 /**
  * Sync integrations framework. Google Calendar, Jira, Notion, GitHub,
- * GitLab: OAuth + sync as tasks (dev sync in devSync.ts). Slack: slash
- * command only (slack.ts). Confluence/Outlook: connect-only, sync is 501.
- * Missing env: not_configured / 503. Tokens AES-256-GCM encrypted;
- * connect fails closed without the key.
+ * GitLab, Confluence, Outlook: OAuth + sync as tasks (dev sync in
+ * devSync.ts, Confluence/Outlook in workSync.ts). Slack: slash command
+ * only (slack.ts), sync is 501. Missing env: not_configured / 503.
+ * Tokens AES-256-GCM encrypted; connect fails closed without the key.
  */
 
 export type IntegrationProviderId =
@@ -57,7 +59,7 @@ export type IntegrationProviderId =
 export interface IntegrationProvider {
   id: IntegrationProviderId;
   name: string;
-  /** True when sync imports tasks; false = connect-only for now. */
+  /** True when sync imports tasks; false = no sync (Slack). */
   syncImplemented: boolean;
   clientIdEnv: string;
   clientSecretEnv: string;
@@ -138,18 +140,31 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   {
     id: 'confluence',
     name: 'Confluence',
-    syncImplemented: false,
+    syncImplemented: true,
     clientIdEnv: 'CONFLUENCE_CLIENT_ID',
     clientSecretEnv: 'CONFLUENCE_CLIENT_SECRET',
+    // Reuse the Jira Atlassian OAuth app when no Confluence-specific
+    // pair is set: same app, but the Confluence scopes below must be
+    // added to that app's Permissions and the confluence callback URL
+    // to its Authorization settings (see README/.env.example).
+    clientIdFallbackEnv: 'JIRA_CLIENT_ID',
+    clientSecretFallbackEnv: 'JIRA_CLIENT_SECRET',
     authorizeUrl: 'https://auth.atlassian.com/authorize',
     tokenUrl: 'https://auth.atlassian.com/oauth/token',
     scopes: [
       'read:confluence-content.all',
       'read:confluence-space.summary',
+      // CQL mention/watcher search, current-user lookup, and the
+      // v2 inline-tasks API (workSync.ts).
+      'search:confluence',
+      'read:confluence-user',
+      'read:task:confluence',
+      'read:inlinetask:confluence',
       'offline_access',
     ],
     authorizeParams: { audience: 'api.atlassian.com', prompt: 'consent' },
     tokenStyle: 'json',
+    refreshTokenRequired: true,
   },
   {
     id: 'notion',
@@ -200,13 +215,18 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   {
     id: 'outlook',
     name: 'Outlook',
-    syncImplemented: false,
+    syncImplemented: true,
     clientIdEnv: 'OUTLOOK_CLIENT_ID',
     clientSecretEnv: 'OUTLOOK_CLIENT_SECRET',
     authorizeUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
     tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
-    scopes: ['offline_access', 'User.Read', 'Calendars.Read', 'Tasks.Read'],
+    // Mail.Read is for flagged follow-up emails only (workSync.ts);
+    // offline_access yields the refresh token.
+    scopes: ['offline_access', 'User.Read', 'Calendars.Read', 'Mail.Read'],
+    // Re-consent on reconnect so newly added scopes are granted.
+    authorizeParams: { prompt: 'consent' },
     tokenStyle: 'form',
+    refreshTokenRequired: true,
     tokenIncludesScope: true,
   },
 ];
@@ -758,20 +778,24 @@ export async function exchangeIntegrationCode(
     );
   }
   // Best-effort account label / site discovery; never fail connect on it
-  // except Jira, where the cloud id is required for every API call.
+  // except Jira/Confluence, where the cloud id is required for every
+  // API call.
   if (provider.id === 'google-calendar') {
-    tokens.accountLabel = await googleAccountLabel(tokens.accessToken).catch(() => null);
+    tokens.accountLabel = await googleAccountLabel(tokens.accessToken, opts).catch(() => null);
+  } else if (provider.id === 'outlook') {
+    tokens.accountLabel = await outlookAccountLabel(tokens.accessToken, opts).catch(() => null);
   } else if (provider.id === 'jira' || provider.id === 'confluence') {
-    const site = await atlassianSite(tokens.accessToken).catch(() => null);
+    const site = await atlassianSite(tokens.accessToken, provider.id, opts).catch(() => null);
     if (site) {
       tokens.cloudId = site.id;
       tokens.siteUrl = site.url;
       tokens.accountLabel = site.name;
-    } else if (provider.id === 'jira') {
+    } else {
       throw new IntegrationError(
         502,
         'PROVIDER_ERROR',
-        'Jira connected but no accessible Jira site was returned. Check the app permissions and site access.',
+        `${provider.name} connected but no accessible ${provider.name} site was returned. ` +
+          'Check the Atlassian app permissions (product scopes added) and site access.',
       );
     }
   } else if (provider.id === 'slack') {
@@ -790,7 +814,7 @@ export async function exchangeIntegrationCode(
       );
     }
   } else if (provider.id === 'github' || provider.id === 'gitlab') {
-    tokens.accountLabel = await devAccountLabel(provider.id, tokens.accessToken).catch(() => null);
+    tokens.accountLabel = await devAccountLabel(provider.id, tokens.accessToken, opts).catch(() => null);
   } else if (provider.id === 'notion') {
     tokens.accountLabel =
       typeof data.workspace_name === 'string' && data.workspace_name
@@ -803,8 +827,11 @@ export async function exchangeIntegrationCode(
   return tokens;
 }
 
-async function googleAccountLabel(accessToken: string): Promise<string | null> {
-  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+async function googleAccountLabel(
+  accessToken: string,
+  opts: ProviderCallOptions = {},
+): Promise<string | null> {
+  const res = await (opts.fetchImpl ?? fetch)('https://www.googleapis.com/oauth2/v3/userinfo', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) return null;
@@ -815,12 +842,13 @@ async function googleAccountLabel(accessToken: string): Promise<string | null> {
 async function devAccountLabel(
   providerId: 'github' | 'gitlab',
   accessToken: string,
+  opts: ProviderCallOptions = {},
 ): Promise<string | null> {
   const url =
     providerId === 'github'
       ? 'https://api.github.com/user'
       : `${gitlabBaseUrl()}/api/v4/user`;
-  const res = await fetch(url, {
+  const res = await (opts.fetchImpl ?? fetch)(url, {
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
   });
   if (!res.ok) return null;
@@ -829,17 +857,54 @@ async function devAccountLabel(
   return typeof login === 'string' && login ? `@${login}` : null;
 }
 
+async function outlookAccountLabel(
+  accessToken: string,
+  opts: ProviderCallOptions = {},
+): Promise<string | null> {
+  const res = await (opts.fetchImpl ?? fetch)(
+    'https://graph.microsoft.com/v1.0/me?$select=displayName,mail,userPrincipalName',
+    { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' } },
+  );
+  if (!res.ok) return null;
+  const info: any = await res.json().catch(() => ({}));
+  const label = info.mail ?? info.userPrincipalName ?? info.displayName;
+  return typeof label === 'string' && label.trim() ? label.trim().slice(0, 200) : null;
+}
+
+/**
+ * Site (cloud id) for a Jira/Confluence token. One Atlassian app can
+ * serve both products, so prefer the accessible resource whose granted
+ * scopes name this product; a resource list with no scopes at all
+ * falls back to the first site.
+ */
 async function atlassianSite(
   accessToken: string,
+  providerId: 'jira' | 'confluence',
+  opts: ProviderCallOptions = {},
 ): Promise<{ id: string; name: string; url: string } | null> {
-  const res = await fetch('https://api.atlassian.com/oauth/token/accessible-resources', {
-    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
-  });
+  const res = await (opts.fetchImpl ?? fetch)(
+    'https://api.atlassian.com/oauth/token/accessible-resources',
+    { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' } },
+  );
   if (!res.ok) return null;
   const sites: any = await res.json().catch(() => []);
-  const site = Array.isArray(sites) ? sites[0] : null;
+  if (!Array.isArray(sites) || !sites.length) return null;
+  const marker = providerId === 'jira' ? 'jira' : 'confluence';
+  const site =
+    sites.find(
+      (entry: any) =>
+        Array.isArray(entry?.scopes) &&
+        entry.scopes.some((scope: unknown) => String(scope).includes(marker)),
+    ) ??
+    (sites.some((entry: any) => Array.isArray(entry?.scopes) && entry.scopes.length)
+      ? null
+      : sites[0]);
   if (!site?.id) return null;
-  return { id: String(site.id), name: String(site.name ?? site.url ?? 'Jira'), url: String(site.url ?? '') };
+  return {
+    id: String(site.id),
+    name: String(site.name ?? site.url ?? providerId),
+    url: String(site.url ?? ''),
+  };
 }
 
 /**

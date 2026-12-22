@@ -35,6 +35,18 @@ export interface DevIntegrationOptions {
   includeMentions: boolean;
 }
 
+export interface ConfluenceIntegrationOptions {
+  includeAssignedTasks: boolean;
+  includeMentions: boolean;
+  includeWatchedUpdates: boolean;
+}
+
+export interface OutlookIntegrationOptions {
+  includeCalendar: boolean;
+  includeFlaggedEmails: boolean;
+  includeAllDay: boolean;
+}
+
 export interface SlackIntegrationOptions {
   /** Tag applied to /yoloday tasks (replaces the plain 'slack'
    * tag; explicit #tags in the command are added on top). */
@@ -49,6 +61,8 @@ export type IntegrationOptions =
   | GoogleCalendarIntegrationOptions
   | SlackIntegrationOptions
   | DevIntegrationOptions
+  | ConfluenceIntegrationOptions
+  | OutlookIntegrationOptions
   | Record<string, never>;
 
 export const PROJECT_FILTER_MAX = 200;
@@ -77,6 +91,18 @@ export function defaultIntegrationOptions(provider: string): IntegrationOptions 
         includeCi: true,
         includeAssigned: true,
         includeMentions: true,
+      };
+    case 'confluence':
+      return {
+        includeAssignedTasks: true,
+        includeMentions: true,
+        includeWatchedUpdates: true,
+      };
+    case 'outlook':
+      return {
+        includeCalendar: true,
+        includeFlaggedEmails: true,
+        includeAllDay: true,
       };
     default:
       return {};
@@ -135,23 +161,10 @@ function normalizeValue(
   value: unknown,
   fallback: unknown,
 ): unknown {
+  if ((BOOLEAN_KEYS[provider] ?? []).includes(key)) {
+    return boolOr(value, fallback as boolean);
+  }
   switch (`${provider}.${key}`) {
-    case 'jira.assignedToMeOnly':
-    case 'jira.includeDone':
-    case 'notion.includeUndated':
-    case 'notion.includeDone':
-    case 'google-calendar.includeAllDay':
-    case 'github.includeReviews':
-    case 'github.includeChangesRequested':
-    case 'github.includeCi':
-    case 'github.includeAssigned':
-    case 'github.includeMentions':
-    case 'gitlab.includeReviews':
-    case 'gitlab.includeChangesRequested':
-    case 'gitlab.includeCi':
-    case 'gitlab.includeAssigned':
-    case 'gitlab.includeMentions':
-      return boolOr(value, fallback as boolean);
     case 'jira.orderBy': {
       const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
       return v === 'sla' || v === 'due' || v === 'updated' ? v : fallback;
@@ -179,6 +192,8 @@ const BOOLEAN_KEYS: Record<string, string[]> = {
   'google-calendar': ['includeAllDay'],
   github: ['includeReviews', 'includeChangesRequested', 'includeCi', 'includeAssigned', 'includeMentions'],
   gitlab: ['includeReviews', 'includeChangesRequested', 'includeCi', 'includeAssigned', 'includeMentions'],
+  confluence: ['includeAssignedTasks', 'includeMentions', 'includeWatchedUpdates'],
+  outlook: ['includeCalendar', 'includeFlaggedEmails', 'includeAllDay'],
 };
 
 /**

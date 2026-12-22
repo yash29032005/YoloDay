@@ -10,7 +10,7 @@ import { Button, Chip, InfoButton, Section, Toggle } from '../components/primiti
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import type { IntegrationOptions, IntegrationState } from '../types';
 import { localeFor } from '../utils/date';
-import { CONNECT_ONLY_INTEGRATIONS, SYNCABLE_INTEGRATIONS, defaultIntegrationOptions } from '../utils/integrations';
+import { SYNCABLE_INTEGRATIONS, defaultIntegrationOptions } from '../utils/integrations';
 import { normalizeTagName } from '../utils/tasks';
 
 function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'optionsBusy' | 'jiraProjectFilterDraft' | 'setJiraProjectFilterDraft' | 'slackDefaultTagDraft' | 'setSlackDefaultTagDraft' | 'c' | 't' | 'styles' | 'saveIntegrationOptions' | 'done' | 'today'> & { item: IntegrationState }) {
@@ -59,6 +59,17 @@ function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'options
     };
     const save = (partial: IntegrationOptions) =>
       void saveIntegrationOptions(item, partial);
+    // Default-on toggles (GitHub/GitLab/Confluence/Outlook), one shared row.
+    const toggle = (
+      label: string,
+      field:
+        | 'includeReviews' | 'includeChangesRequested' | 'includeCi'
+        | 'includeAssigned' | 'includeMentions' | 'includeAssignedTasks'
+        | 'includeWatchedUpdates' | 'includeCalendar' | 'includeFlaggedEmails'
+        | 'includeAllDay',
+      last?: boolean,
+    ) => renderOptionToggle(label, o[field] ?? true, () =>
+      save({ [field]: !(o[field] ?? true) }), last);
     if (item.key === 'jira') {
       const saveProjectFilter = () => {
         const normalized = [
@@ -162,12 +173,6 @@ function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'options
       );
     }
     if (item.key === 'github' || item.key === 'gitlab') {
-      const toggle = (
-        label: string,
-        field: 'includeReviews' | 'includeChangesRequested' | 'includeCi' | 'includeAssigned' | 'includeMentions',
-        last?: boolean,
-      ) => renderOptionToggle(label, o[field] ?? true, () =>
-        save({ [field]: !(o[field] ?? true) }), last);
       return (
         <Section label={t.integrationOptions} styles={styles}>
           {toggle(t.reviews, 'includeReviews')}
@@ -175,6 +180,24 @@ function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'options
           {toggle(t.ciPipelines, 'includeCi')}
           {toggle(t.assigned, 'includeAssigned')}
           {toggle(t.mentions, 'includeMentions', true)}
+        </Section>
+      );
+    }
+    if (item.key === 'confluence') {
+      return (
+        <Section label={t.integrationOptions} styles={styles}>
+          {toggle(t.assignedTasks, 'includeAssignedTasks')}
+          {toggle(t.mentions, 'includeMentions')}
+          {toggle(t.watchedUpdates, 'includeWatchedUpdates', true)}
+        </Section>
+      );
+    }
+    if (item.key === 'outlook') {
+      return (
+        <Section label={t.integrationOptions} styles={styles}>
+          {toggle(t.calendar, 'includeCalendar')}
+          {toggle(t.flaggedEmails, 'includeFlaggedEmails')}
+          {toggle(t.calendarIncludeAllDay, 'includeAllDay', true)}
         </Section>
       );
     }
@@ -271,9 +294,6 @@ export function IntegrationDetailScreen(props: Pick<YoloDayApp, 'lang' | 'integr
           ? t.missingEnv.replace('{vars}', item.missingEnv.join(', '))
           : t.notConfigured,
       );
-    }
-    if (CONNECT_ONLY_INTEGRATIONS.has(item.key)) {
-      statusLines.push(t.connectOnlyNote);
     }
     if (item.key === 'slack') statusLines.push(t.slackDetailNote);
     return (

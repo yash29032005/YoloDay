@@ -12,10 +12,10 @@ export const INTEGRATION_DEFS: IntegrationDef[] = [
 ];
 
 
-/** Providers whose items actually sync; the rest are connect-only (Slack
- *  adds tasks via /yoloday instead of syncing). */
-export const SYNCABLE_INTEGRATIONS = new Set(['google-calendar', 'jira', 'notion', 'github', 'gitlab']);
-export const CONNECT_ONLY_INTEGRATIONS = new Set(['confluence', 'outlook']);
+/** Providers whose items sync; Slack adds tasks via /yoloday instead. */
+export const SYNCABLE_INTEGRATIONS = new Set([
+  'google-calendar', 'jira', 'notion', 'confluence', 'github', 'gitlab', 'outlook',
+]);
 
 export function defaultIntegrationOptions(key: string): IntegrationOptions {
   switch (key) {
@@ -35,6 +35,18 @@ export function defaultIntegrationOptions(key: string): IntegrationOptions {
         includeCi: true,
         includeAssigned: true,
         includeMentions: true,
+      };
+    case 'confluence':
+      return {
+        includeAssignedTasks: true,
+        includeMentions: true,
+        includeWatchedUpdates: true,
+      };
+    case 'outlook':
+      return {
+        includeCalendar: true,
+        includeFlaggedEmails: true,
+        includeAllDay: true,
       };
     default:
       return {};
@@ -72,6 +84,20 @@ export function normalizeIntegrationOptions(key: string, raw: unknown): Integrat
     if (typeof obj.includeCi === 'boolean') options.includeCi = obj.includeCi;
     if (typeof obj.includeAssigned === 'boolean') options.includeAssigned = obj.includeAssigned;
     if (typeof obj.includeMentions === 'boolean') options.includeMentions = obj.includeMentions;
+  } else if (key === 'confluence') {
+    if (typeof obj.includeAssignedTasks === 'boolean') {
+      options.includeAssignedTasks = obj.includeAssignedTasks;
+    }
+    if (typeof obj.includeMentions === 'boolean') options.includeMentions = obj.includeMentions;
+    if (typeof obj.includeWatchedUpdates === 'boolean') {
+      options.includeWatchedUpdates = obj.includeWatchedUpdates;
+    }
+  } else if (key === 'outlook') {
+    if (typeof obj.includeCalendar === 'boolean') options.includeCalendar = obj.includeCalendar;
+    if (typeof obj.includeFlaggedEmails === 'boolean') {
+      options.includeFlaggedEmails = obj.includeFlaggedEmails;
+    }
+    if (typeof obj.includeAllDay === 'boolean') options.includeAllDay = obj.includeAllDay;
   }
   return options;
 }

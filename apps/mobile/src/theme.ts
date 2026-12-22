@@ -64,5 +64,7 @@ export const SOURCE_TAG_COLORS: Record<string, TagColorKey> = {
   webhook: 'orange',
   github: 'teal',
   gitlab: 'orange',
+  confluence: 'blue',
+  outlook: 'blue',
   'needs-you': 'red',
 };

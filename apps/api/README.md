@@ -1,8 +1,8 @@
 # YoloDay API
 
 Production auth / entitlement / payments / sync service, plus
-Google Calendar + Jira + Notion + GitHub + GitLab sync integrations
-(Slack slash command; Confluence/Outlook registered, connect-only).
+Google Calendar + Jira + Notion + GitHub + GitLab + Confluence +
+Outlook sync integrations (Slack slash command, no sync).
 Node + TypeScript + Express, no auth/payment SDK dependencies
 (JWT HS256, Brevo and Razorpay are plain HTTPS + HMAC via Node crypto).
 
@@ -45,9 +45,12 @@ Environment: see `.env.example` for the full list
 `INTEGRATION_ENCRYPTION_KEY` + per-provider integration client
 id/secret pairs — incl. optional `GITHUB_INTEGRATION_CLIENT_ID` /
 `GITHUB_INTEGRATION_CLIENT_SECRET` (unset = GitHub integration reuses
-the sign-in app), `GITLAB_CLIENT_ID` /
+the sign-in app), optional `CONFLUENCE_CLIENT_ID` /
+`CONFLUENCE_CLIENT_SECRET` (unset = Confluence reuses the Jira
+Atlassian app), `GITLAB_CLIENT_ID` /
 `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL` for
-self-managed GitLab) — optional `DATA_DIR`, `JIRA_SLA_FIELD_ID`,
+self-managed GitLab), `OUTLOOK_CLIENT_ID` / `OUTLOOK_CLIENT_SECRET`
+— optional `DATA_DIR`, `JIRA_SLA_FIELD_ID`,
 `SYNC_INTERVAL_MINUTES`, `REDIS_URL`).
 
 Dev zero-config: with no `BREVO_API_KEY` and `NODE_ENV != production`,
@@ -219,14 +222,12 @@ only comes back if a later task write reintroduces the name.
 
 ## Sync integrations
 
-Google Calendar, Jira, Notion, GitHub and GitLab sync are fully
-implemented (GitHub/GitLab: "needs you" items — see below).
-Slack is a multi-user slash-command integration (below).
-Confluence and Outlook are
-registered in the same framework with working OAuth connect
-(authorize → callback → AES-256-GCM-encrypted token storage), but
-their sync is not built yet: `POST .../sync` returns
-`501 NOT_IMPLEMENTED`. Nothing fakes success — a provider whose env
+Google Calendar, Jira, Notion, GitHub, GitLab, Confluence and
+Outlook sync are fully implemented (GitHub/GitLab/Confluence/
+Outlook flagged mail: "needs you" items — see below).
+Slack is a multi-user slash-command integration (below); its
+`POST .../sync` returns `501 NOT_IMPLEMENTED` by design.
+Nothing fakes success — a provider whose env
 is missing reports `not_configured`, and connect/sync return
 `503 NOT_CONFIGURED` with `missingEnv: [...]` naming exactly what to
 set.
@@ -237,10 +238,10 @@ set.
 | POST | `/api/integrations/:provider/connect` | Bearer | → `{ provider, authUrl, redirectUri, expiresInSeconds: 600 }`. Open `authUrl` in a browser. Missing provider env or `INTEGRATION_ENCRYPTION_KEY` → `503 NOT_CONFIGURED` + `missingEnv` (fail closed: tokens are never stored unencrypted). Unknown provider → `404 UNKNOWN_PROVIDER` + supported list. Aliases: `google`/`calendar`, `microsoft-outlook`. Notion entries also carry `notionDatabaseId`/`notionDatabaseName` (the database picked in Settings, null until picked). |
 | GET | `/api/integrations/:provider/callback` | signed `state` | Provider redirect target (register this URI — see below). Exchanges the code, stores tokens encrypted, returns a "Connected — you can close this tab" page (or an error page). State is HMAC-signed, binds account+provider, expires in 10 minutes. |
 | DELETE | `/api/integrations/:provider` | Bearer | Disconnect (deletes stored tokens; already-imported tasks stay; options are kept). Idempotent. |
-| PUT | `/api/integrations/:provider/options` | Bearer | `{ options: {...partial} }` → `{ ok, provider, options, integration }`. Partial merge; unknown keys dropped; bad boolean/enum/type → `400 INVALID_OPTIONS`. Works before connecting; connect-only providers accept a `{}` no-op; unknown provider → `404`. |
+| PUT | `/api/integrations/:provider/options` | Bearer | `{ options: {...partial} }` → `{ ok, provider, options, integration }`. Partial merge; unknown keys dropped; bad boolean/enum/type → `400 INVALID_OPTIONS`. Works before connecting; unknown provider → `404`. |
 | GET | `/api/integrations/notion/databases` | Bearer | Databases shared with the Notion connection → `{ databases: [{ id, name }], selectedDatabaseId, selectedDatabaseName }`. Not connected → `409 NOT_CONNECTED`. |
 | PUT | `/api/integrations/notion/database` | Bearer | `{ databaseId }` → stores the pick (verified against the live database list; name taken from Notion). Not shared → `409 NOTION_NOT_SHARED`. |
-| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/time/tags follow the source. → `{ ok, provider, imported, updated, skipped, removed, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` (`removed` = pruned imports, GitHub/GitLab — see below) and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
+| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/time/tags follow the source. → `{ ok, provider, imported, updated, skipped, removed, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` (`removed` = pruned imports, GitHub/GitLab/Confluence/Outlook — see below) and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; Slack → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
 
 **Per-user options.** Each status object carries `options`, always
 fully defaulted: Jira `{ assignedToMeOnly: true, orderBy:
@@ -251,9 +252,12 @@ false, includeDone: false }`, Google Calendar `{ rangeDays: 1|7 =
 by event day), Slack `{ defaultTag: "slack", defaultDate:
 "today"|"tomorrow" = "today" }`, GitHub and GitLab each
 `{ includeReviews: true, includeChangesRequested: true,
-includeCi: true, includeAssigned: true, includeMentions: true }`
+includeCi: true, includeAssigned: true, includeMentions: true }`,
+Confluence `{ includeAssignedTasks: true, includeMentions: true,
+includeWatchedUpdates: true }`, Outlook `{ includeCalendar: true,
+includeFlaggedEmails: true, includeAllDay: true }`
 (all booleans; turning one off drops that kind on the next sync —
-pruned like a resolved item), Confluence/Outlook `{}`.
+pruned like a resolved item).
 `PUT .../options` merges a partial object (strings trimmed/
 capped, `defaultTag` normalized like a task tag). Options live in
 their own `integrationOptions` collection /
@@ -274,13 +278,13 @@ Token storage: AES-256-GCM (`v1.<iv>.<tag>.<ciphertext>`) in the
 reconnect.
 
 **Sessions persist.** Google is connected with
-`access_type=offline` + `prompt=consent`, Jira with the
-`offline_access` scope, GitLab returns a refresh token (rotating
-on refresh), and Notion returns a refresh token in its token
-response (rotating on refresh) — all stored encrypted with the
-access token. A Google/Jira/GitLab connect that returns no
-refresh token fails loudly instead of storing a session that
-would die in ~1 hour; Notion is exempt because older public
+`access_type=offline` + `prompt=consent`, Jira/Confluence/Outlook
+with the `offline_access` scope, GitLab returns a refresh token
+(rotating on refresh), and Notion returns a refresh token in its
+token response (rotating on refresh) — all stored encrypted with
+the access token. A Google/Jira/GitLab/Confluence/Outlook connect
+that returns no refresh token fails loudly instead of storing a
+session that would die in ~1 hour; Notion is exempt because older public
 integrations may return only a long-lived access token. GitHub
 OAuth App tokens do not expire and have no refresh token: a
 `401` from GitHub on sync means the grant was revoked →
@@ -307,8 +311,9 @@ token. Failure rules:
   syncs so concurrent refreshes cannot rotate a grant away.
 
 **Hourly background sync.** Every connected Google Calendar, Jira,
-Notion, GitHub and GitLab account (Notion: once a database is
-picked) syncs automatically every `SYNC_INTERVAL_MINUTES`
+Notion, GitHub, GitLab, Confluence and Outlook account (Notion:
+once a database is picked) syncs automatically every
+`SYNC_INTERVAL_MINUTES`
 (default `60`; `0` disables; under 1 clamps to 1). The first run is
 ~5 minutes after boot (plus up to 60s jitter), then each interval
 with jitter; runs never overlap (a tick during a run is skipped),
@@ -346,6 +351,8 @@ the log/health summary):
 | Notion | 1 or 2 (1 query page; refresh only after a 401) | 11 (refresh + 10 pages of 100 pages) | ~1 call/user/hour ≈ 24/user/day. Database picker list is 1 search call, user-triggered only. |
 | GitHub | ~5 + up to 3 per open PR you authored (reviews + PR detail + check-runs; capped at 30 PRs) | ~103 (user + 4 searches × 3 pages + 30 PRs × 3) | No token refresh. Turning off `includeChangesRequested`/`includeCi` removes the per-PR calls. Search API has its own rate limit (30 req/min authenticated) — sequential hourly sync stays well under it. |
 | GitLab | ~5 + up to 2 per open MR you authored (reviewers + pipelines; capped at 30 MRs), +1 when the access token refreshes | ~193 (user + 4 lists × 3 pages + 30 MRs × 2 lists × 3 pages) | Access tokens last ~2h, so expect the refresh roughly every other hourly run. Turning off `includeChangesRequested`/`includeCi` removes the per-MR calls. |
+| Confluence | 4–5 (current user + 1 tasks page + 2 CQL searches, +1 refresh most hourly runs) | 9 (refresh + user + 3 task pages of 100 + 2 searches × 2 pages of 50) | Turning off a category removes its calls (assigned tasks also removes the current-user call). |
+| Outlook | 2–3 (calendarView + flagged messages, +1 refresh most hourly runs) | 7 (refresh + 4 calendar pages of 100 + 2 message pages of 50) | Turning off `includeCalendar`/`includeFlaggedEmails` removes that call. |
 
 Retries on transient failures add at most 2 extra calls per
 request. Connect-time calls (Google userinfo / Atlassian
@@ -428,20 +435,61 @@ cover the first 30 open MRs returned. Scope: `read_api`
 (read-only). Self-managed instances: set `GITLAB_BASE_URL` (see
 setup below) and every authorize/token/API URL derives from it.
 
-**Prune (GitHub/GitLab).** The imported set is authoritative for
-that source: on every successful sync, previously imported
-`github`/`gitlab` tasks whose item is no longer returned —
-review done, PR/MR merged or closed, changes addressed, CI/pipeline
-green, issue closed/unassigned, mention/to-do cleared, or the
-kind turned off in options — are **removed** (counted in
-`removed`), so needs-you tasks resolve themselves. Manual tasks
-and other sources are never pruned. Surviving imports keep
+**Confluence sync** imports, per options: `assigned` — incomplete
+inline tasks assigned to you (v2 tasks API, `status=incomplete` +
+`assigned-to=<your accountId>`; title = task text, date = due date
+or today, past due dates clamp to today; max 300); `mention` —
+pages/blog posts mentioning you, modified in the last 30 days
+(CQL `mention = currentUser()`, max 100); `watched` — pages/blog
+posts you watch, modified in the last 7 days (CQL
+`watcher = currentUser()`, max 100; a page both mentioned and
+watched appears once, as the mention). Assigned/mention tasks are
+`priority: "needs-you"`, `tags: ["confluence", "needs-you",
+<kind>]`; watched updates are FYI (`tags: ["confluence",
+"watched"]`, no priority). `source: "confluence"`, externalId
+`task:<id>` / `mention:<contentId>` / `watched:<contentId>`, `url`
+back to the page. The cloud id is required (recorded at connect
+from accessible-resources, preferring the confluence-scoped site
+when one Atlassian app serves Jira + Confluence); a connection
+without one syncs as `409 INTEGRATION_INCOMPLETE` — reconnect.
+Known limit: the v2 tasks API can return a null task body, in
+which case the title falls back to `Assigned Confluence task`
+(the page link still opens the real task).
+
+**Outlook sync** imports, per options: `calendar` — today's
+events from the default calendar (`GET /me/calendarView` over the
+user's timezone day, recurring expanded, cancelled/declined
+skipped; timed events carry their start `HH:mm` in the user's
+timezone, all-day events `time: null` and are skipped when
+`includeAllDay: false`; max 400) with `tags: ["outlook",
+"calendar"]`; `flagged` — emails flagged for follow-up
+(`flag/flagStatus eq 'flagged'`, drafts skipped; max 100) as
+`Flagged: <subject>` needs-you tasks (`tags: ["outlook",
+"needs-you", "flagged"]`, date = flag due date when set in the
+future, else today). `source: "outlook"`, `url` = the Graph
+`webLink`. Graph ids are long and share prefixes, so externalId
+is a stable hash (`event:<sha256…>` / `flagged:<sha256…>`) that
+fits the task model. Scopes: `offline_access`, `User.Read`
+(account label from Graph `/me` at connect), `Calendars.Read`,
+`Mail.Read` (flagged mail only — nothing else is read).
+
+**Prune (GitHub/GitLab/Confluence/Outlook).** The imported set is
+authoritative for that source: on every successful sync,
+previously imported tasks of that source whose item is no longer
+returned — review done, PR/MR merged or closed, changes
+addressed, CI/pipeline green, issue closed/unassigned,
+mention/to-do cleared, Confluence task completed/unassigned,
+mention/watched page aged out of its window, Outlook event
+deleted/declined/moved off today, email unflagged, or the kind
+turned off in options — are **removed** (counted in `removed`),
+so needs-you tasks resolve themselves. Manual tasks and other
+sources are never pruned. Surviving imports keep
 `id`/`done`/`createdAt`; title/date/tags/priority/url follow the
-source (date re-stamps to today, so an unresolved item stays on
-today). Any fetch failure throws before the merge, so a partial
-list never prunes real tasks; the previous set stays until a sync
-succeeds. Disconnecting deletes tokens but keeps already-imported
-tasks (they then stop updating/pruning).
+source (undated items re-stamp to today, so an unresolved item
+stays on today). Any fetch failure throws before the merge, so a
+partial list never prunes real tasks; the previous set stays
+until a sync succeeds. Disconnecting deletes tokens but keeps
+already-imported tasks (they then stop updating/pruning).
 
 ### Provider app creation (one-time, per provider)
 
@@ -453,15 +501,15 @@ Every redirect URI is `${API_PUBLIC_URL}/api/integrations/<provider>/callback`
 | Google Calendar | Google Cloud Console → enable **Google Calendar API** → OAuth consent screen (add scope `.../auth/calendar.readonly`) → Credentials → OAuth client (Web). Or reuse the sign-in client: add this redirect URI + calendar scope to it and leave the calendar env unset — the API falls back to `GOOGLE_CLIENT_ID/SECRET`. | `${API_PUBLIC_URL}/api/integrations/google-calendar/callback` | `GOOGLE_CALENDAR_CLIENT_ID/SECRET` (optional; fallback `GOOGLE_CLIENT_ID/SECRET`) |
 | Jira | developer.atlassian.com → Create → **OAuth 2.0 integration** → Permissions → Jira API: `read:jira-work`, `read:jira-user` → Authorization: callback URL. | `${API_PUBLIC_URL}/api/integrations/jira/callback` | `JIRA_CLIENT_ID/SECRET` (+ optional `JIRA_SLA_FIELD_ID`) |
 | Slack | See **Slack app setup** below. | `${API_PUBLIC_URL}/api/integrations/slack/callback` | `SLACK_CLIENT_ID/SECRET` + `SLACK_SIGNING_SECRET` |
-| Confluence | developer.atlassian.com → OAuth 2.0 integration → Permissions → Confluence API: `read:confluence-content.all`, `read:confluence-space.summary` → callback URL. | `${API_PUBLIC_URL}/api/integrations/confluence/callback` | `CONFLUENCE_CLIENT_ID/SECRET` |
+| Confluence | **Reuses the Jira Atlassian OAuth app by default** — leave the confluence env unset, but add the Confluence scopes + this callback URL to that app (see step-by-step below). Optional dedicated app: developer.atlassian.com → OAuth 2.0 integration. Scopes: `read:confluence-content.all`, `read:confluence-space.summary`, `search:confluence`, `read:confluence-user`, `read:task:confluence`, `read:inlinetask:confluence`, `offline_access`. | `${API_PUBLIC_URL}/api/integrations/confluence/callback` (add to the Jira app, or the dedicated app) | optional `CONFLUENCE_CLIENT_ID/SECRET` (fallback `JIRA_CLIENT_ID/SECRET`) |
 | Notion | notion.so/my-integrations → New integration, type **Public** → Capabilities: **Read content** → Redirect URI; OAuth client id/secret on its page. Users select which pages/databases to share during Connect, then pick one database in YoloDay Settings. | `${API_PUBLIC_URL}/api/integrations/notion/callback` | `NOTION_CLIENT_ID/SECRET` |
 | GitHub | **Reuses the sign-in OAuth app by default** — leave the integration env unset and connect runs through the sign-in callback (integration-marked state), so no second app/redirect URI. Optional dedicated app: github.com/settings/developers → New OAuth App. Scopes are requested at connect (`repo`, `notifications`, `read:user`), not set on the app. | sign-in app: `${API_PUBLIC_URL}/api/auth/github/callback` (already registered); dedicated app: `${API_PUBLIC_URL}/api/integrations/github/callback` | optional `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET` (fallback `GITHUB_CLIENT_ID/SECRET`) |
 | GitLab | gitlab.com → User settings → Applications → Add new application (self-managed: same screen on your instance, or Admin → Applications for an instance-wide app). Scope: `read_api` only; leave "Confidential" on. | `${API_PUBLIC_URL}/api/integrations/gitlab/callback` | `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL`, e.g. `https://gitlab.example.com`, for self-managed; unset = gitlab.com) |
-| Outlook | Azure App registration (portal.azure.com → Microsoft Entra ID → App registrations); Graph delegated `User.Read`, `Calendars.Read`, `Tasks.Read`, `offline_access`. | `${API_PUBLIC_URL}/api/integrations/outlook/callback` | `OUTLOOK_CLIENT_ID/SECRET` |
+| Outlook | Azure App registration (portal.azure.com → Microsoft Entra ID → App registrations → New registration, account types: any org directory + personal Microsoft accounts); Graph delegated `offline_access`, `User.Read`, `Calendars.Read`, `Mail.Read`. | `${API_PUBLIC_URL}/api/integrations/outlook/callback` | `OUTLOOK_CLIENT_ID/SECRET` |
 
 Plus `INTEGRATION_ENCRYPTION_KEY` for all of them.
 
-**GitHub + GitLab setup, step by step:**
+**GitHub + GitLab + Confluence + Outlook setup, step by step:**
 
 1. Set `API_PUBLIC_URL` (production API origin) and
    `INTEGRATION_ENCRYPTION_KEY` first — connect fails closed
@@ -486,11 +534,38 @@ Plus `INTEGRATION_ENCRYPTION_KEY` for all of them.
    `GITLAB_BASE_URL=https://<your-gitlab-host>` (https, no path);
    the redirect URI registered there is still
    `${API_PUBLIC_URL}/api/integrations/gitlab/callback`.
-4. Redeploy/restart the API, then in YoloDay Settings →
-   Integrations, GitHub/GitLab show Connect (not
-   `not_configured`); connect, approve, and Sync now — needs-you
-   items land as today tasks, and the hourly job keeps them
-   current after that.
+4. Confluence: reuse the Jira Atlassian app — in
+   developer.atlassian.com → your app → **Permissions**, add the
+   Confluence API scopes `read:confluence-content.all`,
+   `read:confluence-space.summary`, `search:confluence`,
+   `read:confluence-user`, `read:task:confluence`,
+   `read:inlinetask:confluence`; in **Authorization**, add the
+   callback URL
+   `${API_PUBLIC_URL}/api/integrations/confluence/callback`
+   alongside the Jira one; leave `CONFLUENCE_CLIENT_ID/SECRET`
+   unset (the API falls back to `JIRA_CLIENT_ID/SECRET`). A
+   dedicated Confluence app instead: create a second OAuth 2.0
+   integration with the same scopes + callback and set
+   `CONFLUENCE_CLIENT_ID` / `CONFLUENCE_CLIENT_SECRET`. Anyone who
+   connected Confluence before these scopes existed must
+   disconnect/reconnect to grant them.
+5. Outlook: portal.azure.com → **Microsoft Entra ID** → **App
+   registrations** → **New registration** → supported account
+   types "any organizational directory + personal Microsoft
+   accounts", Redirect URI (Web)
+   `${API_PUBLIC_URL}/api/integrations/outlook/callback` →
+   **Certificates & secrets** → new client secret (copy the
+   **value**, shown once) → **API permissions** → Microsoft Graph
+   → Delegated: `offline_access`, `User.Read`, `Calendars.Read`,
+   `Mail.Read` → set `OUTLOOK_CLIENT_ID` (Application/client ID)
+   and `OUTLOOK_CLIENT_SECRET` (secret value). Work/school
+   tenants may require an admin to grant consent (especially
+   `Mail.Read`) before users can connect.
+6. Redeploy/restart the API, then in YoloDay Settings →
+   Integrations, GitHub/GitLab/Confluence/Outlook show Connect
+   (not `not_configured`); connect, approve, and Sync now —
+   needs-you items land as today tasks, and the hourly job keeps
+   them current after that.
 
 ### Slack app setup (multi-user `/yoloday`)
 

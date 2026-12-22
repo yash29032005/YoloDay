@@ -14,11 +14,14 @@ import {
 } from './integrations';
 import { cacheDel, cacheGet, cacheSet, integrationCacheKey } from './redisCache';
 import { fetchGitHubTasks, fetchGitLabTasks } from './devSync';
+import { fetchConfluenceTasks, fetchOutlookTasks } from './workSync';
 import {
+  ConfluenceIntegrationOptions,
   DevIntegrationOptions,
   GoogleCalendarIntegrationOptions,
   JiraIntegrationOptions,
   NotionIntegrationOptions,
+  OutlookIntegrationOptions,
   optionsForUser,
 } from './integrationOptions';
 import {
@@ -223,40 +226,63 @@ export async function syncIntegration(input: {
     const optionRecords = await loadIntegrationOptions().catch(() => []);
     const options = optionsForUser(optionRecords, user.id, provider.id);
     const todayKey = todayInTimezone(user.timezone);
-    const fetchImported = (accessToken: string, cloudId?: string | null) =>
-      provider.id === 'github'
-        ? fetchGitHubTasks(accessToken, todayKey, {
+    const fetchImported = (
+      accessToken: string,
+      cloudId?: string | null,
+      siteUrl?: string | null,
+    ): Promise<Task[]> => {
+      switch (provider.id) {
+        case 'github':
+          return fetchGitHubTasks(accessToken, todayKey, {
             counter,
             options: options as DevIntegrationOptions,
-          })
-        : provider.id === 'gitlab'
-          ? fetchGitLabTasks(accessToken, todayKey, {
-              counter,
-              options: options as DevIntegrationOptions,
-            })
-          : provider.id === 'google-calendar'
-        ? fetchGoogleCalendarTasks(accessToken, user.timezone, {
+          });
+        case 'gitlab':
+          return fetchGitLabTasks(accessToken, todayKey, {
+            counter,
+            options: options as DevIntegrationOptions,
+          });
+        case 'google-calendar':
+          return fetchGoogleCalendarTasks(accessToken, user.timezone, {
             counter,
             options: options as GoogleCalendarIntegrationOptions,
-          })
-        : provider.id === 'notion'
-          ? fetchNotionTasks(accessToken, record.notionDatabaseId, {
-              counter,
-              options: options as NotionIntegrationOptions,
-              today: todayInTimezone(user.timezone),
-              timezone: user.timezone,
-            })
-          : fetchJiraTasks(accessToken, cloudId, user.timezone, {
-              counter,
-              options: options as JiraIntegrationOptions,
-            });
+          });
+        case 'notion':
+          return fetchNotionTasks(accessToken, record.notionDatabaseId, {
+            counter,
+            options: options as NotionIntegrationOptions,
+            today: todayKey,
+            timezone: user.timezone,
+          });
+        case 'confluence':
+          return fetchConfluenceTasks(accessToken, cloudId, todayKey, {
+            counter,
+            options: options as ConfluenceIntegrationOptions,
+            siteUrl,
+          });
+        case 'outlook':
+          return fetchOutlookTasks(accessToken, user.timezone, {
+            counter,
+            options: options as OutlookIntegrationOptions,
+          });
+        default:
+          return fetchJiraTasks(accessToken, cloudId, user.timezone, {
+            counter,
+            options: options as JiraIntegrationOptions,
+          });
+      }
+    };
 
     let imported: Task[];
     try {
       let fresh = await ensureFreshTokens(provider, tokens, false, { counter });
       if (fresh.changed) await persistTokens(fresh.tokens);
       try {
-        imported = await fetchImported(fresh.tokens.accessToken, fresh.tokens.cloudId);
+        imported = await fetchImported(
+          fresh.tokens.accessToken,
+          fresh.tokens.cloudId,
+          fresh.tokens.siteUrl,
+        );
       } catch (err) {
         if (
           err instanceof IntegrationError &&
@@ -267,7 +293,11 @@ export async function syncIntegration(input: {
           // refresh and retry the fetch once.
           fresh = await ensureFreshTokens(provider, fresh.tokens, true, { counter });
           if (fresh.changed) await persistTokens(fresh.tokens);
-          imported = await fetchImported(fresh.tokens.accessToken, fresh.tokens.cloudId);
+          imported = await fetchImported(
+            fresh.tokens.accessToken,
+            fresh.tokens.cloudId,
+            fresh.tokens.siteUrl,
+          );
         } else {
           throw err;
         }
@@ -293,10 +323,15 @@ export async function syncIntegration(input: {
       today,
     );
     const { tasks, counts } = mergeImportedTasks(existing, imported, {
-      // Dev integrations: imported set is authoritative, resolved
-      // needs-you items are removed.
+      // Dev/work integrations: imported set is authoritative, so
+      // resolved items (and kinds turned off in options) are removed.
+      // A fetch failure throws above, before this merge, so a partial
+      // list never prunes.
       pruneSource:
-        provider.id === 'github' || provider.id === 'gitlab'
+        provider.id === 'github' ||
+        provider.id === 'gitlab' ||
+        provider.id === 'confluence' ||
+        provider.id === 'outlook'
           ? provider.id
           : undefined,
     });
