@@ -239,7 +239,8 @@ export function makeStyles(c: Palette) {
     monthDotSelected: { backgroundColor: c.onYellow },
     monthCount: { fontSize: TYPE.caption.fontSize, fontWeight: '700', color: c.yellow },
     empty: { fontSize: TYPE.footnote.fontSize, color: c.faint, paddingVertical: SPACING.md, paddingHorizontal: SPACING.md },
-    task: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, minHeight: MIN_TOUCH_TARGET, paddingVertical: SPACING.sm, paddingHorizontal: SPACING.md, marginHorizontal: -SPACING.md, borderRadius: RADII.sm, backgroundColor: c.card },
+    // Top-aligned: checkbox + edit sit on the title line, meta wraps below.
+    task: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.md, minHeight: MIN_TOUCH_TARGET, paddingVertical: SPACING.sm, paddingHorizontal: SPACING.md, marginHorizontal: -SPACING.md, borderRadius: RADII.sm, backgroundColor: c.card },
     taskDivider: { borderTopWidth: BORDER_WIDTH.hairline, borderTopColor: c.border },
     check: {
       width: 20,
@@ -356,6 +357,8 @@ export function makeStyles(c: Palette) {
     // Pencil affordance: 28 visual, caller hitSlop lifts it to 44.
     editBtn: {
       minWidth: 28, minHeight: 28, borderRadius: RADII.sm, flexShrink: 0, marginLeft: 'auto',
+      // Centre the 28pt target on the 19pt title line.
+      marginTop: -SPACING.xs,
       alignItems: 'center', justifyContent: 'center',
     },
     editBtnText: { fontSize: TYPE.small.fontSize, lineHeight: TYPE.small.lineHeight, color: c.faint },
