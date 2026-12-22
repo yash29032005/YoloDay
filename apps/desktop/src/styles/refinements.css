@@ -139,13 +139,36 @@
 .task-time:hover { filter: brightness(1.25); }
 .task-time-done { opacity: 0.55; }
 .cal-task .task-time { font-size: 10px; padding: 1px 5px; }
-.modal-time { display: inline-flex; align-items: center; gap: 10px; }
-.modal-row input[type='time'] {
-  padding: 8px 11px; color: var(--white); background: var(--black);
-  border: 1px solid var(--border); border-radius: 6px; outline: none;
-  color-scheme: dark; font-variant-numeric: tabular-nums;
+.time-picker { position: relative; display: inline-flex; align-items: center; gap: 10px; }
+.time-picker-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 10px; color: var(--white); background: var(--black);
+  border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+  font-size: 13px; font-variant-numeric: tabular-nums;
 }
-.modal-row input[type='time']:focus { border-color: var(--yellow); }
+.time-picker-btn:hover { border-color: var(--border-strong); }
+.time-picker-value { color: var(--yellow); font-weight: 600; }
+.time-picker-chevron { color: var(--muted); font-size: 12px; }
+.time-popover {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20;
+  display: flex; align-items: stretch; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.time-col {
+  display: flex; flex-direction: column; max-height: 180px; overflow-y: auto;
+  scrollbar-width: thin; scroll-snap-type: y proximity;
+}
+.time-col-item {
+  padding: 5px 12px; background: none; border: 0; border-radius: 5px;
+  color: var(--muted); cursor: pointer; font-size: 13px; text-align: center;
+  font-variant-numeric: tabular-nums; scroll-snap-align: center;
+}
+.time-col-item:hover { background: var(--hover); color: var(--white); }
+.time-col-item-on {
+  background: rgba(247, 215, 116, 0.16); color: var(--yellow); font-weight: 700;
+}
+.time-colon { align-self: center; color: var(--faint); font-weight: 600; }
 .modal-clear {
   background: none; border: 0; color: var(--muted); cursor: pointer;
   font-size: 13px; font-weight: 500; padding: 4px 2px;

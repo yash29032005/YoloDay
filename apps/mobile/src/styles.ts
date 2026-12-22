@@ -1,7 +1,7 @@
 import {
   StyleSheet,
 } from 'react-native';
-import { BORDER_WIDTH, COLOR, MIN_TOUCH_TARGET, RADII, SPACING, TAB_BAR, TOUCH_TARGET, TYPE } from './theme';
+import { BORDER_WIDTH, COLOR, MIN_TOUCH_TARGET, RADII, SPACING, TAB_BAR, TIME_PICKER, TOUCH_TARGET, TYPE } from './theme';
 import type { Palette } from './theme';
 
 export function makeStyles(c: Palette) {
@@ -287,6 +287,38 @@ export function makeStyles(c: Palette) {
     timeChipText: { fontSize: TYPE.caption.fontSize, fontWeight: '600', color: c.chipOnText },
     timeAllDayBtn: { justifyContent: 'center' },
     timeError: { fontSize: TYPE.small.fontSize, lineHeight: TYPE.small.lineHeight, fontWeight: '600', color: c.yellow },
+    // Time selector: tap the value, hour/minute/AM-PM wheels open inline.
+    timePicker: { gap: SPACING.sm },
+    timePickerBtn: {
+      flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+      backgroundColor: c.input, borderWidth: BORDER_WIDTH.hairline, borderColor: c.border,
+      borderRadius: RADII.md, minHeight: MIN_TOUCH_TARGET,
+      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
+    },
+    timePickerValue: { fontSize: TYPE.bodySmall.fontSize, fontWeight: '600', color: c.yellow },
+    timePickerPlaceholder: { fontSize: TYPE.bodySmall.fontSize, color: c.faint },
+    timePickerChevron: { fontSize: TYPE.body.fontSize, color: c.muted },
+    timeWheels: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+      backgroundColor: c.input, borderWidth: BORDER_WIDTH.hairline, borderColor: c.border,
+      borderRadius: RADII.md, paddingHorizontal: SPACING.xxxl,
+    },
+    timeWheelBand: {
+      position: 'absolute', left: SPACING.md, right: SPACING.md,
+      top: TIME_PICKER.itemHeight * ((TIME_PICKER.visibleRows - 1) / 2),
+      height: TIME_PICKER.itemHeight,
+      borderRadius: RADII.sm, backgroundColor: c.chipOnBg,
+    },
+    timeWheel: { flex: 1, height: TIME_PICKER.itemHeight * TIME_PICKER.visibleRows },
+    timeWheelContent: {
+      paddingVertical: TIME_PICKER.itemHeight * ((TIME_PICKER.visibleRows - 1) / 2),
+    },
+    timeWheelItem: {
+      height: TIME_PICKER.itemHeight, alignItems: 'center', justifyContent: 'center',
+    },
+    timeWheelText: { fontSize: TYPE.body.fontSize, color: c.muted },
+    timeWheelTextOn: { color: c.yellow, fontWeight: '700' },
+    timeWheelColon: { fontSize: TYPE.body.fontSize, fontWeight: '600', color: c.faint },
     // Detail modal scrolls on small screens / with the keyboard up.
     detailModalCard: { maxHeight: '94%', padding: SPACING.none },
     detailModalContent: { padding: SPACING.xxxl, gap: SPACING.lg },

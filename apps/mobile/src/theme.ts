@@ -109,6 +109,13 @@ export const TOUCH_TARGET = 48;
  */
 export const MIN_TOUCH_TARGET = 44;
 
+/** Inline time-selector wheels in the task edit sheet. */
+export const TIME_PICKER = {
+  itemHeight: 36,
+  visibleRows: 5,
+  minuteStep: 5,
+} as const;
+
 /** Motion durations for later steps; keep interactions in 150-300ms. */
 export const MOTION = { fast: 150, base: 220, slow: 300 } as const;
 

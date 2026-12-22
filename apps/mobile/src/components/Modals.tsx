@@ -22,6 +22,7 @@ import { addDaysKey, formatDayLabel, isDateKey } from '../utils/date';
 import { tagColorHex } from '../utils/tags';
 import { formatTaskTime, normalizeTagName } from '../utils/tasks';
 import { AppModal, Button, Toggle } from './primitives';
+import { TimePicker } from './TimePicker';
 
 
 /** Declarative bottom sheet: present/dismiss follows `visible`. */
@@ -89,7 +90,6 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
     setDetailTitle,
     detailDate,
     setDetailDate,
-    detailTimeDraft,
     setDetailTimeDraft,
     detailTags,
     setDetailTags,
@@ -178,45 +178,15 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
                 ? ` · ${t.allDay}`
                 : ''}
           </Text>
-          <View style={styles.addRow}>
-            <BottomSheetTextInput
-              keyboardAppearance="dark"
-              selectionColor={c.yellow}
-              cursorColor={c.yellow}
-              value={detailTimeDraft}
-              onChangeText={setDetailTimeDraft}
-              placeholder={t.timePlaceholder}
-              placeholderTextColor={c.faint}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              returnKeyType="done"
-              style={styles.modalInputFlex}
-            />
-            <Pressable
-              onPress={() => setDetailTimeDraft('')}
-              accessibilityRole="button"
-              accessibilityState={{ selected: parsedDetailTime === null }}
-              accessibilityLabel={t.allDay}
-              style={({ pressed }) => [
-                styles.chip,
-                styles.timeAllDayBtn,
-                parsedDetailTime === null && styles.chipOn,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  parsedDetailTime === null && styles.chipTextOn,
-                ]}
-              >
-                {t.allDay}
-              </Text>
-            </Pressable>
-          </View>
-          {parsedDetailTime === undefined ? (
-            <Text style={styles.timeError}>{t.enterValidTime}</Text>
-          ) : null}
+          <TimePicker
+            key={detailTask?.id ?? 'none'}
+            value={parsedDetailTime ?? null}
+            allDayLabel={t.allDay}
+            styles={styles}
+            onChange={(time) =>
+              setDetailTimeDraft(time ? formatTaskTime(time) : '')
+            }
+          />
           <Pressable
             onPress={() => setDetailDone((v) => !v)}
             accessibilityRole="checkbox"

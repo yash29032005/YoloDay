@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
-  TAG_COLORS, formatTaskTime, normalizeTagName, normalizeTags, parseTimeInput,
+  TAG_COLORS, normalizeTagName, normalizeTags, normalizeTaskTime,
   type TagDef, type Task,
 } from '../api';
 import { tagChipStyle, tagHex } from '../utils/tags';
 import { Button } from './Button';
 import { Modal } from './Modal';
+import { TimePicker } from './TimePicker';
 
 export function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
   task: Task;
@@ -16,9 +17,8 @@ export function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
 }) {
   const [title, setTitle] = useState(task.title);
   const [date, setDate] = useState(task.date);
-  // '' = all-day (saved as time: null); free text, parsed on save.
-  const [time, setTime] = useState(task.time ? formatTaskTime(task.time) : '');
-  const parsedTime = parseTimeInput(time);
+  // 'HH:mm', null = all-day; picked from the selector, never typed.
+  const [time, setTime] = useState<string | null>(normalizeTaskTime(task.time));
   const [done, setDone] = useState(task.done);
   const [tags, setTags] = useState<string[]>(task.tags);
   const [tagDraft, setTagDraft] = useState('');
@@ -45,19 +45,7 @@ export function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
       </label>
       <div className="modal-row">
         <span>Time</span>
-        <span className="modal-time">
-          {parsedTime === null && <span className="muted small">All day</span>}
-          <input type="text" value={time} aria-label="Task time"
-            placeholder="e.g. 6:00 PM" autoComplete="off"
-            onChange={(e) => setTime(e.target.value)} />
-          {parsedTime === undefined && (
-            <span className="muted small">Enter a time like 6:00 PM</span>
-          )}
-          {time && (
-            <Button type="button" className="modal-clear"
-              onClick={() => setTime('')}>Clear</Button>
-          )}
-        </span>
+        <TimePicker value={time} onChange={setTime} />
       </div>
       <label className="modal-row modal-check">
         <span>Done</span>
@@ -102,10 +90,10 @@ export function TaskDetailModal({ task, tagDefs, onClose, onSave, onDelete }: {
         <Button className="btn-danger" onClick={onDelete}>Delete</Button>
         <span className="modal-actions-right">
           <Button className="connect" onClick={onClose}>Cancel</Button>
-          <Button className="add-btn" disabled={!title.trim() || !date || parsedTime === undefined}
+          <Button className="add-btn" disabled={!title.trim() || !date}
             onClick={() => onSave({
               title: title.trim(), date, done,
-              time: parsedTime ?? null,
+              time,
               tags: normalizeTags([...tags, ...draftTags()]),
             })}>Save</Button>
         </span>
