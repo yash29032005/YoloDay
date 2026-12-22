@@ -2,8 +2,8 @@
   "expo": {
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#FFF8EC",
-        "foregroundImage": "./assets/icon.png"
+        "backgroundColor": "#0A0A0A",
+        "foregroundImage": "./assets/adaptive-icon.png"
       },
       "package": "com.yoloday.app"
     },
@@ -15,7 +15,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FFF8EC",
+          "backgroundColor": "#0A0A0A",
           "image": "./assets/icon.png",
           "imageWidth": 200,
           "resizeMode": "contain"
