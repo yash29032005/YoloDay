@@ -18,9 +18,10 @@ export interface Palette {
 }
 
 // Fixed black / light-black / light-yellow theme (mirrors packages/shared).
+// Yellow is the accent: primary actions, progress and selection only.
 export const COLORS: Palette = {
   bg: '#0A0A0A',
-  card: '#171717',
+  card: '#1C1C1C',
   input: '#101010',
   text: '#FFFFFF',
   muted: 'rgba(255,255,255,0.60)',
@@ -36,6 +37,68 @@ export const COLORS: Palette = {
   hover: 'rgba(255,255,255,0.055)',
   raised: '#262626',
 };
+
+/** Semantic aliases for new code; same values as COLORS. */
+export const COLOR = {
+  background: COLORS.bg,
+  surface: COLORS.card,
+  surfaceRaised: COLORS.raised,
+  input: COLORS.input,
+  text: COLORS.text,
+  textMuted: COLORS.muted,
+  textFaint: COLORS.faint,
+  border: COLORS.border,
+  accent: COLORS.yellow,
+  onAccent: COLORS.onYellow,
+  accentSoft: COLORS.chipOnBg,
+  success: '#30D158',
+  warning: '#FF9F0A',
+  neutralDot: 'rgba(255,255,255,0.35)',
+  scrim: 'rgba(0,0,0,0.72)',
+  transparent: 'transparent',
+} as const;
+
+export const SPACING = {
+  none: 0, xxs: 2, xs: 4, sm: 6, md: 8, lg: 10, xl: 12, xxl: 14,
+  xxxl: 16, gutter: 18, huge: 20, giant: 24, mega: 28, colossal: 32,
+} as const;
+
+export const RADII = {
+  xs: 4, sm: 6, md: 7, lg: 8, xl: 10, xxl: 12, pill: 999,
+} as const;
+
+/** Type scale: fontSize + matching lineHeight where text wraps. */
+export const TYPE = {
+  caption: { fontSize: 11, lineHeight: 14 },
+  small: { fontSize: 12, lineHeight: 16 },
+  footnote: { fontSize: 13, lineHeight: 18 },
+  bodySmall: { fontSize: 14, lineHeight: 20 },
+  body: { fontSize: 15, lineHeight: 21 },
+  bodyLarge: { fontSize: 16, lineHeight: 22 },
+  heading: { fontSize: 17, lineHeight: 22 },
+  titleSmall: { fontSize: 20, lineHeight: 25 },
+  title: { fontSize: 24, lineHeight: 29 },
+  titleLarge: { fontSize: 28, lineHeight: 33 },
+  display: { fontSize: 30, lineHeight: 35 },
+} as const;
+
+export const FONT_WEIGHT = {
+  regular: '400', medium: '500', semibold: '600', bold: '700', heavy: '800',
+} as const;
+
+export const BORDER_WIDTH = { hairline: 1, strong: 1.5, heavy: 2 } as const;
+
+/** Minimum comfortable touch target (Material / WCAG guidance). */
+export const TOUCH_TARGET = 48;
+
+/** Motion durations for later steps; keep interactions in 150-300ms. */
+export const MOTION = { fast: 150, base: 220, slow: 300 } as const;
+
+export const theme = {
+  color: COLOR, spacing: SPACING, radii: RADII, type: TYPE,
+  fontWeight: FONT_WEIGHT, borderWidth: BORDER_WIDTH,
+  touchTarget: TOUCH_TARGET, motion: MOTION,
+} as const;
 
 export type TagColorKey =
   | 'yellow' | 'green' | 'blue' | 'purple' | 'pink'

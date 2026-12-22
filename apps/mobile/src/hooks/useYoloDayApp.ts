@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   AppState,
-  BackHandler,
   Platform,
   Share,
   ToastAndroid,
@@ -1217,23 +1216,9 @@ export function useYoloDayApp() {
     integrationsRef.current = integrations;
   }, [integrations]);
 
-  // Leaving Settings closes any integration detail sub-screen.
-  useEffect(() => {
-    if (page !== 'settings') setIntegrationDetailKey(null);
-  }, [page]);
 
-  // Android hardware back returns from an integration detail to the grid,
-  // and from the Profile / lock-preview pages to Settings.
-  useEffect(() => {
-    if (!integrationDetailKey && page !== 'profile' && page !== 'lock' && page !== 'calendar') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (integrationDetailKey) setIntegrationDetailKey(null);
-      else if (page === 'calendar') setPage('today');
-      else setPage('settings');
-      return true;
-    });
-    return () => sub.remove();
-  }, [integrationDetailKey, page]);
+  // Android back / swipe-back are handled by React Navigation (App.tsx
+  // syncs the focused route back into `page` for the loaders below).
 
   // Fresh device list every time the Profile page opens.
   useEffect(() => {

@@ -10,7 +10,6 @@ import type { Lang } from '../i18n';
 // Language page.
 export function LanguageScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'setLang' | 'settings' | 't' | 'styles'>) {
   const {
-    setPage,
     lang,
     setLang,
     t,
@@ -18,12 +17,6 @@ export function LanguageScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'set
   } = props;
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.settingsHeader}>
-        <Pressable onPress={() => setPage('settings')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
-          <Text style={styles.backArrow}>←</Text>
-          <Text style={styles.settingsTitle}>{t.language}</Text>
-        </Pressable>
-      </View>
       <View style={styles.sectionCard}>
         {(['en', 'hi'] as Lang[]).map((id, i) => (
           <Pressable

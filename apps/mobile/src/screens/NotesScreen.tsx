@@ -10,7 +10,6 @@ import { formatShortDay } from '../utils/date';
 // Notes page.
 export function NotesScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 't' | 'styles' | 'openNoteEditor' | 'togglePinNote' | 'sortedNotes'>) {
   const {
-    setPage,
     lang,
     t,
     styles,
@@ -21,10 +20,7 @@ export function NotesScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 't' | '
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.settingsHeader}>
-        <Pressable onPress={() => setPage('today')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
-          <Text style={styles.backArrow}>←</Text>
-          <Text style={styles.settingsTitle}>{t.notes}</Text>
-        </Pressable>
+        <Text style={styles.settingsTitle}>{t.notes}</Text>
       </View>
 
       <View style={styles.notesSectionHeader}>

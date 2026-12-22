@@ -34,12 +34,6 @@ export function TagsScreen(props: Pick<YoloDayApp, 'setPage' | 'name' | 'tasks' 
   } = props;
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.settingsHeader}>
-        <Pressable onPress={() => setPage('today')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
-          <Text style={styles.backArrow}>←</Text>
-          <Text style={styles.settingsTitle}>{t.tags}</Text>
-        </Pressable>
-      </View>
       <View style={styles.notesSectionHeader}>
         <Text style={styles.sectionLabel}>{t.tags}</Text>
         <Pressable

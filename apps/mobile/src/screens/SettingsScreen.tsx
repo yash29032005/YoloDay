@@ -48,10 +48,7 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.settingsHeader}>
-        <Pressable onPress={() => setPage('today')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
-          <Text style={styles.backArrow}>←</Text>
-          <Text style={styles.settingsTitle}>{t.settings}</Text>
-        </Pressable>
+        <Text style={styles.settingsTitle}>{t.settings}</Text>
       </View>
 
       <Section label={t.profile} styles={styles}>
@@ -259,6 +256,7 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
       </Section>
 
       <Section label={t.appearance} styles={styles}>
+        <Row styles={styles} title={t.tags} chevron onPress={() => setPage('tags')} />
         <Row
           styles={styles}
           title={t.language}

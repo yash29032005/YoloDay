@@ -14,7 +14,6 @@ import { localeFor } from '../utils/date';
 // Profile page.
 export function ProfileScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'name' | 'settings' | 'nameDraft' | 'setNameDraft' | 'profileBusy' | 'devices' | 'devicesBusy' | 'devicesError' | 'user' | 'c' | 't' | 'styles' | 'logout' | 'saveName' | 'loadDevices' | 'deviceLabel' | 'isCurrentDevice' | 'disconnectDevice' | 'done'>) {
   const {
-    setPage,
     lang,
     name,
     nameDraft,
@@ -36,12 +35,6 @@ export function ProfileScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'name
   } = props;
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.settingsHeader}>
-        <Pressable onPress={() => setPage('settings')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
-          <Text style={styles.backArrow}>←</Text>
-          <Text style={styles.settingsTitle}>{t.profile}</Text>
-        </Pressable>
-      </View>
 
       <View style={styles.integrationHero}>
         <View style={styles.avatar}>

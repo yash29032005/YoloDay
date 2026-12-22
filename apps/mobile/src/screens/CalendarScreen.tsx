@@ -13,7 +13,6 @@ import { formatShortDay, localeFor, parseDateKey } from '../utils/date';
 // Calendar page.
 export function CalendarScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'selectedDate' | 'setSelectedDate' | 'todayKey' | 't' | 'styles' | 'shiftMonth' | 'done' | 'today' | 'visibleSelectedTasks' | 'visibleDone' | 'name' | 'tagDefs' | 'tagFilter' | 'setTagFilter' | 'c' | 'tagCounts' | 'filterTagNames' | 'tasks' | 'openDay' | 'matchesTagFilter'>) {
   const {
-    setPage,
     lang,
     selectedDate,
     setSelectedDate,
@@ -27,10 +26,7 @@ export function CalendarScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'sel
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.settingsHeader}>
-        <Pressable onPress={() => setPage('today')} hitSlop={10} style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
-          <Text style={styles.backArrow}>←</Text>
-          <Text style={styles.settingsTitle}>{t.calendar}</Text>
-        </Pressable>
+        <Text style={styles.settingsTitle}>{t.calendar}</Text>
       </View>
 
       <View style={styles.navRow}>

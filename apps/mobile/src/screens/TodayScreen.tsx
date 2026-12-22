@@ -50,36 +50,12 @@ export function TodayScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'settin
           <Text style={styles.wordmark}>YoloDay</Text>
           <View style={styles.headerActions}>
             <Pressable
-              onPress={() => setPage('calendar')}
-              style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
-              hitSlop={6}
-              accessibilityLabel={t.calendar}
-            >
-              <Text style={styles.notesBtnText}>{t.calendar}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setPage('notes')}
-              style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
-              hitSlop={6}
-              accessibilityLabel={t.notes}
-            >
-              <Text style={styles.notesBtnText}>{t.notes}</Text>
-            </Pressable>
-            <Pressable
               onPress={() => setPage('tags')}
               style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
               hitSlop={6}
               accessibilityLabel={t.tags}
             >
               <Text style={styles.notesBtnText}>{t.tags}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setPage('settings')}
-              style={({ pressed }) => [styles.gearBtn, pressed && styles.ghostPressed]}
-              hitSlop={6}
-              accessibilityLabel={t.settings}
-            >
-              <Text style={styles.gearIcon}>⚙</Text>
             </Pressable>
           </View>
         </View>

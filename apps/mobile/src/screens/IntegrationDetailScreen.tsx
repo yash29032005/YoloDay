@@ -256,7 +256,6 @@ export function IntegrationDetailScreen(props: Pick<YoloDayApp, 'lang' | 'integr
     slackLinkCode,
     setSlackLinkCode,
     notionDatabases,
-    setIntegrationDetailKey,
     c,
     t,
     styles,
@@ -305,18 +304,6 @@ export function IntegrationDetailScreen(props: Pick<YoloDayApp, 'lang' | 'integr
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.settingsHeader}>
-          <Pressable
-            onPress={() => setIntegrationDetailKey(null)}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={t.back}
-            style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}
-          >
-            <Text style={styles.backArrow}>←</Text>
-            <Text style={styles.integrationDetailBack}>{t.back}</Text>
-          </Pressable>
-        </View>
 
         <View style={styles.integrationHero}>
           <IntegrationBrandIcon providerKey={item.key} size={48} />

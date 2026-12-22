@@ -1,5 +1,4 @@
 import {
-  Pressable,
   Text,
   View,
 } from 'react-native';
@@ -10,7 +9,6 @@ import { formatTaskTime, orderedTaskTags, taskTagLabel } from '../utils/tasks';
 // Lock page.
 export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tagDefs' | 't' | 'styles' | 'todayTasks' | 'lockPreviewTasks' | 'lockPreviewHidden' | 'today' | 'previewPinnedNote'>) {
   const {
-    setPage,
     tagDefs,
     t,
     styles,
@@ -83,15 +81,6 @@ export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tag
         ) : null}
       </View>
       <Text style={styles.wallpaperBrand}>YoloDay</Text>
-      <Pressable
-        onPress={() => setPage('settings')}
-        accessibilityRole="button"
-        accessibilityLabel={t.back}
-        style={styles.backBtn}
-        hitSlop={8}
-      >
-        <Text style={styles.backBtnText}>{t.back}</Text>
-      </Pressable>
     </View>
   );
 }

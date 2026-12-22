@@ -1,7 +1,13 @@
 # YoloDay Mobile
 
-Expo SDK 58 / React Native app (Android-first). Single-screen app in
-`App.tsx`; the Android native bridge lives in `src/native.ts`.
+Expo SDK 58 / React Native app (Android-first). Bottom tabs
+(Today / Calendar / Notes / Settings), each with a native stack, live in
+`src/navigation/RootNavigator.tsx`; Tags, Profile, Language, lock preview,
+privacy/help and integration detail are under the Settings stack. Theme
+tokens (colour, type, spacing, radii) live in `src/theme.ts`. The Android
+native bridge lives in `src/native.ts`. Adding native libraries
+(navigation, gesture-handler, reanimated, haptics, bottom-sheet) requires
+an EAS rebuild + reinstall; JS-only changes reload via Metro.
 
 Tasks use the shared model `{id, title, done, date:'YYYY-MM-DD', tags,
 createdAt, source?, externalId?}` (legacy `box` tasks migrate to
