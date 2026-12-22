@@ -22,6 +22,8 @@ export interface Task {
   time: string | null;
   tags: string[];
   createdAt: number;
+  /** Epoch ms of last edit; mobile merges last-write-wins by it. */
+  updatedAt?: number;
   source?: string;
   externalId?: string;
   /** 'needs-you' (GitHub/GitLab) sorts first in day lists. */
@@ -62,6 +64,27 @@ export function normalizeTaskTime(raw: unknown): string | null {
   const hour = Number(match[1]);
   if (hour > 23) return null;
   return `${String(hour).padStart(2, '0')}:${match[2]}`;
+}
+
+/**
+ * Detail-editor time entry: '6', '6:30', '6.30', '6:30 PM', '18:00'
+ * (blank = all-day). Canonical 'HH:mm', null blank, undefined invalid.
+ * Text entry because WebKitGTK's native time picker is unreliable.
+ */
+export function parseTimeInput(raw: string): string | null | undefined {
+  const value = raw.trim().toUpperCase();
+  if (!value) return null;
+  const match = /^(\d{1,2})(?:[:.](\d{1,2}))?(?::[0-5]\d)?\s*([AP]M)?$/.exec(value);
+  if (!match) return undefined;
+  let hour = Number(match[1]);
+  const minute = match[2] ? Number(match[2]) : 0;
+  if (minute > 59) return undefined;
+  if (match[3]) {
+    if (hour < 1 || hour > 12) return undefined;
+    if (match[3] === 'PM' && hour !== 12) hour += 12;
+    if (match[3] === 'AM' && hour === 12) hour = 0;
+  } else if (hour > 23) return undefined;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
 /** "18:00" -> "6:00 PM"; all-day/invalid -> ''. */
@@ -457,6 +480,7 @@ export function normalizeTask(raw: unknown): Task | null {
     time: normalizeTaskTime(t.time),
     tags,
     createdAt,
+    ...(parseTimestamp(t.updatedAt) ? { updatedAt: parseTimestamp(t.updatedAt) } : {}),
     ...(typeof t.source === 'string' && t.source ? { source: t.source } : {}),
     ...(t.externalId != null && String(t.externalId) ? { externalId: String(t.externalId) } : {}),
     ...(t.priority === 'needs-you' ? { priority: 'needs-you' as const } : {}),

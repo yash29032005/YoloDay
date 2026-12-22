@@ -18,6 +18,8 @@ export interface Task {
   tags: string[];
   /** Epoch milliseconds. */
   createdAt: number;
+  /** Epoch ms of last client edit; mobile merges last-write-wins by it. */
+  updatedAt?: number;
   /** Import origin, e.g. 'google-calendar' | 'jira'. */
   source?: string;
   /** Id in the source system; (source, externalId) is the dedupe key. */
@@ -49,6 +51,13 @@ export function normalizeTime(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   return isTimeKey(trimmed) ? trimmed : null;
+}
+
+/** Epoch ms from a number-or-ISO stamp; 0 when absent/unparseable. */
+export function normalizeUpdatedAt(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.floor(raw);
+  if (typeof raw === 'string') return Date.parse(raw) || 0;
+  return 0;
 }
 
 /** Today's YYYY-MM-DD in an IANA timezone (falls back to UTC). */
@@ -189,6 +198,7 @@ export function normalizeTask(raw: unknown, today: string): Task | null {
     time: normalizeTime(t.time),
     tags,
     createdAt: normalizeCreatedAt(t.createdAt ?? t.created_at),
+    ...(normalizeUpdatedAt(t.updatedAt) ? { updatedAt: normalizeUpdatedAt(t.updatedAt) } : {}),
     ...(source ? { source } : {}),
     ...(externalId ? { externalId } : {}),
     ...(t.priority === 'needs-you' ? { priority: 'needs-you' as const } : {}),

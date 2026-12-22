@@ -10,12 +10,13 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { COLOR, MOTION } from '../theme';
 import type { Task } from '../types';
 import { tagColorHex } from '../utils/tags';
 import { formatTaskTime, orderedTaskTags, taskTagLabel } from '../utils/tasks';
+import { addDaysKey, dateKey, formatShortDay } from '../utils/date';
 import { IntegrationBrandIcon } from './IntegrationBrandIcon';
 
 const SWIPE_COMPLETE = 72;
@@ -49,7 +50,7 @@ function AnimatedCheck({ done, styles }: { done: boolean; styles: YoloDayApp['st
   }));
   const boxStyle = useAnimatedStyle(() => ({
     backgroundColor: progress.value > 0.5 ? COLOR.accent : COLOR.transparent,
-    borderColor: progress.value > 0.5 ? COLOR.accent : COLOR.textFaint,
+    borderColor: progress.value > 0.5 ? COLOR.accent : COLOR.textMuted,
   }));
   return (
     <Animated.View style={[styles.check, boxStyle]}>
@@ -69,9 +70,39 @@ function AnimatedCheck({ done, styles }: { done: boolean; styles: YoloDayApp['st
   );
 }
 
+type MetaIconKind = 'calendar' | 'clock' | 'tag';
+
+/** Tiny outline icon for the meta line (date / time / tag). */
+function MetaIcon({ kind, color }: { kind: MetaIconKind; color: string }) {
+  const common = {
+    fill: 'none', stroke: color, strokeWidth: 2,
+    strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const,
+  };
+  return (
+    <Svg width={12} height={12} viewBox="0 0 24 24">
+      {kind === 'calendar' ? (
+        <>
+          <Rect x={3} y={5} width={18} height={16} rx={2} {...common} />
+          <Path d="M3 10h18M8 3v4M16 3v4" {...common} />
+        </>
+      ) : kind === 'clock' ? (
+        <>
+          <Circle cx={12} cy={12} r={9} {...common} />
+          <Path d="M12 7v5l3 2" {...common} />
+        </>
+      ) : (
+        <>
+          <Path d="M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z" {...common} />
+          <Circle cx={7} cy={7} r={1.4} fill={color} stroke="none" />
+        </>
+      )}
+    </Svg>
+  );
+}
+
 export type TaskRowProps = Pick<
   YoloDayApp,
-  | 'name' | 'tagDefs' | 'tagFilter' | 'setTagFilter' | 't' | 'styles'
+  | 'name' | 'lang' | 'tagDefs' | 'tagFilter' | 'setTagFilter' | 't' | 'styles'
   | 'toggleTaskWithUndo' | 'deleteTaskWithUndo'
   | 'openDetail'
 > & {
@@ -86,7 +117,7 @@ export type TaskRowProps = Pick<
 // swipe left reveals delete, long-press drags (reorder or another day).
 export function TaskRow(props: TaskRowProps) {
   const {
-    tagDefs, tagFilter, setTagFilter, t, styles, toggleTaskWithUndo,
+    lang, tagDefs, tagFilter, setTagFilter, t, styles, toggleTaskWithUndo,
     deleteTaskWithUndo, openDetail,
     task, index, dragGesture, onLongPressFallback,
   } = props;
@@ -141,6 +172,13 @@ export function TaskRow(props: TaskRowProps) {
   }));
 
   const sourceKey = task.source ? SOURCE_ICON[task.source.toLowerCase()] : undefined;
+  const today = dateKey();
+  const dateLabel =
+    task.date === today ? t.today
+    : task.date === addDaysKey(today, 1) ? t.tomorrow
+    : task.date === addDaysKey(today, -1) ? t.yesterday
+    : formatShortDay(lang, task.date);
+  const metaDim = task.done ? COLOR.textFaint : undefined;
 
   const content = (
     <View style={styles.swipeWrap}>
@@ -192,11 +230,6 @@ export function TaskRow(props: TaskRowProps) {
           >
             <AnimatedCheck done={task.done} styles={styles} />
           </Pressable>
-          {sourceKey ? (
-            <View style={styles.sourceIcon} accessibilityLabel={task.source}>
-              <IntegrationBrandIcon providerKey={sourceKey} size={20} />
-            </View>
-          ) : null}
           <View style={styles.taskBody}>
             <View style={styles.taskTitleRow}>
               <View style={styles.taskTitleWrap}>
@@ -208,36 +241,44 @@ export function TaskRow(props: TaskRowProps) {
                 </Text>
                 <Animated.View style={[styles.strikeLine, strikeStyle]} pointerEvents="none" />
               </View>
+            </View>
+            <View style={styles.taskMetaRow}>
+              <View style={styles.taskMetaItem}>
+                <MetaIcon kind="calendar" color={metaDim ?? COLOR.success} />
+                <Text numberOfLines={1} style={[styles.taskMetaText, { color: metaDim ?? COLOR.success }]}>
+                  {dateLabel}
+                </Text>
+              </View>
               {task.time ? (
-                <View style={[styles.timeChip, task.done && styles.timeChipDone]}>
-                  <Text style={styles.timeChipText}>{formatTaskTime(task.time)}</Text>
+                <View style={styles.taskMetaItem}>
+                  <MetaIcon kind="clock" color={metaDim ?? COLOR.accent} />
+                  <Text numberOfLines={1} style={[styles.taskMetaText, { color: metaDim ?? COLOR.accent }]}>
+                    {formatTaskTime(task.time)}
+                  </Text>
                 </View>
               ) : null}
-              {task.tags.length > 0 ? (
-                <View style={styles.tagChipsRow}>
-                  {orderedTaskTags(task.tags).slice(0, 2).map((tag) => {
-                    const hex = tagColorHex(tag, tagDefs);
-                    return (
-                      <Pressable
-                        key={tag}
-                        onPress={() => setTagFilter(tag)}
-                        hitSlop={6}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: tagFilter === tag }}
-                        accessibilityLabel={t.filterByTag.replace('{name}', tag)}
-                        style={({ pressed }) => [
-                          styles.tagChip,
-                          { backgroundColor: `${hex}26`, borderColor: `${hex}59` },
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <View style={[styles.tagDot, { backgroundColor: hex }]} />
-                        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.tagChipText}>
-                          {taskTagLabel(tag)}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+              {orderedTaskTags(task.tags).slice(0, 2).map((tag) => {
+                const hex = metaDim ?? tagColorHex(tag, tagDefs);
+                return (
+                  <Pressable
+                    key={tag}
+                    onPress={() => setTagFilter(tag)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: tagFilter === tag }}
+                    accessibilityLabel={t.filterByTag.replace('{name}', tag)}
+                    style={({ pressed }) => [styles.taskMetaItem, pressed && styles.pressed]}
+                  >
+                    <MetaIcon kind="tag" color={hex} />
+                    <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.taskMetaText, { color: hex }]}>
+                      {taskTagLabel(tag)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {sourceKey ? (
+                <View style={styles.sourceIcon} accessibilityLabel={task.source}>
+                  <IntegrationBrandIcon providerKey={sourceKey} size={13} />
                 </View>
               ) : null}
             </View>

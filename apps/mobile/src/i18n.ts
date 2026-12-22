@@ -4,6 +4,8 @@ export type Lang = 'en' | 'hi';
 export const STRINGS = {
   en: {
     today: 'Today',
+    tomorrow: 'Tomorrow',
+    yesterday: 'Yesterday',
     addTask: 'Add a task…',
     add: 'Add',
     done: 'done',
@@ -300,6 +302,8 @@ export const STRINGS = {
   },
   hi: {
     today: 'आज',
+    tomorrow: 'कल',
+    yesterday: 'कल',
     addTask: 'कार्य जोड़ें…',
     add: 'जोड़ें',
     done: 'पूर्ण',

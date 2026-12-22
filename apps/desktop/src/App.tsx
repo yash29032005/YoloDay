@@ -1276,6 +1276,7 @@ export default function App() {
         time: null,
         tags: [],
         createdAt: Date.now(),
+        updatedAt: Date.now(),
       },
     ]);
   };
@@ -1288,13 +1289,13 @@ export default function App() {
   };
 
   const toggle = (id: string) =>
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done, updatedAt: Date.now() } : t)));
 
   const moveTask = (id: string, date: string) =>
-    setTasks((prev) => prev.map((t) => (t.id === id && t.date !== date ? { ...t, date } : t)));
+    setTasks((prev) => prev.map((t) => (t.id === id && t.date !== date ? { ...t, date, updatedAt: Date.now() } : t)));
 
   const updateTask = (id: string, patch: Partial<Task>) =>
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch, updatedAt: Date.now() } : t)));
 
   const deleteTask = (id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
@@ -1385,7 +1386,7 @@ export default function App() {
     setTasks((prev) =>
       prev.map((t) =>
         t.tags.includes(def.name)
-          ? { ...t, tags: normalizeTags(t.tags.map((tag) => (tag === def.name ? name : tag))) }
+          ? { ...t, tags: normalizeTags(t.tags.map((tag) => (tag === def.name ? name : tag))), updatedAt: now }
           : t,
       ),
     );
@@ -1408,7 +1409,7 @@ export default function App() {
     setTasks((prev) =>
       prev.map((t) =>
         t.tags.includes(def.name)
-          ? { ...t, tags: t.tags.filter((tag) => tag !== def.name) }
+          ? { ...t, tags: t.tags.filter((tag) => tag !== def.name), updatedAt: Date.now() }
           : t,
       ),
     );

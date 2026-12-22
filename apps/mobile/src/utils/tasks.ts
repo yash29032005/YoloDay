@@ -49,14 +49,14 @@ export function formatTaskTime(time: string): string {
 }
 
 /**
- * Detail-editor time entry: accepts '6', '6:30', '6:30 PM', '18:00'
+ * Detail-editor time entry: accepts '6', '6:30', '6.30', '6:30 PM', '18:00'
  * (blank = all-day). Returns the canonical 'HH:mm', null for blank, or
  * undefined when the text is not a time.
  */
 export function parseTimeInput(raw: string): string | null | undefined {
   const value = raw.trim().toUpperCase();
   if (!value) return null;
-  const match = /^(\d{1,2})(?::(\d{1,2}))?\s*([AP]M)?$/.exec(value);
+  const match = /^(\d{1,2})(?:[:.](\d{1,2}))?(?::[0-5]\d)?\s*([AP]M)?$/.exec(value);
   if (!match) return undefined;
   let hour = Number(match[1]);
   const minute = match[2] ? Number(match[2]) : 0;

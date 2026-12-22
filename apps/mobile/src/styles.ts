@@ -244,7 +244,7 @@ export function makeStyles(c: Palette) {
     check: {
       width: 20,
       height: 20,
-      borderRadius: RADII.sm,
+      borderRadius: RADII.pill,
       borderWidth: BORDER_WIDTH.strong,
       borderColor: c.faint,
       alignItems: 'center',
@@ -254,6 +254,10 @@ export function makeStyles(c: Palette) {
     checkOn: { backgroundColor: c.yellow, borderColor: c.yellow },
     tick: { fontSize: TYPE.caption.fontSize, fontWeight: '800', color: c.onYellow, lineHeight: 12 },
     taskBody: { flex: 1, minWidth: 0, gap: SPACING.xxs, borderRadius: RADII.sm },
+    // Second line under the title: date / time / tags, small + colored.
+    taskMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: SPACING.lg, minHeight: 16 },
+    taskMetaItem: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, flexShrink: 1, minWidth: 0 },
+    taskMetaText: { fontSize: TYPE.small.fontSize, lineHeight: TYPE.small.lineHeight, fontWeight: '500', flexShrink: 1 },
     // Title + tag chips on one line; title truncates before chips do.
     taskTitleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
     taskTitleWrap: { flexShrink: 1, minWidth: 48 },
