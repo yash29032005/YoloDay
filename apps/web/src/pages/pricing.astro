@@ -3,6 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import IntegrationBadges from '../components/IntegrationBadges.astro';
+import DownloadButtons from '../components/DownloadButtons.astro';
 
 // Build-time public config. PUBLIC_API_URL overrides the API default in
 // auth-client.ts. PUBLIC_RAZORPAY_KEY_ID is publishable only — never the
@@ -87,12 +88,18 @@ const features = [
           <img src="/duck.webp" alt="" class="mx-auto h-16 w-16 rounded-xl object-cover" />
           <h2 class="mt-5 text-xl font-semibold">Lifetime unlocked</h2>
           <p class="mt-2 text-sm opacity-70">
-            Sign in in the app with this account.
+            Download the app, sign in with this account.
           </p>
+          <div class="mt-5"><DownloadButtons /></div>
         </div>
 
         <p id="checkout-status" role="status" aria-live="polite" class="mt-4 hidden rounded-lg border border-white/10 bg-black p-4 text-sm leading-relaxed"></p>
       </div>
+    </section>
+
+    <section class="mx-auto mt-12 max-w-3xl text-center">
+      <p class="text-sm text-white/55">Already paid? Get the app.</p>
+      <div class="mt-4"><DownloadButtons /></div>
     </section>
   </main>
 

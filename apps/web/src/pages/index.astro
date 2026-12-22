@@ -3,6 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import IntegrationBadges from '../components/IntegrationBadges.astro';
+import DownloadButtons from '../components/DownloadButtons.astro';
 
 const tasks = [
   { title: 'Morning run', time: '6:30', tag: 'health', done: true },
@@ -27,7 +28,8 @@ const icons = ['Lock screen', 'Widget', 'Screensaver', 'Calendar', 'Notes', 'Tag
         <p class="rise rise-2 mx-auto mt-6 max-w-md text-lg leading-relaxed text-white/60">Today's tasks, always in view. Synced with your laptop.</p>
         <div class="rise rise-2 mt-9">
           <a href="/pricing" class="btn btn-primary px-8 py-4 text-base shadow-xl shadow-yellow/10">Get YoloDay — ₹99 once</a>
-          <p class="mt-4 text-[13px] tracking-wide text-white/45">Pay once · No subscription · Android + laptop</p>
+          <div class="mt-5"><DownloadButtons /></div>
+          <p class="mt-4 text-[13px] tracking-wide text-white/45">Pay once · No subscription · Android + Linux</p>
         </div>
 
         <div class="mockup-wrap relative mx-auto mt-16 max-w-4xl text-left sm:mt-24">
@@ -135,7 +137,8 @@ const icons = ['Lock screen', 'Widget', 'Screensaver', 'Calendar', 'Notes', 'Tag
             <li class="flex gap-2.5"><span class="text-yellow">✓</span>Calendar, tags, notes, sync</li>
           </ul>
           <a href="/pricing" class="btn btn-primary mt-10 px-8 py-4 text-base shadow-xl shadow-yellow/10">Unlock lifetime</a>
-          <p class="mt-4 text-[13px] text-white/45">Pay first · No trial</p>
+          <div class="mt-6"><DownloadButtons /></div>
+          <p class="mt-4 text-[13px] text-white/45">Pay first · No trial · Sign in in the app after paying</p>
         </div>
       </div>
     </section>
