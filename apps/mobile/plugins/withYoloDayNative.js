@@ -203,6 +203,30 @@ function withYoloDayNativeFiles(config) {
         await fs.promises.mkdir(path.dirname(destinationPath), { recursive: true });
         await fs.promises.copyFile(sourcePath, destinationPath);
       }
+      // Release builds run R8 (android.enableMinifyInReleaseBuilds=true in
+      // the SDK 58 template); dev builds do not. The native module is
+      // reached by reflection (@ReactMethod), the sync worker is
+      // instantiated by WorkManager by class name, and the widget/dream
+      // are manifest entry points — keep all YoloDay classes unobfuscated
+      // so a preview/production build cannot crash where dev worked.
+      const proguardPath = path.join(
+        config.modRequest.platformProjectRoot,
+        'app',
+        'proguard-rules.pro',
+      );
+      const keepRule = '-keep class com.yoloday.app.** { *; }';
+      let proguard = '';
+      try {
+        proguard = await fs.promises.readFile(proguardPath, 'utf8');
+      } catch (e) {
+        proguard = '';
+      }
+      if (!proguard.includes(keepRule)) {
+        await fs.promises.writeFile(
+          proguardPath,
+          `${proguard}\n# YoloDay native module/widget/dream/worker (reflection entry points)\n${keepRule}\n`,
+        );
+      }
       return config;
     },
   ]);

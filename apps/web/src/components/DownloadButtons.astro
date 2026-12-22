@@ -5,10 +5,10 @@ const { note = true } = Astro.props;
 
 <div class="flex flex-wrap items-center justify-center gap-3">
   <a href={`${base}/yoloday.apk`} class="btn btn-secondary px-6 py-3.5 text-sm">↓ Download for Android</a>
-  <a href={`${base}/yoloday-linux.AppImage`} class="btn btn-secondary px-6 py-3.5 text-sm">↓ Download for Linux</a>
+  <a href={`${base}/yoloday-linux.deb`} class="btn btn-secondary px-6 py-3.5 text-sm">↓ Download for Linux</a>
 </div>
 {note && (
   <p class="mt-3 text-[12px] text-white/40">
-    Android APK · Linux AppImage (<a href={`${base}/yoloday-linux.deb`} class="underline underline-offset-2 hover:text-white/70">.deb</a>) · Android may ask to allow install from your browser
+    Android APK · Linux .deb (<a href={`${base}/yoloday-linux.AppImage`} class="underline underline-offset-2 hover:text-white/70">AppImage</a>) · Android may ask to allow install from your browser
   </p>
 )}
