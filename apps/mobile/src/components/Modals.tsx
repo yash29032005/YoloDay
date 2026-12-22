@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -5,6 +7,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import {
+  BottomSheetBackdrop,
+  BottomSheetModal,
+  BottomSheetScrollView,
+  BottomSheetTextInput,
+  BottomSheetView,
+} from '@gorhom/bottom-sheet';
+import type { BottomSheetBackdropProps } from '@gorhom/bottom-sheet';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { TAG_COLORS, TAG_COLOR_KEYS } from '../theme';
 import { addDaysKey, formatDayLabel, isDateKey } from '../utils/date';
@@ -12,7 +22,64 @@ import { tagColorHex } from '../utils/tags';
 import { formatTaskTime, normalizeTagName } from '../utils/tasks';
 import { AppModal, Button, Toggle } from './primitives';
 
-export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'setDetailId' | 'detailTitle' | 'setDetailTitle' | 'detailDate' | 'setDetailDate' | 'detailTimeDraft' | 'setDetailTimeDraft' | 'detailTags' | 'setDetailTags' | 'tagDraft' | 'setTagDraft' | 'c' | 't' | 'styles' | 'toggleTask' | 'deleteTask' | 'addDetailTag' | 'saveDetail' | 'moveChips' | 'done' | 'detailTask' | 'parsedDetailTime' | 'filterTagNames'>) {
+
+/** Declarative bottom sheet: present/dismiss follows `visible`. */
+function Sheet({
+  visible,
+  onClose,
+  styles,
+  label,
+  scroll,
+  children,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  styles: YoloDayApp['styles'];
+  label: string;
+  scroll?: boolean;
+  children: ReactNode;
+}) {
+  const ref = useRef<BottomSheetModal>(null);
+  useEffect(() => {
+    if (visible) ref.current?.present();
+    else ref.current?.dismiss();
+  }, [visible]);
+  const renderBackdrop = (backdropProps: BottomSheetBackdropProps) => (
+    <BottomSheetBackdrop
+      {...backdropProps}
+      appearsOnIndex={0}
+      disappearsOnIndex={-1}
+      pressBehavior="close"
+    />
+  );
+  return (
+    <BottomSheetModal
+      ref={ref}
+      enableDynamicSizing
+      keyboardBehavior="interactive"
+      keyboardBlurBehavior="restore"
+      android_keyboardInputMode="adjustResize"
+      backdropComponent={renderBackdrop}
+      backgroundStyle={styles.sheetBackground}
+      handleIndicatorStyle={styles.sheetHandle}
+      onDismiss={onClose}
+      accessibilityLabel={label}
+    >
+      {scroll ? (
+        <BottomSheetScrollView
+          contentContainerStyle={styles.sheetContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {children}
+        </BottomSheetScrollView>
+      ) : (
+        <BottomSheetView style={styles.sheetContent}>{children}</BottomSheetView>
+      )}
+    </BottomSheetModal>
+  );
+}
+
+export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'setDetailId' | 'detailTitle' | 'setDetailTitle' | 'detailDate' | 'setDetailDate' | 'detailTimeDraft' | 'setDetailTimeDraft' | 'detailTags' | 'setDetailTags' | 'tagDraft' | 'setTagDraft' | 'c' | 't' | 'styles' | 'toggleTaskWithUndo' | 'deleteTaskWithUndo' | 'addDetailTag' | 'saveDetail' | 'moveChips' | 'done' | 'detailTask' | 'parsedDetailTime' | 'filterTagNames'>) {
   const {
     lang,
     tagDefs,
@@ -30,8 +97,8 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
     c,
     t,
     styles,
-    toggleTask,
-    deleteTask,
+    toggleTaskWithUndo,
+    deleteTaskWithUndo,
     addDetailTag,
     saveDetail,
     moveChips,
@@ -41,20 +108,15 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
   } = props;
   // Task detail: title, date, time, colored tags + suggestions.
   return (
-    <AppModal visible={detailTask !== undefined} onRequestClose={() => setDetailId(null)}>
-      <View style={styles.modalBackdrop}>
-        <Pressable
-          style={styles.modalBackdropTouch}
-          onPress={() => setDetailId(null)}
-          accessibilityLabel={t.cancel}
-        />
-        <View style={[styles.modalCard, styles.detailModalCard]}>
-          <ScrollView
-            contentContainerStyle={styles.detailModalContent}
-            keyboardShouldPersistTaps="handled"
-          >
-          <Text style={styles.modalTitle}>{t.editTask}</Text>
-          <TextInput
+    <Sheet
+      visible={detailTask !== undefined}
+      onClose={() => setDetailId(null)}
+      styles={styles}
+      label={t.editTask}
+      scroll
+    >
+          <Text style={styles.sheetTitle}>{t.editTask}</Text>
+          <BottomSheetTextInput
             keyboardAppearance="dark"
             selectionColor={c.yellow}
             cursorColor={c.yellow}
@@ -97,7 +159,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
                 : ''}
           </Text>
           <View style={styles.addRow}>
-            <TextInput
+            <BottomSheetTextInput
               keyboardAppearance="dark"
               selectionColor={c.yellow}
               cursorColor={c.yellow}
@@ -159,7 +221,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
             </View>
           ) : null}
           <View style={styles.addRow}>
-            <TextInput
+            <BottomSheetTextInput
               keyboardAppearance="dark"
               selectionColor={c.yellow}
               cursorColor={c.yellow}
@@ -217,7 +279,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
           ) : null}
           <View style={styles.modalBtnRow}>
             <Pressable
-              onPress={() => detailTask && toggleTask(detailTask.id)}
+              onPress={() => detailTask && toggleTaskWithUndo(detailTask.id)}
               style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
             >
               <Text style={styles.smallBtnText}>
@@ -225,7 +287,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
               </Text>
             </Pressable>
             <Pressable
-              onPress={() => detailTask && deleteTask(detailTask.id)}
+              onPress={() => detailTask && deleteTaskWithUndo(detailTask.id)}
               style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
             >
               <Text style={styles.deleteBtnText}>{t.deleteTask}</Text>
@@ -248,10 +310,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
               label={t.save}
             />
           </View>
-          </ScrollView>
-        </View>
-      </View>
-    </AppModal>
+    </Sheet>
   );
 }
 
@@ -267,15 +326,13 @@ export function MoveTaskModal(props: Pick<YoloDayApp, 'todayKey' | 'setMoveId' |
   } = props;
   // Long-press move sheet: explicit date pick (no drag).
   return (
-    <AppModal visible={moveTaskItem !== undefined} onRequestClose={() => setMoveId(null)}>
-      <View style={styles.modalBackdrop}>
-        <Pressable
-          style={styles.modalBackdropTouch}
-          onPress={() => setMoveId(null)}
-          accessibilityLabel={t.cancel}
-        />
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>{t.moveTask}</Text>
+    <Sheet
+      visible={moveTaskItem !== undefined}
+      onClose={() => setMoveId(null)}
+      styles={styles}
+      label={t.moveTask}
+    >
+          <Text style={styles.sheetTitle}>{t.moveTask}</Text>
           {moveTaskItem ? (
             <>
               <Text style={styles.moveTaskTitle} numberOfLines={2}>
@@ -308,9 +365,7 @@ export function MoveTaskModal(props: Pick<YoloDayApp, 'todayKey' | 'setMoveId' |
             textStyle={styles.secondaryBtnText}
             label={t.cancel}
           />
-        </View>
-      </View>
-    </AppModal>
+    </Sheet>
   );
 }
 

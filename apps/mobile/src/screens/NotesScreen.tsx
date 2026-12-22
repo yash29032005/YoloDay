@@ -1,26 +1,29 @@
-import {
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
+import { ChickEmptyState } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { formatShortDay } from '../utils/date';
 
-// Notes page.
-export function NotesScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 't' | 'styles' | 'openNoteEditor' | 'togglePinNote' | 'sortedNotes'>) {
-  const {
-    lang,
-    t,
-    styles,
-    openNoteEditor,
-    togglePinNote,
-    sortedNotes,
-  } = props;
+// Notes: pinned first (hook sorts), search, chick empty state.
+export function NotesScreen(
+  props: Pick<YoloDayApp, 'lang' | 't' | 'styles' | 'c' | 'openNoteEditor' | 'togglePinNote' | 'sortedNotes'>,
+) {
+  const { lang, t, styles, c, openNoteEditor, togglePinNote, sortedNotes } = props;
+  const [query, setQuery] = useState('');
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return sortedNotes;
+    return sortedNotes.filter(
+      (note) =>
+        note.title.toLowerCase().includes(q) || note.body.toLowerCase().includes(q),
+    );
+  }, [sortedNotes, query]);
+
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.settingsHeader}>
-        <Text style={styles.settingsTitle}>{t.notes}</Text>
+        <Text style={styles.settingsTitle} accessibilityRole="header">{t.notes}</Text>
       </View>
 
       <View style={styles.notesSectionHeader}>
@@ -28,19 +31,42 @@ export function NotesScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 't' | '
         <Pressable
           onPress={() => openNoteEditor()}
           hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t.addNote}
           style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, pressed && styles.pressed]}
         >
           <Text style={styles.smallBtnPrimaryText}>+ {t.addNote}</Text>
         </Pressable>
       </View>
+
+      {sortedNotes.length > 0 ? (
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t.searchNotes}
+          placeholderTextColor={c.faint}
+          selectionColor={c.yellow}
+          cursorColor={c.yellow}
+          returnKeyType="search"
+          accessibilityLabel={t.searchNotes}
+          style={styles.input}
+        />
+      ) : null}
+
       <View style={styles.dayCard}>
-        {sortedNotes.length === 0 ? (
-          <Text style={styles.empty}>{t.noNotes}</Text>
+        {shown.length === 0 ? (
+          <ChickEmptyState
+            styles={styles}
+            title={query.trim() ? t.nothing : t.noNotes}
+            sub={query.trim() ? undefined : t.nothingSub}
+          />
         ) : (
-          sortedNotes.map((note, index) => (
+          shown.map((note, index) => (
             <Pressable
               key={note.id}
               onPress={() => openNoteEditor(note)}
+              accessibilityRole="button"
+              accessibilityLabel={note.title.trim() || note.body.trim() || t.notes}
               style={({ pressed }) => [
                 styles.noteRow,
                 index > 0 && styles.taskDivider,
@@ -62,7 +88,7 @@ export function NotesScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 't' | '
               </View>
               <Pressable
                 onPress={() => togglePinNote(note)}
-                hitSlop={8}
+                hitSlop={10}
                 accessibilityRole="button"
                 accessibilityState={{ selected: note.pinned }}
                 accessibilityLabel={note.pinned ? t.unpin : t.pin}

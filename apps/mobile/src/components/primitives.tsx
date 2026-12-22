@@ -3,11 +3,20 @@ import type { ReactNode } from 'react';
 import {
   Animated,
   Easing,
+  Image,
   Modal,
   Pressable,
   Text,
   View,
 } from 'react-native';
+import Reanimated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { MOTION } from '../theme';
 import type { PressableProps, StyleProp, TextStyle, ViewStyle } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import type { Styles } from '../styles';
@@ -120,7 +129,7 @@ export function Toggle({
   );
 }
 
-/** Done/total bar; width animates smoothly whenever the count changes. */
+/** Done/total bar; springs to its new value (instant if reduce-motion). */
 export function ProgressBar({
   done,
   total,
@@ -135,17 +144,16 @@ export function ProgressBar({
   label: string;
 }) {
   const fraction = total > 0 ? done / total : 0;
-  const anim = useRef(new Animated.Value(fraction)).current;
+  const reduced = useReducedMotion();
+  const anim = useSharedValue(fraction);
   useEffect(() => {
-    const animation = Animated.timing(anim, {
-      toValue: fraction,
-      duration: 450,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [anim, fraction]);
+    anim.value = reduced
+      ? fraction
+      : withSpring(fraction, { damping: 24, stiffness: 180, mass: 0.8 });
+  }, [anim, fraction, reduced]);
+  const fillStyle = useAnimatedStyle(() => ({
+    width: `${Math.min(1, Math.max(0, anim.value)) * 100}%`,
+  }));
   return (
     <View
       style={[styles.progressTrack, small && styles.progressTrackSmall]}
@@ -153,17 +161,72 @@ export function ProgressBar({
       accessibilityLabel={label}
       accessibilityValue={{ min: 0, max: total, now: done }}
     >
-      <Animated.View
-        style={[
-          styles.progressFill,
-          {
-            width: anim.interpolate({
-              inputRange: [0, 1],
-              outputRange: ['0%', '100%'],
-            }),
-          },
-        ]}
-      />
+      <Reanimated.View style={[styles.progressFill, fillStyle]} />
+    </View>
+  );
+}
+
+/** Loading skeleton rows for task lists. */
+export function TaskSkeleton({ styles, label }: { styles: Styles; label: string }) {
+  const reduced = useReducedMotion();
+  const pulse = useSharedValue(0.45);
+  useEffect(() => {
+    if (reduced) return;
+    pulse.value = withTiming(1, { duration: 700 }, () => {
+      pulse.value = withTiming(0.45, { duration: 700 });
+    });
+  }, [pulse, reduced]);
+  const style = useAnimatedStyle(() => ({ opacity: pulse.value }));
+  return (
+    <Reanimated.View
+      style={style}
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+    >
+      {[0.72, 0.52, 0.62].map((w, i) => (
+        <View key={i} style={styles.skeletonRow}>
+          <View style={styles.skeletonCheck} />
+          <View style={[styles.skeletonLine, { width: `${w * 100}%` }]} />
+        </View>
+      ))}
+    </Reanimated.View>
+  );
+}
+
+/** Chick empty / all-done state. The mascot lives here and on the FAB. */
+export function ChickEmptyState({
+  styles,
+  title,
+  sub,
+  hop,
+}: {
+  styles: Styles;
+  title: string;
+  sub?: string;
+  hop?: boolean;
+}) {
+  const reduced = useReducedMotion();
+  const y = useSharedValue(0);
+  useEffect(() => {
+    if (!hop || reduced) return;
+    y.value = withSpring(-14, { damping: 8, stiffness: 320 }, () => {
+      y.value = withSpring(0, { damping: 10, stiffness: 260 });
+    });
+  }, [hop, reduced, y]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
+  return (
+    <View style={styles.emptyState} accessibilityLabel={sub ? `${title} ${sub}` : title}>
+      <Reanimated.View style={style}>
+        <Image
+          source={require('../../assets/duck.png')}
+          style={styles.emptyChick}
+          resizeMode="contain"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+      </Reanimated.View>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {sub ? <Text style={styles.emptySub}>{sub}</Text> : null}
     </View>
   );
 }
@@ -289,11 +352,13 @@ export function ToastItem({
   kind,
   styles,
   onDismiss,
+  action,
 }: {
   message: string;
   kind: 'success' | 'error';
   styles: Styles;
   onDismiss: () => void;
+  action?: { label: string; onPress: () => void };
 }) {
   const anim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -327,7 +392,21 @@ export function ToastItem({
           <Text style={styles.toastIconText}>{kind === 'error' ? '!' : '✓'}</Text>
         </View>
         <Text style={styles.toastText}>{message}</Text>
-        <Text style={styles.toastClose}>×</Text>
+        {action ? (
+          <Pressable
+            onPress={() => {
+              action.onPress();
+              onDismiss();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={action.label}
+            style={styles.toastAction}
+          >
+            <Text style={styles.toastActionText}>{action.label}</Text>
+          </Pressable>
+        ) : (
+          <Text style={styles.toastClose}>×</Text>
+        )}
       </Pressable>
     </Animated.View>
   );

@@ -1,7 +1,7 @@
 import {
   StyleSheet,
 } from 'react-native';
-import { BORDER_WIDTH, COLOR, RADII, SPACING, TYPE } from './theme';
+import { BORDER_WIDTH, COLOR, RADII, SPACING, TOUCH_TARGET, TYPE } from './theme';
 import type { Palette } from './theme';
 
 export function makeStyles(c: Palette) {
@@ -87,7 +87,7 @@ export function makeStyles(c: Palette) {
     noteBodyInput: { minHeight: 96 },
     pinRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.lg },
     date: { fontSize: TYPE.footnote.fontSize, color: c.faint },
-    title: { fontSize: TYPE.titleLarge.fontSize, fontWeight: '700', letterSpacing: -0.4, color: c.text },
+    title: { fontSize: TYPE.display.fontSize, lineHeight: TYPE.display.lineHeight, fontWeight: '700', letterSpacing: -0.5, color: c.text },
     progressRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.lg, marginTop: SPACING.md },
     progressTrack: {
       flex: 1, height: 4, borderRadius: RADII.xs,
@@ -223,11 +223,11 @@ export function makeStyles(c: Palette) {
     monthDotSelected: { backgroundColor: c.onYellow },
     monthCount: { fontSize: TYPE.caption.fontSize, fontWeight: '700', color: c.yellow },
     empty: { fontSize: TYPE.bodySmall.fontSize, color: c.faint, paddingVertical: SPACING.lg, paddingHorizontal: SPACING.md },
-    task: { flexDirection: 'row', alignItems: 'center', gap: SPACING.lg, paddingVertical: SPACING.md, paddingHorizontal: SPACING.md, marginHorizontal: -SPACING.md, borderRadius: RADII.sm },
+    task: { flexDirection: 'row', alignItems: 'center', gap: SPACING.lg, minHeight: TOUCH_TARGET + SPACING.md, paddingVertical: SPACING.md, paddingHorizontal: SPACING.md, marginHorizontal: -SPACING.md, borderRadius: RADII.sm, backgroundColor: c.card },
     taskDivider: { borderTopWidth: BORDER_WIDTH.hairline, borderTopColor: c.border },
     check: {
-      width: 19,
-      height: 19,
+      width: 24,
+      height: 24,
       borderRadius: RADII.sm,
       borderWidth: BORDER_WIDTH.strong,
       borderColor: c.faint,
@@ -608,9 +608,95 @@ export function makeStyles(c: Palette) {
       color: c.muted,
     },
 
+
+    // Step 2-4: swipe actions, states, FAB, sheets, calendar/notes rows.
+    swipeWrap: { overflow: 'hidden', borderRadius: RADII.sm },
+    swipeActions: {
+      position: 'absolute', top: 0, bottom: 0, right: 0,
+      flexDirection: 'row', alignItems: 'stretch',
+    },
+    swipeAction: {
+      width: 76, alignItems: 'center', justifyContent: 'center', gap: SPACING.xxs,
+      paddingHorizontal: SPACING.sm,
+    },
+    swipeActionReschedule: { backgroundColor: c.raised },
+    swipeActionDelete: { backgroundColor: COLOR.danger },
+    swipeActionText: { fontSize: TYPE.caption.fontSize, fontWeight: '600', color: c.text, textAlign: 'center' },
+    swipeCompleteBg: {
+      position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
+      backgroundColor: c.chipOnBg, justifyContent: 'center', paddingLeft: SPACING.xxxl,
+    },
+    swipeCompleteText: { fontSize: TYPE.footnote.fontSize, fontWeight: '700', color: c.chipOnText },
+    taskDragging: {
+      backgroundColor: c.raised, borderRadius: RADII.lg,
+      shadowColor: c.shadow, shadowOpacity: 0.5, shadowRadius: 16,
+      shadowOffset: { width: 0, height: 8 }, elevation: 10,
+    },
+    sourceIcon: { flexShrink: 0 },
+    strikeLine: {
+      position: 'absolute', left: 0, right: 0, top: '52%', height: BORDER_WIDTH.strong,
+      backgroundColor: c.faint, transformOrigin: 'left',
+    },
+    banner: {
+      flexDirection: 'row', alignItems: 'center', gap: SPACING.lg,
+      backgroundColor: c.card, borderWidth: BORDER_WIDTH.hairline, borderColor: c.yellow,
+      borderRadius: RADII.lg, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.xl,
+    },
+    bannerText: { flex: 1, fontSize: TYPE.footnote.fontSize, lineHeight: TYPE.footnote.lineHeight, color: c.text },
+    emptyState: { alignItems: 'center', gap: SPACING.sm, paddingVertical: SPACING.giant, paddingHorizontal: SPACING.xxxl },
+    emptyChick: { width: 72, height: 72 },
+    emptyTitle: { fontSize: TYPE.bodyLarge.fontSize, fontWeight: '600', color: c.text, textAlign: 'center' },
+    emptySub: { fontSize: TYPE.footnote.fontSize, lineHeight: TYPE.footnote.lineHeight, color: c.faint, textAlign: 'center' },
+    skeletonRow: {
+      flexDirection: 'row', alignItems: 'center', gap: SPACING.lg,
+      minHeight: TOUCH_TARGET + SPACING.md, paddingHorizontal: SPACING.md,
+    },
+    skeletonCheck: { width: 24, height: 24, borderRadius: RADII.sm, backgroundColor: c.raised },
+    skeletonLine: { height: SPACING.xl, borderRadius: RADII.sm, backgroundColor: c.raised },
+    fab: {
+      position: 'absolute', right: SPACING.gutter, bottom: SPACING.giant,
+      width: 60, height: 60, borderRadius: RADII.pill, backgroundColor: c.yellow,
+      alignItems: 'center', justifyContent: 'center', zIndex: 40, elevation: 8,
+      shadowColor: c.shadow, shadowOpacity: 0.45, shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
+    },
+    fabChick: { width: 40, height: 40 },
+    fabPlus: {
+      position: 'absolute', right: SPACING.xs, bottom: SPACING.xs,
+      width: 20, height: 20, borderRadius: RADII.pill, backgroundColor: c.onYellow,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    fabPlusText: { fontSize: TYPE.footnote.fontSize, fontWeight: '800', color: c.yellow, lineHeight: 16 },
+    sheetBackground: { backgroundColor: c.card, borderTopLeftRadius: RADII.xxl, borderTopRightRadius: RADII.xxl },
+    sheetHandle: { backgroundColor: c.faint, width: 40 },
+    sheetContent: { paddingHorizontal: SPACING.gutter, paddingBottom: SPACING.mega, gap: SPACING.xl },
+    sheetTitle: { fontSize: TYPE.titleSmall.fontSize, lineHeight: TYPE.titleSmall.lineHeight, fontWeight: '700', color: c.text },
+    toastAction: {
+      minHeight: TOUCH_TARGET - SPACING.md, justifyContent: 'center',
+      paddingHorizontal: SPACING.lg, borderRadius: RADII.sm, backgroundColor: c.chipOnBg,
+    },
+    toastActionText: { fontSize: TYPE.footnote.fontSize, fontWeight: '700', color: c.chipOnText },
+    integrationRow: {
+      flexDirection: 'row', alignItems: 'center', gap: SPACING.xl,
+      minHeight: TOUCH_TARGET + SPACING.xl, paddingVertical: SPACING.lg,
+      paddingHorizontal: SPACING.md, marginHorizontal: -SPACING.md, borderRadius: RADII.sm,
+    },
+    integrationRowBody: { flex: 1, minWidth: 0, gap: SPACING.xxs },
+    integrationRowTitle: { fontSize: TYPE.body.fontSize, fontWeight: '600', color: c.text },
+    integrationRowSub: { fontSize: TYPE.small.fontSize, lineHeight: TYPE.small.lineHeight, color: c.faint },
+    integrationRowError: { fontSize: TYPE.small.fontSize, lineHeight: TYPE.small.lineHeight, color: c.yellow },
+    weekStrip: { flexDirection: 'row', gap: SPACING.sm },
+    weekDayCell: {
+      flex: 1, minHeight: TOUCH_TARGET + SPACING.xxl, alignItems: 'center', justifyContent: 'center',
+      gap: SPACING.xxs, borderRadius: RADII.lg, borderWidth: BORDER_WIDTH.hairline, borderColor: c.border,
+      backgroundColor: c.card, paddingVertical: SPACING.md,
+    },
+    weekDayCellSelected: { backgroundColor: c.yellow, borderColor: c.yellow },
+    weekDayCellToday: { borderColor: c.yellow },
+
     // Toasts: manual-action feedback, bottom-right, auto-dismiss ~3s.
     toastStack: {
-      position: 'absolute', right: 16, bottom: 28, left: 16,
+      position: 'absolute', right: SPACING.xxxl, bottom: TOUCH_TARGET + SPACING.mega, left: SPACING.xxxl,
       alignItems: 'flex-end', gap: SPACING.md, zIndex: 50, elevation: 8,
     },
     toast: {

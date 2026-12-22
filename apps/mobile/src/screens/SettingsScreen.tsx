@@ -12,7 +12,7 @@ import { isLifetime } from '../utils/auth';
 import { localeFor } from '../utils/date';
 
 // Settings page.
-export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'name' | 'settings' | 'showInfo' | 'setNameDraft' | 'integrations' | 'integrationsError' | 'webhook' | 'webhookUrl' | 'webhookBusy' | 'webhookExpanded' | 'setWebhookExpanded' | 'webhookDevExpanded' | 'setWebhookDevExpanded' | 'user' | 'nativeBusy' | 't' | 'styles' | 'nativeAvailable' | 'webhookSummary' | 'webhookCurl' | 'webhookCurlExample' | 'flip' | 'toggleScreensaver' | 'applyWallpaper' | 'createWebhook' | 'confirmRotateWebhook' | 'confirmRevokeWebhook' | 'shareWebhookText' | 'today' | 'openIntegrationDetail' | 'integrationStatusOf'>) {
+export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'name' | 'settings' | 'showInfo' | 'setNameDraft' | 'integrations' | 'integrationsError' | 'webhook' | 'webhookUrl' | 'webhookBusy' | 'webhookExpanded' | 'setWebhookExpanded' | 'webhookDevExpanded' | 'setWebhookDevExpanded' | 'user' | 'nativeBusy' | 't' | 'styles' | 'nativeAvailable' | 'webhookSummary' | 'webhookCurl' | 'webhookCurlExample' | 'flip' | 'toggleScreensaver' | 'applyWallpaper' | 'createWebhook' | 'confirmRotateWebhook' | 'confirmRevokeWebhook' | 'shareWebhookText' | 'today' | 'openIntegrationDetail' | 'integrationStatusOf' | 'connectIntegration' | 'syncIntegration' | 'integrationsBusy'>) {
   const {
     setPage,
     lang,
@@ -123,16 +123,18 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
       </Section>
 
       <View style={styles.section}>
-        <Text style={styles.sectionLabel}>{t.syncIntegrations}</Text>
-        <View style={styles.integrationGrid}>
-          {integrations.map((item) => (
-                <IntegrationCard key={item.key} {...props} item={item} />
-              ))}
+        <Text style={styles.sectionLabel}>{t.integrationsTitle}</Text>
+        {integrationsError ? (
+          <View style={styles.banner} accessibilityLiveRegion="polite">
+            <Text style={styles.bannerText}>{t.syncErrorBanner}</Text>
+          </View>
+        ) : null}
+        <View style={styles.dayCard}>
+          {integrations.map((item, index) => (
+            <IntegrationCard key={item.key} {...props} item={item} index={index} />
+          ))}
         </View>
       </View>
-      {integrationsError ? (
-        <Text style={styles.integrationsError}>{integrationsError}</Text>
-      ) : null}
 
       <Section label={t.advanced} styles={styles}>
         <Pressable

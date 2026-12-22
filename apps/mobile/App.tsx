@@ -119,6 +119,7 @@ export default function App() {
                       key={toast.id}
                       message={toast.message}
                       kind={toast.kind}
+              action={toast.action}
                       styles={styles}
                       onDismiss={() => dismissToast(toast.id)}
                     />

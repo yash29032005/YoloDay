@@ -138,7 +138,12 @@ export function useYoloDayApp() {
   // Bottom-right toasts for manual actions only (Sync now, profile save,
   // wallpaper set, …). Background/job sync never toasts.
   const [toasts, setToasts] = useState<
-    { id: number; message: string; kind: 'success' | 'error' }[]
+    {
+      id: number;
+      message: string;
+      kind: 'success' | 'error';
+      action?: { label: string; onPress: () => void };
+    }[]
   >([]);
   const toastIdRef = useRef(0);
   const toastTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
@@ -148,15 +153,24 @@ export function useYoloDayApp() {
     toastTimersRef.current.delete(id);
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   };
-  const showToast = (message: string, kind: 'success' | 'error' = 'success') => {
+  const showToast = (
+    message: string,
+    kind: 'success' | 'error' = 'success',
+    action?: { label: string; onPress: () => void },
+  ) => {
     const id = ++toastIdRef.current;
-    // Dedupe repeats, cap the stack at 3, auto-dismiss after ~3s.
+    // Dedupe repeats, cap the stack at 3. Undo toasts stay ~5s.
     setToasts((prev) => [
       ...prev.filter((toast) => !(toast.message === message && toast.kind === kind)),
-      { id, message, kind },
+      { id, message, kind, action },
     ].slice(-3));
-    toastTimersRef.current.set(id, setTimeout(() => dismissToast(id), 3000));
+    toastTimersRef.current.set(
+      id,
+      setTimeout(() => dismissToast(id), action ? 5000 : 3000),
+    );
   };
+  const showUndoToast = (message: string, undo: () => void) =>
+    showToast(message, 'success', { label: t.undo, onPress: undo });
   const clearToasts = () => {
     toastTimersRef.current.forEach((timer) => clearTimeout(timer));
     toastTimersRef.current.clear();
@@ -1707,6 +1721,84 @@ export function useYoloDayApp() {
     setMoveId(null);
   };
 
+  /** Complete/uncomplete with an Undo toast on complete (swipe + checkbox). */
+  const toggleTaskWithUndo = (id: string) => {
+    const task = tasksRef.current.find((item) => item.id === id);
+    if (!task) return;
+    toggleTask(id);
+    if (!task.done) {
+      showUndoToast(t.taskCompleted, () => updateTask(id, { done: false }));
+    }
+  };
+
+  /** Delete with Undo: restores the exact snapshot through the save path. */
+  const deleteTaskWithUndo = (id: string) => {
+    const task = tasksRef.current.find((item) => item.id === id);
+    if (!task) return;
+    deleteTask(id);
+    showUndoToast(t.taskDeleted, () =>
+      setTasks((v) =>
+        v.some((item) => item.id === id)
+          ? v
+          : [{ ...task, updatedAt: Date.now() }, ...v],
+      ),
+    );
+  };
+
+  /** Swipe-left reschedule (tomorrow) with Undo back to the old date. */
+  const rescheduleTaskWithUndo = (id: string, date: string) => {
+    const task = tasksRef.current.find((item) => item.id === id);
+    if (!task || task.date === date) return;
+    const previous = task.date;
+    moveTask(id, date);
+    showUndoToast(t.taskRescheduled, () => updateTask(id, { date: previous }));
+  };
+
+  /**
+   * Persist a manual day order through the existing model: reassign the
+   * day's existing createdAt values in the new order (createdAt is the
+   * tie-breaker in compareDayTasks and survives API sync, unlike a new
+   * field the server would strip). Done/needs-you grouping still wins.
+   */
+  const reorderTasks = (orderedIds: string[]) => {
+    const current = tasksRef.current;
+    const pool = orderedIds
+      .map((id) => current.find((task) => task.id === id)?.createdAt)
+      .filter((v): v is number => typeof v === 'number')
+      .sort((a, b) => a - b);
+    if (pool.length !== orderedIds.length) return;
+    const assigned = new Map(orderedIds.map((id, i) => [id, pool[i]]));
+    const now = Date.now();
+    setTasks((v) =>
+      v.map((task) =>
+        assigned.has(task.id) && assigned.get(task.id) !== task.createdAt
+          ? { ...task, createdAt: assigned.get(task.id) as number, updatedAt: now }
+          : task,
+      ),
+    );
+  };
+
+  /** Quick-add sheet: create with explicit date + tags in one save. */
+  const addTaskWith = (title: string, date: string, tags: string[]) => {
+    const trimmed = title.trim();
+    if (!trimmed) return false;
+    const now = Date.now();
+    setTasks((v) => [
+      {
+        id: Crypto.randomUUID(),
+        title: trimmed,
+        done: false,
+        date,
+        time: null,
+        tags: normalizeTags(tags),
+        createdAt: now,
+        updatedAt: now,
+      },
+      ...v,
+    ]);
+    return true;
+  };
+
   const openDetail = (task: Task) => {
     setDetailId(task.id);
     setDetailTitle(task.title);
@@ -2671,6 +2763,11 @@ export function useYoloDayApp() {
     t,
     styles,
     toggleTask,
+    toggleTaskWithUndo,
+    deleteTaskWithUndo,
+    rescheduleTaskWithUndo,
+    reorderTasks,
+    addTaskWith,
     openDetail,
     c,
     tagCounts,

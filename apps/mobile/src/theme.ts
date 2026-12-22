@@ -52,6 +52,7 @@ export const COLOR = {
   onAccent: COLORS.onYellow,
   accentSoft: COLORS.chipOnBg,
   success: '#30D158',
+  danger: '#B3261E',
   warning: '#FF9F0A',
   neutralDot: 'rgba(255,255,255,0.35)',
   scrim: 'rgba(0,0,0,0.72)',
