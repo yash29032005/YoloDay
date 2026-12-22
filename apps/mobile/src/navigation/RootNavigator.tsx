@@ -1,8 +1,16 @@
-import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, type ReactNode } from 'react';
+import { View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useIsFocused } from '@react-navigation/native';
 import type { NavigationState, PartialState } from '@react-navigation/native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { FloatingTabBar } from './FloatingTabBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { CalendarScreen } from '../screens/CalendarScreen';
@@ -15,7 +23,7 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { TagsScreen } from '../screens/TagsScreen';
 import { TodayScreen } from '../screens/TodayScreen';
-import { BORDER_WIDTH, COLOR, SPACING, TOUCH_TARGET, TYPE } from '../theme';
+import { COLOR, MOTION, SPACING, TYPE } from '../theme';
 import type { Page } from '../types';
 
 // Step 1 navigation: bottom tabs (Today / Calendar / Notes / Settings),
@@ -89,9 +97,31 @@ export function focusedRouteName(
   return route.name;
 }
 
-/** Safe-area shell for headerless root screens. */
+/** Safe-area shell for headerless root screens, with tab-switch transition. */
 function Shell({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
+  const reduced = useReducedMotion();
+  const progress = useSharedValue(1);
+
+  useEffect(() => {
+    if (!focused) return;
+    if (reduced) {
+      progress.value = 1;
+      return;
+    }
+    progress.value = 0;
+    progress.value = withTiming(1, { duration: MOTION.slow });
+  }, [focused, reduced, progress]);
+
+  const style = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { translateY: (1 - progress.value) * SPACING.md },
+      { scale: 0.99 + progress.value * 0.01 },
+    ],
+  }));
+
   return (
     <View
       style={{
@@ -102,7 +132,7 @@ function Shell({ children }: { children: ReactNode }) {
         paddingRight: insets.right,
       }}
     >
-      {children}
+      <Animated.View style={[{ flex: 1 }, style]}>{children}</Animated.View>
     </View>
   );
 }
@@ -118,42 +148,17 @@ const stackScreenOptions = {
   fullScreenGestureEnabled: true,
 };
 
-function TabIcon({ glyph, color }: { glyph: string; color: string }) {
-  return (
-    <Text
-      style={{ fontSize: TYPE.heading.fontSize, lineHeight: TYPE.heading.lineHeight, color }}
-      allowFontScaling={false}
-    >
-      {glyph}
-    </Text>
-  );
-}
-
 export function RootNavigator({ app }: { app: YoloDayApp }) {
   const { t } = app;
   return (
     <Tab.Navigator
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: COLOR.accent,
-        tabBarInactiveTintColor: COLOR.textMuted,
-        tabBarStyle: {
-          backgroundColor: COLOR.background,
-          borderTopColor: COLOR.border,
-          borderTopWidth: BORDER_WIDTH.hairline,
-          minHeight: TOUCH_TARGET + SPACING.xxxl,
-          paddingTop: SPACING.sm,
-        },
-        tabBarLabelStyle: { fontSize: TYPE.small.fontSize, fontWeight: '600' },
-        tabBarItemStyle: { minHeight: TOUCH_TARGET },
-      }}
-    >
+      tabBar={(props) => <FloatingTabBar {...props} />}
+      screenOptions={{ headerShown: false }}    >
       <Tab.Screen
         name="TodayTab"
         options={{
           tabBarLabel: t.today,
           tabBarAccessibilityLabel: t.today,
-          tabBarIcon: ({ color }) => <TabIcon glyph="☀" color={color} />,
         }}
       >
         {() => (
@@ -173,7 +178,6 @@ export function RootNavigator({ app }: { app: YoloDayApp }) {
         options={{
           tabBarLabel: t.calendar,
           tabBarAccessibilityLabel: t.calendar,
-          tabBarIcon: ({ color }) => <TabIcon glyph="▦" color={color} />,
         }}
       >
         {() => (
@@ -193,7 +197,6 @@ export function RootNavigator({ app }: { app: YoloDayApp }) {
         options={{
           tabBarLabel: t.notes,
           tabBarAccessibilityLabel: t.notes,
-          tabBarIcon: ({ color }) => <TabIcon glyph="✎" color={color} />,
         }}
       >
         {() => (
@@ -213,7 +216,6 @@ export function RootNavigator({ app }: { app: YoloDayApp }) {
         options={{
           tabBarLabel: t.settings,
           tabBarAccessibilityLabel: t.settings,
-          tabBarIcon: ({ color }) => <TabIcon glyph="⚙" color={color} />,
         }}
       >
         {() => (

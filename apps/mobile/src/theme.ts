@@ -95,6 +95,26 @@ export const TOUCH_TARGET = 48;
 /** Motion durations for later steps; keep interactions in 150-300ms. */
 export const MOTION = { fast: 150, base: 220, slow: 300 } as const;
 
+/**
+ * Floating pill tab bar metrics. `clearance` is the bottom padding scroll
+ * content needs so lists end above the bar; FAB/toasts sit above it too.
+ */
+export const TAB_BAR = {
+  height: 68,
+  padding: SPACING.md,
+  gap: SPACING.sm,
+  pillHeight: 52,
+  circle: 52,
+  minCircle: TOUCH_TARGET,
+  minExpanded: 104,
+  bottomGap: SPACING.xxxl,
+  clearance: 128,
+  fabBottom: 132,
+  toastBottom: 204,
+  shadowRadius: 18,
+  shadowOffsetY: 8,
+} as const;
+
 export const theme = {
   color: COLOR, spacing: SPACING, radii: RADII, type: TYPE,
   fontWeight: FONT_WEIGHT, borderWidth: BORDER_WIDTH,

@@ -1,13 +1,13 @@
 import {
   StyleSheet,
 } from 'react-native';
-import { BORDER_WIDTH, COLOR, RADII, SPACING, TOUCH_TARGET, TYPE } from './theme';
+import { BORDER_WIDTH, COLOR, RADII, SPACING, TAB_BAR, TOUCH_TARGET, TYPE } from './theme';
 import type { Palette } from './theme';
 
 export function makeStyles(c: Palette) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bg },
-    content: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.xxl, paddingBottom: SPACING.mega, gap: SPACING.xl },
+    content: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.xxl, paddingBottom: TAB_BAR.clearance, gap: SPACING.xl },
     pressed: { opacity: 0.7 },
     // Notion-style press feedback: a quiet fill, like desktop hover.
     rowPressed: { backgroundColor: c.hover },
@@ -654,7 +654,7 @@ export function makeStyles(c: Palette) {
     skeletonCheck: { width: 24, height: 24, borderRadius: RADII.sm, backgroundColor: c.raised },
     skeletonLine: { height: SPACING.xl, borderRadius: RADII.sm, backgroundColor: c.raised },
     fab: {
-      position: 'absolute', right: SPACING.gutter, bottom: SPACING.giant,
+      position: 'absolute', right: SPACING.gutter, bottom: TAB_BAR.fabBottom,
       width: 60, height: 60, borderRadius: RADII.pill, backgroundColor: c.yellow,
       alignItems: 'center', justifyContent: 'center', zIndex: 40, elevation: 8,
       shadowColor: c.shadow, shadowOpacity: 0.45, shadowRadius: 14,
@@ -696,7 +696,7 @@ export function makeStyles(c: Palette) {
 
     // Toasts: manual-action feedback, bottom-right, auto-dismiss ~3s.
     toastStack: {
-      position: 'absolute', right: SPACING.xxxl, bottom: TOUCH_TARGET + SPACING.mega, left: SPACING.xxxl,
+      position: 'absolute', right: SPACING.xxxl, bottom: TAB_BAR.toastBottom, left: SPACING.xxxl,
       alignItems: 'flex-end', gap: SPACING.md, zIndex: 50, elevation: 8,
     },
     toast: {
