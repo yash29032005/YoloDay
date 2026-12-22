@@ -238,30 +238,19 @@ export function TaskRow(props: TaskRowProps) {
                       </Pressable>
                     );
                   })}
-                  {task.tags.length > 2 ? (
-                    <Pressable
-                      onPress={() => openDetail(task)}
-                      hitSlop={6}
-                      accessibilityRole="button"
-                      accessibilityLabel={t.tags}
-                      style={styles.tagChipMore}
-                    >
-                      <Text style={styles.tagChipMoreText}>+{task.tags.length - 2}</Text>
-                    </Pressable>
-                  ) : null}
                 </View>
               ) : null}
-              <Pressable
-                onPress={() => openDetail(task)}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel={t.editTask}
-                style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}
-              >
-                <Text style={styles.editBtnText}>✎</Text>
-              </Pressable>
             </View>
           </View>
+          <Pressable
+            onPress={() => openDetail(task)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={t.editTask}
+            style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.editBtnText}>✎</Text>
+          </Pressable>
         </Pressable>
       </Animated.View>
     </View>

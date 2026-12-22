@@ -316,7 +316,7 @@ export function makeStyles(c: Palette) {
     taskSource: { fontSize: TYPE.small.fontSize, fontWeight: '500', color: c.faint },
     // Pencil affordance: 28 visual, caller hitSlop lifts it to 44.
     editBtn: {
-      minWidth: 28, minHeight: 28, borderRadius: RADII.sm, flexShrink: 0,
+      minWidth: 28, minHeight: 28, borderRadius: RADII.sm, flexShrink: 0, marginLeft: 'auto',
       alignItems: 'center', justifyContent: 'center',
     },
     editBtnText: { fontSize: TYPE.small.fontSize, lineHeight: TYPE.small.lineHeight, color: c.faint },
