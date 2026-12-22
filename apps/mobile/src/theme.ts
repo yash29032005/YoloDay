@@ -62,4 +62,7 @@ export const SOURCE_TAG_COLORS: Record<string, TagColorKey> = {
   notion: 'gray',
   calendar: 'green',
   webhook: 'orange',
+  github: 'teal',
+  gitlab: 'orange',
+  'needs-you': 'red',
 };

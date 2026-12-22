@@ -1259,8 +1259,7 @@ export default function App() {
     (key: string) =>
       tasks
         .filter((t) => t.date === key && (!tagFilter || t.tags.includes(tagFilter)))
-        .sort((a, b) => compareTasksByTime(a, b)
-          || Number(a.done) - Number(b.done) || a.createdAt - b.createdAt),
+        .sort((a, b) => compareTasksByTime(a, b) || a.createdAt - b.createdAt),
     [tasks, tagFilter],
   );
 
@@ -1998,7 +1997,7 @@ export default function App() {
     ? tasks
       .filter((t) => t.tags.includes(tagFilter))
       .sort((a, b) => a.date.localeCompare(b.date) || compareTasksByTime(a, b)
-        || Number(a.done) - Number(b.done) || a.createdAt - b.createdAt)
+        || a.createdAt - b.createdAt)
     : [];
 
   return (

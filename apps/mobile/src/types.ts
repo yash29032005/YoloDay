@@ -15,6 +15,10 @@ export interface Task {
   createdAt: number;
   source?: string;
   externalId?: string;
+  /** 'needs-you' (GitHub/GitLab) sorts first in day lists. */
+  priority?: 'needs-you';
+  /** Source link (e.g. the PR/MR), when the integration provides one. */
+  url?: string;
   /** Epoch ms of last edit; 0 = untouched local seed (never pushed). */
   updatedAt: number;
 }
@@ -83,6 +87,12 @@ export interface IntegrationOptions {
   // slack
   defaultTag?: string;
   defaultDate?: 'today' | 'tomorrow';
+  // github + gitlab
+  includeReviews?: boolean;
+  includeChangesRequested?: boolean;
+  includeCi?: boolean;
+  includeAssigned?: boolean;
+  includeMentions?: boolean;
 }
 
 

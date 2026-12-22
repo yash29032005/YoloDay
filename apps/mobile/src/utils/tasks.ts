@@ -81,21 +81,40 @@ export function compareTaskTime(a: Task, b: Task): number {
   );
 }
 
-/** One day's list order: open first, then timed ascending, then all-day. */
-export function sortDayTasks(tasks: Task[]): Task[] {
-  return [...tasks].sort(
-    (a, b) => Number(a.done) - Number(b.done) || compareTaskTime(a, b),
+/**
+ * Day-list order: open first (done last), 'needs-you' before everything
+ * else, then timed ascending, then all-day.
+ */
+export function compareDayTasks(a: Task, b: Task): number {
+  return (
+    Number(a.done) - Number(b.done) ||
+    Number(b.priority === 'needs-you') - Number(a.priority === 'needs-you') ||
+    compareTaskTime(a, b)
   );
+}
+
+/** One day's list, in day-list order. */
+export function sortDayTasks(tasks: Task[]): Task[] {
+  return [...tasks].sort(compareDayTasks);
 }
 
 /** Whole-collection order: by day, then day-list order within the day. */
 export function sortAllTasks(tasks: Task[]): Task[] {
   return [...tasks].sort(
-    (a, b) =>
-      a.date.localeCompare(b.date) ||
-      Number(a.done) - Number(b.done) ||
-      compareTaskTime(a, b),
+    (a, b) => a.date.localeCompare(b.date) || compareDayTasks(a, b),
   );
+}
+
+/** Tags for display: 'needs-you' first so its chip is never truncated away. */
+export function orderedTaskTags(tags: string[]): string[] {
+  return tags.includes('needs-you')
+    ? ['needs-you', ...tags.filter((tag) => tag !== 'needs-you')]
+    : tags;
+}
+
+/** Chip label for a tag ('needs-you' reads as words, the rest verbatim). */
+export function taskTagLabel(name: string): string {
+  return name === 'needs-you' ? 'Needs you' : name;
 }
 
 export const seed: Task[] = [
@@ -135,6 +154,8 @@ export function normalizeTask(raw: unknown): Task | null {
     ...(typeof obj.externalId === 'string' && obj.externalId
       ? { externalId: obj.externalId }
       : {}),
+    ...(obj.priority === 'needs-you' ? { priority: 'needs-you' as const } : {}),
+    ...(typeof obj.url === 'string' && obj.url.trim() ? { url: obj.url.trim() } : {}),
     updatedAt,
   };
 }
@@ -172,7 +193,8 @@ export function tasksSignature(tasks: Task[]): string {
       .map((task) => [
         task.id, task.title, task.done, task.date, task.time ?? '',
         task.tags, task.createdAt,
-        task.source ?? '', task.externalId ?? '', task.updatedAt,
+        task.source ?? '', task.externalId ?? '', task.priority ?? '',
+        task.url ?? '', task.updatedAt,
       ])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   );

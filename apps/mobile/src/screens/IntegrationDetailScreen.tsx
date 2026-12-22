@@ -161,6 +161,23 @@ function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'options
         </Section>
       );
     }
+    if (item.key === 'github' || item.key === 'gitlab') {
+      const toggle = (
+        label: string,
+        field: 'includeReviews' | 'includeChangesRequested' | 'includeCi' | 'includeAssigned' | 'includeMentions',
+        last?: boolean,
+      ) => renderOptionToggle(label, o[field] ?? true, () =>
+        save({ [field]: !(o[field] ?? true) }), last);
+      return (
+        <Section label={t.integrationOptions} styles={styles}>
+          {toggle(t.reviews, 'includeReviews')}
+          {toggle(t.changesRequested, 'includeChangesRequested')}
+          {toggle(t.ciPipelines, 'includeCi')}
+          {toggle(t.assigned, 'includeAssigned')}
+          {toggle(t.mentions, 'includeMentions', true)}
+        </Section>
+      );
+    }
     if (item.key === 'slack') {
       const saveDefaultTag = () => {
         const normalized = normalizeTagName(slackDefaultTagDraft) || 'slack';

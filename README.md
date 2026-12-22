@@ -20,7 +20,11 @@ apps/mobile    React Native + Expo (Android-first; iOS later via EAS cloud build
 apps/web       Astro + Tailwind. Marketing site + /pricing checkout.
                Currently https://yoloday.onrender.com
 apps/desktop   Tauri 2 + React (Linux/macOS/Windows). Sync integrations
-               (Calendar/Slack/Jira/GitHub/…) live here, not on the phone.
+               Integrations live here, not on the phone: Google Calendar,
+               Jira, Slack, Notion, GitHub and GitLab sync today
+               (GitHub/GitLab = "needs you" tasks: reviews, changes
+               requested, failed CI/pipelines, assigned issues,
+               mentions); Confluence/Outlook coming soon.
 apps/api       Node + TypeScript + Express. Auth, entitlement, payments,
                task/profile sync.
 packages/shared  Theme + shared types.
@@ -88,7 +92,8 @@ or `VITE_` is shipped to clients — never put a secret there (the Razorpay
 | `BREVO_API_KEY` | Brevo HTTPS API key for email login codes. Use the API, not SMTP: Render free services block outbound SMTP ports. |
 | `EMAIL_FROM` | Verified Brevo sender, e.g. `YoloDay <you@example.com>`. Must match a sender/domain verified in Brevo or sends fail with "valid sender email required". |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth (web application type). |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth app. |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth app (sign-in only). |
+| `INTEGRATION_ENCRYPTION_KEY` + per-provider pairs | Sync integrations (Calendar/Jira/Slack/Notion/GitHub/GitLab; Confluence/Outlook connect-only). GitHub needs a **separate** OAuth app: `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET`. GitLab: `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL` for self-managed). Full provider table + setup: `apps/api/README.md` → Sync integrations. |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Razorpay live keys (test keys until launch). Secret stays server-side. |
 | `RAZORPAY_WEBHOOK_SECRET` | Secret set on the Razorpay webhook; API verifies webhook signatures with it. |
 | `API_BASE_URL` | Public API origin, e.g. `https://yoloday-api.onrender.com` (no trailing slash). Used to build OAuth redirect URIs — must be a full URL, not a port. |
@@ -120,6 +125,7 @@ Register the exact URIs the clients use (Google is strict about matching):
 | Client | Redirect URI |
 | ------ | ------------ |
 | API (Google + GitHub consoles) | `https://<api-host>/api/auth/google/callback` and `https://<api-host>/api/auth/github/callback` |
+| API integrations (per provider app) | `https://<api-host>/api/integrations/<provider>/callback` — e.g. `…/github/callback`, `…/gitlab/callback` (see `apps/api/README.md`) |
 | Mobile (Expo scheme `yoloday`) | `yoloday://auth/callback` — plus the `exp://…` URI Expo prints during development, if testing OAuth in Expo Go |
 | Desktop (Tauri dev / loopback) | `http://localhost:1420/auth/callback` |
 | Web pricing | `https://yoloday.onrender.com/pricing` (add `http://localhost:4321/pricing` for local web dev) |

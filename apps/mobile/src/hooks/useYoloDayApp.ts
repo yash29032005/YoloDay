@@ -26,7 +26,7 @@ import { addDaysKey, dateKey, formatDateLabel, formatShortDay, isDateKey, parseD
 import { defaultIntegrations, mergeIntegrations, normalizeIntegrationOptions } from '../utils/integrations';
 import { lockPinnedNote, lockTagColors, normalizeNote, notesSignature, sortNotes } from '../utils/notes';
 import { defaultTagColorKey, mergeById, normalizeTagDef, sortTagDefs, tagDefsSignature } from '../utils/tags';
-import { compareTaskTime, formatTaskTime, mergeTasks, normalizeTagName, normalizeTags, normalizeTask, parseStamp, parseTimeInput, seed, sortAllTasks, sortDayTasks, tasksSignature } from '../utils/tasks';
+import { formatTaskTime, mergeTasks, normalizeTagName, normalizeTags, normalizeTask, parseStamp, parseTimeInput, seed, sortAllTasks, sortDayTasks, tasksSignature } from '../utils/tasks';
 
 // App state, sync and handlers; screens receive slices of this via props.
 export function useYoloDayApp() {
@@ -2597,7 +2597,7 @@ export function useYoloDayApp() {
   // Lock preview mirrors the wallpaper: today's tasks, done included
   // (ticked stay visible, dimmed), capped so the card fits the lock
   // screen; the "+N more" line counts only today's hidden tasks.
-  const lockPreviewTasks = [...todayTasks].sort(compareTaskTime).slice(0, 8);
+  const lockPreviewTasks = todayTasks.slice(0, 8);
   const lockPreviewHidden = todayTasks.length - lockPreviewTasks.length;
   const done = selectedTasks.filter((task) => task.done).length;
   const today = formatDateLabel(lang);

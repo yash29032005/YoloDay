@@ -1,8 +1,8 @@
 # YoloDay API
 
 Production auth / entitlement / payments / sync service, plus
-Google Calendar + Jira + Notion sync integrations (Slack slash
-command; Confluence/GitHub/Outlook registered, connect-only).
+Google Calendar + Jira + Notion + GitHub + GitLab sync integrations
+(Slack slash command; Confluence/Outlook registered, connect-only).
 Node + TypeScript + Express, no auth/payment SDK dependencies
 (JWT HS256, Brevo and Razorpay are plain HTTPS + HMAC via Node crypto).
 
@@ -43,7 +43,10 @@ Environment: see `.env.example` for the full list
 `EMAIL_FROM`, `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET`,
 `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `WEB_URL`,
 `INTEGRATION_ENCRYPTION_KEY` + per-provider integration client
-id/secret pairs, optional `DATA_DIR`, `JIRA_SLA_FIELD_ID`,
+id/secret pairs — incl. `GITHUB_INTEGRATION_CLIENT_ID` /
+`GITHUB_INTEGRATION_CLIENT_SECRET`, `GITLAB_CLIENT_ID` /
+`GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL` for
+self-managed GitLab) — optional `DATA_DIR`, `JIRA_SLA_FIELD_ID`,
 `SYNC_INTERVAL_MINUTES`, `REDIS_URL`).
 
 Dev zero-config: with no `BREVO_API_KEY` and `NODE_ENV != production`,
@@ -201,8 +204,8 @@ each name a colour. Whenever tasks enter or change server-side —
 or the generic webhook — any task tag with no registry entry is
 auto-registered with a default colour: source tags are fixed
 (`calendar` green, `jira` blue, `slack` purple, `notion` gray,
-`webhook` orange, `github` teal, `confluence` blue, `outlook`
-blue), other names get a deterministic colour from the palette by
+`webhook` orange, `github` teal, `gitlab` orange, `needs-you`
+red, `confluence` blue, `outlook` blue), other names get a deterministic colour from the palette by
 name hash. Existing entries are never removed or recoloured by
 auto-register. When entries are added, the registry `updatedAt` is
 bumped and a `tags-updated` event with null origin ids is broadcast
@@ -215,9 +218,10 @@ only comes back if a later task write reintroduces the name.
 
 ## Sync integrations
 
-Google Calendar, Jira and Notion sync are fully implemented.
+Google Calendar, Jira, Notion, GitHub and GitLab sync are fully
+implemented (GitHub/GitLab: "needs you" items — see below).
 Slack is a multi-user slash-command integration (below).
-Confluence, GitHub and Outlook are
+Confluence and Outlook are
 registered in the same framework with working OAuth connect
 (authorize → callback → AES-256-GCM-encrypted token storage), but
 their sync is not built yet: `POST .../sync` returns
@@ -228,14 +232,14 @@ set.
 
 | Method | Path | Auth | Body / notes |
 | ------ | ---- | ---- | ------------ |
-| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, needsReconnect, implemented, status: "connected"\|"needs_reconnect"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError, lastSyncApiCalls, options }] }` for all 7 providers (`options` fully defaulted — see below). Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`; if `status` is `"needs_reconnect"` (`needsReconnect: true`), prompt the user to reconnect — the provider revoked the refresh grant. Transient sync failures never set that state. |
+| GET | `/api/integrations` | Bearer | `{ encryptionConfigured, integrations: [{ provider, name, configured, connected, needsReconnect, implemented, status: "connected"\|"needs_reconnect"\|"not_connected"\|"not_configured", missingEnv, accountLabel, connectedAt, lastSyncAt, lastSyncError, lastSyncApiCalls, options }] }` for all 8 providers (`options` fully defaulted — see below). Tokens are never returned. Poll this after opening an `authUrl` until `connected: true`; if `status` is `"needs_reconnect"` (`needsReconnect: true`), prompt the user to reconnect — the provider revoked the refresh grant. Transient sync failures never set that state. |
 | POST | `/api/integrations/:provider/connect` | Bearer | → `{ provider, authUrl, redirectUri, expiresInSeconds: 600 }`. Open `authUrl` in a browser. Missing provider env or `INTEGRATION_ENCRYPTION_KEY` → `503 NOT_CONFIGURED` + `missingEnv` (fail closed: tokens are never stored unencrypted). Unknown provider → `404 UNKNOWN_PROVIDER` + supported list. Aliases: `google`/`calendar`, `microsoft-outlook`. Notion entries also carry `notionDatabaseId`/`notionDatabaseName` (the database picked in Settings, null until picked). |
 | GET | `/api/integrations/:provider/callback` | signed `state` | Provider redirect target (register this URI — see below). Exchanges the code, stores tokens encrypted, returns a "Connected — you can close this tab" page (or an error page). State is HMAC-signed, binds account+provider, expires in 10 minutes. |
 | DELETE | `/api/integrations/:provider` | Bearer | Disconnect (deletes stored tokens; already-imported tasks stay; options are kept). Idempotent. |
 | PUT | `/api/integrations/:provider/options` | Bearer | `{ options: {...partial} }` → `{ ok, provider, options, integration }`. Partial merge; unknown keys dropped; bad boolean/enum/type → `400 INVALID_OPTIONS`. Works before connecting; connect-only providers accept a `{}` no-op; unknown provider → `404`. |
 | GET | `/api/integrations/notion/databases` | Bearer | Databases shared with the Notion connection → `{ databases: [{ id, name }], selectedDatabaseId, selectedDatabaseName }`. Not connected → `409 NOT_CONNECTED`. |
 | PUT | `/api/integrations/notion/database` | Bearer | `{ databaseId }` → stores the pick (verified against the live database list; name taken from Notion). Not shared → `409 NOTION_NOT_SHARED`. |
-| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/time/tags follow the source. → `{ ok, provider, imported, updated, skipped, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
+| POST | `/api/integrations/:provider/sync` | Bearer | Imports items as tasks, deduped by `(source, externalId)`; existing imports keep `id`/`done`/`createdAt`, title/date/time/tags follow the source. → `{ ok, provider, imported, updated, skipped, removed, total, counts, tasks, updatedAt, lastSyncAt, providerApiCalls }` (`removed` = pruned imports, GitHub/GitLab — see below) and broadcasts `tasks-updated` over SSE. Not configured → `503 NOT_CONFIGURED`; connect-only provider → `501 NOT_IMPLEMENTED`; not connected → `409 NOT_CONNECTED`; revoked/invalid refresh grant → `401 NEEDS_RECONNECT` (status becomes `needs_reconnect`); transient provider failure after retries → `502 PROVIDER_UNAVAILABLE` / `429 PROVIDER_RATE_LIMITED` (connection kept, `needsReconnect: false`). |
 
 **Per-user options.** Each status object carries `options`, always
 fully defaulted: Jira `{ assignedToMeOnly: true, orderBy:
@@ -244,7 +248,11 @@ fully defaulted: Jira `{ assignedToMeOnly: true, orderBy:
 false, includeDone: false }`, Google Calendar `{ rangeDays: 1|7 =
 1, includeAllDay: true }` (7 = today + next 6 days, events dated
 by event day), Slack `{ defaultTag: "slack", defaultDate:
-"today"|"tomorrow" = "today" }`, Confluence/GitHub/Outlook `{}`.
+"today"|"tomorrow" = "today" }`, GitHub and GitLab each
+`{ includeReviews: true, includeChangesRequested: true,
+includeCi: true, includeAssigned: true, includeMentions: true }`
+(all booleans; turning one off drops that kind on the next sync —
+pruned like a resolved item), Confluence/Outlook `{}`.
 `PUT .../options` merges a partial object (strings trimmed/
 capped, `defaultTag` normalized like a task tag). Options live in
 their own `integrationOptions` collection /
@@ -266,14 +274,18 @@ reconnect.
 
 **Sessions persist.** Google is connected with
 `access_type=offline` + `prompt=consent`, Jira with the
-`offline_access` scope, and Notion returns a refresh token in its
-token response (rotating on refresh) — all stored encrypted with
-the access token. A Google/Jira connect that returns no refresh
-token fails loudly instead of storing a session that would die in
-~1 hour; Notion is exempt because older public integrations may
-return only a long-lived access token. Sync (manual or scheduled) refreshes an
+`offline_access` scope, GitLab returns a refresh token (rotating
+on refresh), and Notion returns a refresh token in its token
+response (rotating on refresh) — all stored encrypted with the
+access token. A Google/Jira/GitLab connect that returns no
+refresh token fails loudly instead of storing a session that
+would die in ~1 hour; Notion is exempt because older public
+integrations may return only a long-lived access token. GitHub
+OAuth App tokens do not expire and have no refresh token: a
+`401` from GitHub on sync means the grant was revoked →
+`needs_reconnect`. Sync (manual or scheduled) refreshes an
 expired/expiring access token automatically and persists a rotated
-refresh token (Atlassian rotates every refresh; Google usually
+refresh token (Atlassian and GitLab rotate every refresh; Google usually
 omits it and the stored one is kept) before using the new access
 token. Failure rules:
 
@@ -283,7 +295,8 @@ token. Failure rules:
   `PROVIDER_UNAVAILABLE` / `PROVIDER_RATE_LIMITED`. The account
   stays connected and the next scheduled sync tries again.
 - Only a **revoked/invalid refresh grant** (`invalid_grant`, e.g.
-  the user removed YoloDay in Google/Atlassian settings) marks the
+  the user removed YoloDay in Google/Atlassian/GitLab settings, or
+  revoked the GitHub OAuth App) marks the
   account `needs_reconnect` in `GET /api/integrations`
   (`status: "needs_reconnect"`, `needsReconnect: true`, record and
   tokens kept). Server misconfiguration (`invalid_client`) does
@@ -292,8 +305,9 @@ token. Failure rules:
 - A per-account in-process lock serializes manual vs scheduled
   syncs so concurrent refreshes cannot rotate a grant away.
 
-**Hourly background sync.** Every connected Google Calendar, Jira
-and Notion account (Notion: once a database is picked) syncs automatically every `SYNC_INTERVAL_MINUTES`
+**Hourly background sync.** Every connected Google Calendar, Jira,
+Notion, GitHub and GitLab account (Notion: once a database is
+picked) syncs automatically every `SYNC_INTERVAL_MINUTES`
 (default `60`; `0` disables; under 1 clamps to 1). The first run is
 ~5 minutes after boot (plus up to 60s jitter), then each interval
 with jitter; runs never overlap (a tick during a run is skipped),
@@ -329,6 +343,8 @@ the log/health summary):
 | Google Calendar | 1 (access token still valid, 1 events page) or 2 (refresh + 1 page) | 5 (refresh + 4 pages of 250 events) | Access tokens last ~1h, so at hourly cadence expect the refresh most runs: ~2 calls/user/hour ≈ 48/user/day. |
 | Jira | 1 or 2 (same pattern, 1 search page) | 6 (refresh + 5 pages of 100 issues) | ~2 calls/user/hour ≈ 48/user/day at hourly cadence. |
 | Notion | 1 or 2 (1 query page; refresh only after a 401) | 11 (refresh + 10 pages of 100 pages) | ~1 call/user/hour ≈ 24/user/day. Database picker list is 1 search call, user-triggered only. |
+| GitHub | ~5 + up to 3 per open PR you authored (reviews + PR detail + check-runs; capped at 30 PRs) | ~103 (user + 4 searches × 3 pages + 30 PRs × 3) | No token refresh. Turning off `includeChangesRequested`/`includeCi` removes the per-PR calls. Search API has its own rate limit (30 req/min authenticated) — sequential hourly sync stays well under it. |
+| GitLab | ~5 + up to 2 per open MR you authored (reviewers + pipelines; capped at 30 MRs), +1 when the access token refreshes | ~193 (user + 4 lists × 3 pages + 30 MRs × 2 lists × 3 pages) | Access tokens last ~2h, so expect the refresh roughly every other hourly run. Turning off `includeChangesRequested`/`includeCi` removes the per-MR calls. |
 
 Retries on transient failures add at most 2 extra calls per
 request. Connect-time calls (Google userinfo / Atlassian
@@ -378,6 +394,54 @@ and/or `includeDone` (done pages imported as done tasks) is on;
 archived pages are always skipped. API version pinned to
 `2025-09-03` (databases are queried as data sources).
 
+**GitHub sync** imports "needs you" items as today tasks
+(`date: today` in the user's timezone, `time: null`,
+`priority: "needs-you"`, `tags: ["github", "needs-you", <kind>]`,
+`source: "github"`, `url` = the PR/issue), one per kind enabled in
+options: `review` — open PRs with a review requested from you
+(`Review PR <owner/repo>#<n>: <title>`, externalId
+`review:<owner/repo>#<n>`); `changes-requested` — your open PRs
+where some reviewer's latest non-comment review is
+`CHANGES_REQUESTED`; `ci-failed` — your open PRs whose head commit
+has a check run concluding `failure`/`timed_out`; `assigned` —
+open issues assigned to you; `mention` — open PRs/issues
+mentioning you, skipping ones already surfaced as review/assigned.
+Search-backed kinds page up to 300 items each; the
+changes-requested/CI checks cover your 30 most recently updated
+open PRs. Scopes: `repo` (private PRs/issues need it),
+`notifications`, `read:user`.
+
+**GitLab sync** is the same shape (`tags: ["gitlab", "needs-you",
+<kind>]`, `source: "gitlab"`, MRs shown as `<group/project>!<iid>`,
+issues as `<group/project>#<iid>`): `review` — open MRs where you
+are a reviewer; `changes-requested` — your open MRs with a
+reviewer in `changes_requested` state (reviewer-states endpoint,
+GitLab 15+; older instances 404 and that kind is skipped, never
+failing the sync); `ci-failed` — your open MRs whose latest
+pipeline `failed` (titled `Pipeline failed …`); `assigned` — open
+issues assigned to you; `mention` — your pending to-dos with
+action `mentioned` (externalId `mention:<todo id>`; marking the
+to-do done in GitLab clears it), skipping MRs already surfaced as
+review. Lists page up to 300 items each; changes-requested/CI
+cover the first 30 open MRs returned. Scope: `read_api`
+(read-only). Self-managed instances: set `GITLAB_BASE_URL` (see
+setup below) and every authorize/token/API URL derives from it.
+
+**Prune (GitHub/GitLab).** The imported set is authoritative for
+that source: on every successful sync, previously imported
+`github`/`gitlab` tasks whose item is no longer returned —
+review done, PR/MR merged or closed, changes addressed, CI/pipeline
+green, issue closed/unassigned, mention/to-do cleared, or the
+kind turned off in options — are **removed** (counted in
+`removed`), so needs-you tasks resolve themselves. Manual tasks
+and other sources are never pruned. Surviving imports keep
+`id`/`done`/`createdAt`; title/date/tags/priority/url follow the
+source (date re-stamps to today, so an unresolved item stays on
+today). Any fetch failure throws before the merge, so a partial
+list never prunes real tasks; the previous set stays until a sync
+succeeds. Disconnecting deletes tokens but keeps already-imported
+tasks (they then stop updating/pruning).
+
 ### Provider app creation (one-time, per provider)
 
 Every redirect URI is `${API_PUBLIC_URL}/api/integrations/<provider>/callback`
@@ -390,10 +454,40 @@ Every redirect URI is `${API_PUBLIC_URL}/api/integrations/<provider>/callback`
 | Slack | See **Slack app setup** below. | `${API_PUBLIC_URL}/api/integrations/slack/callback` | `SLACK_CLIENT_ID/SECRET` + `SLACK_SIGNING_SECRET` |
 | Confluence | developer.atlassian.com → OAuth 2.0 integration → Permissions → Confluence API: `read:confluence-content.all`, `read:confluence-space.summary` → callback URL. | `${API_PUBLIC_URL}/api/integrations/confluence/callback` | `CONFLUENCE_CLIENT_ID/SECRET` |
 | Notion | notion.so/my-integrations → New integration, type **Public** → Capabilities: **Read content** → Redirect URI; OAuth client id/secret on its page. Users select which pages/databases to share during Connect, then pick one database in YoloDay Settings. | `${API_PUBLIC_URL}/api/integrations/notion/callback` | `NOTION_CLIENT_ID/SECRET` |
-| GitHub | github.com/settings/developers → New OAuth App. **Separate app from sign-in** — a GitHub OAuth App has exactly one callback URL. | `${API_PUBLIC_URL}/api/integrations/github/callback` | `GITHUB_INTEGRATION_CLIENT_ID/SECRET` |
+| GitHub | github.com/settings/developers → New OAuth App. **Separate app from sign-in** — a GitHub OAuth App has exactly one callback URL. Scopes are requested at connect (`repo`, `notifications`, `read:user`), not set on the app. | `${API_PUBLIC_URL}/api/integrations/github/callback` | `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET` |
+| GitLab | gitlab.com → User settings → Applications → Add new application (self-managed: same screen on your instance, or Admin → Applications for an instance-wide app). Scope: `read_api` only; leave "Confidential" on. | `${API_PUBLIC_URL}/api/integrations/gitlab/callback` | `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL`, e.g. `https://gitlab.example.com`, for self-managed; unset = gitlab.com) |
 | Outlook | Azure App registration (portal.azure.com → Microsoft Entra ID → App registrations); Graph delegated `User.Read`, `Calendars.Read`, `Tasks.Read`, `offline_access`. | `${API_PUBLIC_URL}/api/integrations/outlook/callback` | `OUTLOOK_CLIENT_ID/SECRET` |
 
 Plus `INTEGRATION_ENCRYPTION_KEY` for all of them.
+
+**GitHub + GitLab setup, step by step:**
+
+1. Set `API_PUBLIC_URL` (production API origin) and
+   `INTEGRATION_ENCRYPTION_KEY` first — connect fails closed
+   without them.
+2. GitHub: github.com/settings/developers → **New OAuth App**
+   (separate from the sign-in app) → Authorization callback URL
+   `${API_PUBLIC_URL}/api/integrations/github/callback` → copy
+   Client ID + a generated Client Secret into
+   `GITHUB_INTEGRATION_CLIENT_ID` /
+   `GITHUB_INTEGRATION_CLIENT_SECRET`. Users approve scopes
+   `repo` + `notifications` + `read:user` at connect; orgs with
+   OAuth App restrictions may need an org owner to approve the
+   app before private-repo items appear.
+3. GitLab: gitlab.com → User settings → Applications → **Add new
+   application** → Redirect URI
+   `${API_PUBLIC_URL}/api/integrations/gitlab/callback`, scope
+   `read_api` → copy Application ID + Secret into
+   `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET`. Self-managed:
+   create the application on that instance instead and also set
+   `GITLAB_BASE_URL=https://<your-gitlab-host>` (https, no path);
+   the redirect URI registered there is still
+   `${API_PUBLIC_URL}/api/integrations/gitlab/callback`.
+4. Redeploy/restart the API, then in YoloDay Settings →
+   Integrations, GitHub/GitLab show Connect (not
+   `not_configured`); connect, approve, and Sync now — needs-you
+   items land as today tasks, and the hourly job keeps them
+   current after that.
 
 ### Slack app setup (multi-user `/yoloday`)
 

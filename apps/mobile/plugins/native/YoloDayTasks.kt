@@ -78,6 +78,8 @@ object YoloDayTasks {
          * payloads carry no time and read as all-day.
          */
         val time: String? = null,
+        /** 'needs-you' (dev integrations) sorts first in the day list. */
+        val priority: String? = null,
     )
 
     const val PREFS_NAME = "yoloday_native"
@@ -262,6 +264,8 @@ object YoloDayTasks {
                             // legacy payloads without time land here too.
                             time = entry.optString("time").trim()
                                 .takeIf { isTimeKey(it) },
+                            priority = entry.optString("priority").trim()
+                                .takeIf { it == "needs-you" },
                         )
                     )
                 }
@@ -309,6 +313,7 @@ object YoloDayTasks {
             val single = entry.optString("tags").trim()
             if (single.isNotEmpty()) add(single, null)
         }
+        tags.sortBy { if (it.name.equals("needs-you", ignoreCase = true)) 0 else 1 }
         if (tags.isEmpty()) {
             val legacyBox = entry.optString("box").trim()
                 .ifBlank { entry.optString("category").trim() }
@@ -336,6 +341,9 @@ object YoloDayTasks {
         "notion" to "gray",
         "calendar" to "green",
         "webhook" to "orange",
+        "github" to "teal",
+        "gitlab" to "orange",
+        "needs-you" to "red",
     )
 
     /**
@@ -443,7 +451,9 @@ object YoloDayTasks {
      * place in this order on the lock surfaces (ticked, not sunk).
      */
     private val dayOrder: Comparator<Task> =
-        compareBy<Task> { if (it.time == null) 1 else 0 }
+        compareBy<Task> { if (it.done) 1 else 0 }
+            .thenBy { if (it.priority == "needs-you") 0 else 1 }
+            .thenBy { if (it.time == null) 1 else 0 }
             .thenBy { it.time ?: "" }
             .thenBy { it.createdAt }
             .thenBy { it.title.lowercase() }

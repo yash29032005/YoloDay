@@ -31,6 +31,7 @@ const INTEGRATION_ENV = [
   'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'SLACK_SIGNING_SECRET',
   'CONFLUENCE_CLIENT_ID', 'CONFLUENCE_CLIENT_SECRET', 'NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET',
   'GITHUB_INTEGRATION_CLIENT_ID', 'GITHUB_INTEGRATION_CLIENT_SECRET',
+  'GITLAB_CLIENT_ID', 'GITLAB_CLIENT_SECRET', 'GITLAB_BASE_URL',
   'OUTLOOK_CLIENT_ID', 'OUTLOOK_CLIENT_SECRET',
 ];
 for (const k of [
@@ -695,6 +696,86 @@ try {
       integrationsMod.resolveProvider('microsoft-teams') === null &&
       !integrationsMod.INTEGRATION_PROVIDERS.some((p) => p.id === 'teams'));
   }
+  // GitHub/GitLab needs-you sync: stubbed fetch, mapping + prune.
+  {
+    const devSync = await import('../dist/services/devSync.js');
+    check('github/gitlab providers sync-implemented, scopes set',
+      integrationsMod.resolveProvider('github').syncImplemented === true &&
+      integrationsMod.resolveProvider('gitlab').syncImplemented === true &&
+      integrationsMod.resolveProvider('github').scopes.includes('repo') &&
+      integrationsMod.resolveProvider('gitlab').scopes.includes('read_api'));
+    check('github changes-requested: latest review per reviewer wins',
+      devSync.githubChangesRequested([
+        { user: { login: 'a' }, state: 'CHANGES_REQUESTED' },
+        { user: { login: 'a' }, state: 'APPROVED' },
+      ]) === false &&
+      devSync.githubChangesRequested([
+        { user: { login: 'a' }, state: 'APPROVED' },
+        { user: { login: 'b' }, state: 'CHANGES_REQUESTED' },
+        { user: { login: 'b' }, state: 'COMMENTED' },
+      ]) === true);
+    const ghItem = (number, title) => ({
+      number, title,
+      repository_url: 'https://api.github.com/repos/acme/app',
+      html_url: `https://github.com/acme/app/pull/${number}`,
+    });
+    const ghFetch = async (url) => {
+      const u = String(url);
+      if (u.endsWith('/user')) return jsonRes(200, { login: 'yash' });
+      if (u.includes('review-requested')) return jsonRes(200, { items: [ghItem(1, 'Review me')] });
+      if (u.includes('assignee')) return jsonRes(200, { items: [ghItem(2, 'Fix bug')] });
+      if (u.includes('mentions')) return jsonRes(200, { items: [ghItem(1, 'Review me'), ghItem(3, 'Ping')] });
+      if (u.includes('author')) return jsonRes(200, { items: [ghItem(4, 'My PR')] });
+      if (u.includes('/reviews')) return jsonRes(200, [{ user: { login: 'a' }, state: 'CHANGES_REQUESTED' }]);
+      if (u.includes('/check-runs')) return jsonRes(200, { check_runs: [{ conclusion: 'failure' }] });
+      if (u.includes('/pulls/4')) return jsonRes(200, { head: { sha: 'abc' } });
+      return jsonRes(404, {});
+    };
+    const ghTasks = await devSync.fetchGitHubTasks('tok', '2026-12-22',
+      { fetchImpl: ghFetch, sleep: noSleep });
+    check('github sync: review+assigned+mention deduped+changes+ci needs-you tasks',
+      ghTasks.length === 5 &&
+      ghTasks.every((x) => x.priority === 'needs-you' && x.date === '2026-12-22' &&
+        x.tags.includes('github') && x.tags.includes('needs-you') && x.url) &&
+      ghTasks.some((x) => x.externalId === 'ci:acme/app#4') &&
+      ghTasks.filter((x) => x.externalId.endsWith('#1')).length === 1,
+      JSON.stringify(ghTasks.map((x) => x.externalId)));
+    const ghNoMentions = await devSync.fetchGitHubTasks('tok', '2026-12-22',
+      { fetchImpl: ghFetch, sleep: noSleep, options: { includeMentions: false, includeCi: false } });
+    check('github sync options toggle categories off',
+      ghNoMentions.length === 3 &&
+      !ghNoMentions.some((x) => x.externalId.startsWith('mention:') || x.externalId.startsWith('ci:')));
+    const glFetch = async (url) => {
+      const u = String(url);
+      if (u.endsWith('/user')) return jsonRes(200, { username: 'yash' });
+      if (u.includes('reviewer_username')) return jsonRes(200, [
+        { iid: 1, project_id: 9, title: 'Review MR', web_url: 'https://gitlab.com/a/b/-/merge_requests/1', references: { full: 'a/b!1' } }]);
+      if (u.includes('/issues?')) return jsonRes(200, [
+        { iid: 2, project_id: 9, title: 'Bug', web_url: 'https://gitlab.com/a/b/-/issues/2', references: { full: 'a/b#2' } }]);
+      if (u.includes('/todos?')) return jsonRes(200, [
+        { id: 77, target_url: 'https://gitlab.com/a/b/-/merge_requests/3', project: { id: 9 },
+          target: { iid: 3, title: 'Ping', references: { full: 'a/b!3' } } }]);
+      if (u.includes('created_by_me')) return jsonRes(200, [
+        { iid: 4, project_id: 9, title: 'My MR', web_url: 'https://gitlab.com/a/b/-/merge_requests/4', references: { full: 'a/b!4' } }]);
+      if (u.includes('/reviewers')) return jsonRes(200, [{ state: 'changes_requested' }]);
+      if (u.includes('/pipelines')) return jsonRes(200, [{ status: 'failed' }]);
+      return jsonRes(404, {});
+    };
+    const glTasks = await devSync.fetchGitLabTasks('tok', '2026-12-22',
+      { fetchImpl: glFetch, sleep: noSleep });
+    check('gitlab sync: review+assigned+mention+changes+pipeline needs-you tasks',
+      glTasks.length === 5 &&
+      glTasks.every((x) => x.priority === 'needs-you' && x.source === 'gitlab' &&
+        x.tags.includes('gitlab') && x.url) &&
+      glTasks.some((x) => x.title.startsWith('Pipeline failed a/b!4')),
+      JSON.stringify(glTasks.map((x) => x.externalId)));
+    const pruned = tasksMod.mergeImportedTasks(
+      [...ghTasks, { id: 'mine', title: 'Mine', done: false, date: '2026-12-22', time: null, tags: [], createdAt: 1 }],
+      ghTasks.slice(0, 1), { pruneSource: 'github' });
+    check('merge pruneSource removes resolved dev tasks, keeps manual',
+      pruned.counts.removed === 4 && pruned.tasks.length === 2 &&
+      pruned.tasks.some((x) => x.id === 'mine'));
+  }
   // Integration options: defaults, normalize/validate, JQL builder,
   // calendar/notion mapping + fetch honouring options, Slack defaults.
   {
@@ -708,7 +789,10 @@ try {
         { rangeDays: 1, includeAllDay: true }) &&
       eq(integrationsMod.normalizeIntegrationOptions('slack'),
         { defaultTag: 'slack', defaultDate: 'today' }) &&
-      eq(integrationsMod.normalizeIntegrationOptions('github'), {}) &&
+      eq(integrationsMod.normalizeIntegrationOptions('github'),
+        { includeReviews: true, includeChangesRequested: true, includeCi: true, includeAssigned: true, includeMentions: true }) &&
+      eq(integrationsMod.normalizeIntegrationOptions('gitlab'),
+        integrationsMod.normalizeIntegrationOptions('github')) &&
       eq(integrationsMod.defaultIntegrationOptions('confluence'), {}));
     check('options normalize: unknown dropped, bad values fall back, tag/projectFilter cleaned',
       eq(integrationsMod.normalizeIntegrationOptions('jira',
@@ -1504,8 +1588,9 @@ try {
   check('integrations without token 401', intNoAuth.status === 401);
   const intList = await call('GET', '/api/integrations', { token: tokenA });
   const byProvider = Object.fromEntries(intList.json.integrations.map((i) => [i.provider, i]));
-  check('integrations list has all 7 providers (no Teams) + encryptionConfigured',
-    intList.status === 200 && intList.json.integrations.length === 7 &&
+  check('integrations list has all 8 providers (no Teams) + encryptionConfigured',
+    intList.status === 200 && intList.json.integrations.length === 8 &&
+    byProvider.github.implemented === true && byProvider.gitlab.implemented === true &&
     !byProvider.teams &&
     intList.json.encryptionConfigured === true, JSON.stringify(intList.json));
   check('google-calendar configured, implemented, not_connected',
@@ -1515,12 +1600,15 @@ try {
     byProvider['google-calendar'].connected === false &&
     byProvider['google-calendar'].needsReconnect === false &&
     byProvider['google-calendar'].lastSyncApiCalls === null);
-  check('jira + notion configured + implemented; confluence/github/outlook not_configured',
+  check('jira + notion configured + implemented; github/gitlab implemented not_configured; confluence/outlook connect-only',
     byProvider.jira.configured === true && byProvider.jira.implemented === true &&
     byProvider.notion.configured === true && byProvider.notion.implemented === true &&
     byProvider.notion.status === 'not_connected' &&
     byProvider.notion.notionDatabaseId === null &&
-    ['confluence', 'github', 'outlook'].every(
+    ['github', 'gitlab'].every(
+      (id) => byProvider[id].status === 'not_configured' && byProvider[id].implemented === true,
+    ) &&
+    ['confluence', 'outlook'].every(
       (id) => byProvider[id].status === 'not_configured' && byProvider[id].implemented === false,
     ));
   check('slack configured (client pair + signing secret), not_connected, no sync',
@@ -1536,8 +1624,11 @@ try {
       { rangeDays: 1, includeAllDay: true }) &&
     JSON.stringify(byProvider.slack.options) === JSON.stringify(
       { defaultTag: 'slack', defaultDate: 'today' }) &&
-    ['confluence', 'github', 'outlook'].every(
-      (id) => JSON.stringify(byProvider[id].options) === '{}'),
+    ['confluence', 'outlook'].every(
+      (id) => JSON.stringify(byProvider[id].options) === '{}') &&
+    ['github', 'gitlab'].every(
+      (id) => byProvider[id].options.includeReviews === true &&
+        byProvider[id].options.includeMentions === true),
     JSON.stringify(intList.json.integrations.map((i) => [i.provider, i.options])));
   const gcalConnect = await call('POST', '/api/integrations/google-calendar/connect', { token: tokenA, body: {} });
   const gcalUrl = new URL(gcalConnect.json.authUrl ?? 'http://invalid');
@@ -1654,12 +1745,15 @@ try {
     notionOpt.json.options.includeDone === false,
     JSON.stringify([calOpt.json, calOptBad.json, notionOpt.json]));
   const githubOpt = await call('PUT', '/api/integrations/github/options',
-    { token: tokenA, body: { options: { whatever: true } } });
+    { token: tokenA, body: { options: { includeMentions: false, whatever: true } } });
+  const gitlabOptBad = await call('PUT', '/api/integrations/gitlab/options',
+    { token: tokenA, body: { options: { includeCi: 'yes' } } });
   const unknownOpt = await call('PUT', '/api/integrations/myspace/options',
     { token: tokenA, body: { options: {} } });
-  check('options PUT connect-only {} no-op; unknown provider 404',
-    githubOpt.status === 200 && JSON.stringify(githubOpt.json.options) === '{}' &&
-    JSON.stringify(githubOpt.json.integration.options) === '{}' &&
+  check('options PUT github dev toggles stored; gitlab bad boolean 400; unknown 404',
+    githubOpt.status === 200 && githubOpt.json.options.includeMentions === false &&
+    githubOpt.json.options.includeReviews === true &&
+    gitlabOptBad.status === 400 && gitlabOptBad.json.code === 'INVALID_OPTIONS' &&
     unknownOpt.status === 404 && unknownOpt.json.code === 'UNKNOWN_PROVIDER',
     JSON.stringify([githubOpt.json, unknownOpt.json]));
   const jiraDisconnect = await call('DELETE', '/api/integrations/jira', { token: tokenA });

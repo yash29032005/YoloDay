@@ -6,7 +6,7 @@ import {
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import type { Task } from '../types';
 import { tagColorHex } from '../utils/tags';
-import { formatTaskTime } from '../utils/tasks';
+import { formatTaskTime, orderedTaskTags, taskTagLabel } from '../utils/tasks';
 
 // One task row: tap edits, long-press moves, tag chips filter.
 export function TaskRow(props: Pick<YoloDayApp, 'name' | 'tagDefs' | 'tagFilter' | 'setTagFilter' | 'setMoveId' | 't' | 'styles' | 'toggleTask' | 'openDetail'> & { task: Task; index: number }) {
@@ -61,7 +61,7 @@ export function TaskRow(props: Pick<YoloDayApp, 'name' | 'tagDefs' | 'tagFilter'
           ) : null}
           {task.tags.length > 0 ? (
             <View style={styles.tagChipsRow}>
-              {task.tags.slice(0, 2).map((tag) => {
+              {orderedTaskTags(task.tags).slice(0, 2).map((tag) => {
                 const hex = tagColorHex(tag, tagDefs);
                 return (
                   <Pressable
@@ -79,7 +79,7 @@ export function TaskRow(props: Pick<YoloDayApp, 'name' | 'tagDefs' | 'tagFilter'
                   >
                     <View style={[styles.tagDot, { backgroundColor: hex }]} />
                     <Text numberOfLines={1} ellipsizeMode="tail" style={styles.tagChipText}>
-                      {tag}
+                      {taskTagLabel(tag)}
                     </Text>
                   </Pressable>
                 );

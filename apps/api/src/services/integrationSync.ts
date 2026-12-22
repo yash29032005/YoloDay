@@ -13,7 +13,9 @@ import {
   resolveProvider,
 } from './integrations';
 import { cacheDel, cacheGet, cacheSet, integrationCacheKey } from './redisCache';
+import { fetchGitHubTasks, fetchGitLabTasks } from './devSync';
 import {
+  DevIntegrationOptions,
   GoogleCalendarIntegrationOptions,
   JiraIntegrationOptions,
   NotionIntegrationOptions,
@@ -80,8 +82,15 @@ export interface SyncResult {
   imported: number;
   updated: number;
   skipped: number;
+  removed: number;
   total: number;
-  counts: { imported: number; updated: number; skipped: number; total: number };
+  counts: {
+    imported: number;
+    updated: number;
+    skipped: number;
+    removed: number;
+    total: number;
+  };
   tasks: Task[];
   updatedAt: string;
   lastSyncAt: string;
@@ -213,8 +222,19 @@ export async function syncIntegration(input: {
     // path) so a Settings change applies to the next run with no reconnect.
     const optionRecords = await loadIntegrationOptions().catch(() => []);
     const options = optionsForUser(optionRecords, user.id, provider.id);
+    const todayKey = todayInTimezone(user.timezone);
     const fetchImported = (accessToken: string, cloudId?: string | null) =>
-      provider.id === 'google-calendar'
+      provider.id === 'github'
+        ? fetchGitHubTasks(accessToken, todayKey, {
+            counter,
+            options: options as DevIntegrationOptions,
+          })
+        : provider.id === 'gitlab'
+          ? fetchGitLabTasks(accessToken, todayKey, {
+              counter,
+              options: options as DevIntegrationOptions,
+            })
+          : provider.id === 'google-calendar'
         ? fetchGoogleCalendarTasks(accessToken, user.timezone, {
             counter,
             options: options as GoogleCalendarIntegrationOptions,
@@ -272,7 +292,14 @@ export async function syncIntegration(input: {
       Array.isArray(stored?.tasks) ? stored.tasks : [],
       today,
     );
-    const { tasks, counts } = mergeImportedTasks(existing, imported);
+    const { tasks, counts } = mergeImportedTasks(existing, imported, {
+      // Dev integrations: imported set is authoritative, resolved
+      // needs-you items are removed.
+      pruneSource:
+        provider.id === 'github' || provider.id === 'gitlab'
+          ? provider.id
+          : undefined,
+    });
     // Newer than any stored client write so last-write-wins clients
     // (and the SSE broadcast) apply the imported state.
     const updatedAt = new Date(
@@ -329,6 +356,7 @@ export async function syncIntegration(input: {
       imported: counts.imported,
       updated: counts.updated,
       skipped: counts.skipped,
+      removed: counts.removed,
       total: counts.total,
       counts,
       tasks,
@@ -405,7 +433,7 @@ export interface ScheduledSyncDeps {
 }
 
 /**
- * Sync every connected Google Calendar + Jira + Notion account once (Notion
+ * Sync every connected sync-implemented account once (Notion
  * accounts with no database picked yet are skipped — a manual sync tells the
  * user to choose one), sequentially.
  */

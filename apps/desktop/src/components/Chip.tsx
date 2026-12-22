@@ -1,3 +1,4 @@
+import { taskTagLabel } from '../api';
 import { tagChipStyle } from '../utils/tags';
 
 // Tag chip on a task row; click toggles the tag filter.
@@ -14,7 +15,7 @@ export function Chip({ name, hex, active, title, onClick }: {
       title={title}
       onClick={onClick}>
       <span className="tag-dot" style={{ background: hex }} />
-      <span className="task-tag-name">{name}</span>
+      <span className="task-tag-name">{taskTagLabel(name)}</span>
     </button>
   );
 }

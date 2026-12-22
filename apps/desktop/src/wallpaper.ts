@@ -13,7 +13,9 @@ import {
   formatTaskTime,
   defaultTagColor,
   normalizeTagName,
+  orderedTaskTags,
   pinnedNote,
+  taskTagLabel,
   storage,
   todayKey,
   type Note,
@@ -179,9 +181,8 @@ async function renderWallpaperPng(
     ctx.drawImage(duck, width - padX - duckWidth, padTop - Math.round(10 * u), duckWidth, duckHeight);
   }
 
-  // Today's tasks in one card, two columns: timed tasks first by time
-  // (shown before the title), then all-day; creation order within each
-  // group so ticking a task doesn't move it (done stay ticked/dimmed).
+  // Today's tasks in one card, two columns, in day-list order
+  // (needs-you, then timed, then all-day, done last ticked/dimmed).
   // Tags show as small coloured chips inline after each title.
   const gridTop = y + Math.round(36 * u);
   const cardX = padX;
@@ -239,15 +240,15 @@ async function renderWallpaperPng(
 
     // Measure the chips first so the title truncates around them instead
     // of running underneath. At most MAX_TAG_CHIPS, then a muted "+k".
-    const tags = (Array.isArray(task.tags) ? task.tags : [])
-      .map(normalizeTagName)
-      .filter(Boolean);
+    const tags = orderedTaskTags(
+      (Array.isArray(task.tags) ? task.tags : []).map(normalizeTagName).filter(Boolean),
+    );
     const chipGap = Math.round(6 * u);
     const chipPadX = Math.round(9 * u);
     const chipHeight = Math.round(22 * u);
     ctx.font = `600 ${Math.round(13 * u)}px ${FONT}`;
     const chips = tags.slice(0, MAX_TAG_CHIPS).map((name) => {
-      const label = truncate(ctx, name, Math.round(96 * u));
+      const label = truncate(ctx, taskTagLabel(name), Math.round(96 * u));
       return { label, hex: tagHex(name, tagByName), width: Math.ceil(ctx.measureText(label).width) + chipPadX * 2 + Math.round(11 * u) };
     });
     if (tags.length > MAX_TAG_CHIPS) {

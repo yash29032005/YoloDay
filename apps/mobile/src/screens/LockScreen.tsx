@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { tagColorHex } from '../utils/tags';
-import { formatTaskTime } from '../utils/tasks';
+import { formatTaskTime, orderedTaskTags, taskTagLabel } from '../utils/tasks';
 
 // Lock page.
 export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tagDefs' | 't' | 'styles' | 'todayTasks' | 'lockPreviewTasks' | 'lockPreviewHidden' | 'today' | 'previewPinnedNote'>) {
@@ -47,7 +47,7 @@ export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tag
             ) : null}
             {task.tags.length > 0 ? (
               <View style={styles.tagChipsRow}>
-                {task.tags.slice(0, 2).map((tag) => {
+                {orderedTaskTags(task.tags).slice(0, 2).map((tag) => {
                   const hex = tagColorHex(tag, tagDefs);
                   return (
                     <View
@@ -59,7 +59,7 @@ export function LockScreen(props: Pick<YoloDayApp, 'setPage' | 'settings' | 'tag
                     >
                       <View style={[styles.tagDot, { backgroundColor: hex }]} />
                       <Text numberOfLines={1} ellipsizeMode="tail" style={styles.tagChipText}>
-                        {tag}
+                        {taskTagLabel(tag)}
                       </Text>
                     </View>
                   );

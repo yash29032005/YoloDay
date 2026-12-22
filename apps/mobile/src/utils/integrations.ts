@@ -7,14 +7,15 @@ export const INTEGRATION_DEFS: IntegrationDef[] = [
   { key: 'confluence', label: 'Confluence', aliases: ['confluence', 'atlassianconfluence'] },
   { key: 'notion', label: 'Notion', aliases: ['notion'] },
   { key: 'github', label: 'GitHub', aliases: ['github'] },
+  { key: 'gitlab', label: 'GitLab', aliases: ['gitlab'] },
   { key: 'outlook', label: 'Outlook', aliases: ['outlook', 'microsoftoutlook', 'microsoft'] },
 ];
 
 
 /** Providers whose items actually sync; the rest are connect-only (Slack
  *  adds tasks via /yoloday instead of syncing). */
-export const SYNCABLE_INTEGRATIONS = new Set(['google-calendar', 'jira', 'notion']);
-export const CONNECT_ONLY_INTEGRATIONS = new Set(['confluence', 'github', 'outlook']);
+export const SYNCABLE_INTEGRATIONS = new Set(['google-calendar', 'jira', 'notion', 'github', 'gitlab']);
+export const CONNECT_ONLY_INTEGRATIONS = new Set(['confluence', 'outlook']);
 
 export function defaultIntegrationOptions(key: string): IntegrationOptions {
   switch (key) {
@@ -26,6 +27,15 @@ export function defaultIntegrationOptions(key: string): IntegrationOptions {
       return { rangeDays: 1, includeAllDay: true };
     case 'slack':
       return { defaultTag: 'slack', defaultDate: 'today' };
+    case 'github':
+    case 'gitlab':
+      return {
+        includeReviews: true,
+        includeChangesRequested: true,
+        includeCi: true,
+        includeAssigned: true,
+        includeMentions: true,
+      };
     default:
       return {};
   }
@@ -54,6 +64,14 @@ export function normalizeIntegrationOptions(key: string, raw: unknown): Integrat
     if (obj.defaultDate === 'today' || obj.defaultDate === 'tomorrow') {
       options.defaultDate = obj.defaultDate;
     }
+  } else if (key === 'github' || key === 'gitlab') {
+    if (typeof obj.includeReviews === 'boolean') options.includeReviews = obj.includeReviews;
+    if (typeof obj.includeChangesRequested === 'boolean') {
+      options.includeChangesRequested = obj.includeChangesRequested;
+    }
+    if (typeof obj.includeCi === 'boolean') options.includeCi = obj.includeCi;
+    if (typeof obj.includeAssigned === 'boolean') options.includeAssigned = obj.includeAssigned;
+    if (typeof obj.includeMentions === 'boolean') options.includeMentions = obj.includeMentions;
   }
   return options;
 }

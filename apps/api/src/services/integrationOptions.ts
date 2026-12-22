@@ -27,6 +27,14 @@ export interface GoogleCalendarIntegrationOptions {
   includeAllDay: boolean;
 }
 
+export interface DevIntegrationOptions {
+  includeReviews: boolean;
+  includeChangesRequested: boolean;
+  includeCi: boolean;
+  includeAssigned: boolean;
+  includeMentions: boolean;
+}
+
 export interface SlackIntegrationOptions {
   /** Tag applied to /yoloday tasks (replaces the plain 'slack'
    * tag; explicit #tags in the command are added on top). */
@@ -40,6 +48,7 @@ export type IntegrationOptions =
   | NotionIntegrationOptions
   | GoogleCalendarIntegrationOptions
   | SlackIntegrationOptions
+  | DevIntegrationOptions
   | Record<string, never>;
 
 export const PROJECT_FILTER_MAX = 200;
@@ -60,6 +69,15 @@ export function defaultIntegrationOptions(provider: string): IntegrationOptions 
       return { rangeDays: 1, includeAllDay: true };
     case 'slack':
       return { defaultTag: 'slack', defaultDate: 'today' };
+    case 'github':
+    case 'gitlab':
+      return {
+        includeReviews: true,
+        includeChangesRequested: true,
+        includeCi: true,
+        includeAssigned: true,
+        includeMentions: true,
+      };
     default:
       return {};
   }
@@ -123,6 +141,16 @@ function normalizeValue(
     case 'notion.includeUndated':
     case 'notion.includeDone':
     case 'google-calendar.includeAllDay':
+    case 'github.includeReviews':
+    case 'github.includeChangesRequested':
+    case 'github.includeCi':
+    case 'github.includeAssigned':
+    case 'github.includeMentions':
+    case 'gitlab.includeReviews':
+    case 'gitlab.includeChangesRequested':
+    case 'gitlab.includeCi':
+    case 'gitlab.includeAssigned':
+    case 'gitlab.includeMentions':
       return boolOr(value, fallback as boolean);
     case 'jira.orderBy': {
       const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -149,6 +177,8 @@ const BOOLEAN_KEYS: Record<string, string[]> = {
   jira: ['assignedToMeOnly', 'includeDone'],
   notion: ['includeUndated', 'includeDone'],
   'google-calendar': ['includeAllDay'],
+  github: ['includeReviews', 'includeChangesRequested', 'includeCi', 'includeAssigned', 'includeMentions'],
+  gitlab: ['includeReviews', 'includeChangesRequested', 'includeCi', 'includeAssigned', 'includeMentions'],
 };
 
 /**

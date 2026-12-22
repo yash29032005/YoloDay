@@ -1,3 +1,4 @@
+import { SOURCE_TAG_COLORS } from '../theme';
 import type { Note, TagDef } from '../types';
 import { isDateKey } from './date';
 import { parseStamp } from './tasks';
@@ -51,9 +52,16 @@ export function notesSignature(notes: Note[]): string {
   );
 }
 
-/** Tag registry colours for the native payload: name -> colour key. */
+/**
+ * Tag colours for the native payload: name -> colour key. Source-tag
+ * defaults (github/gitlab/needs-you/…) sit under the registry colours,
+ * so lock chips match the app even before registration syncs.
+ */
 export function lockTagColors(tagDefs: TagDef[]): Record<string, string> {
-  return Object.fromEntries(tagDefs.map((def) => [def.name, def.color]));
+  return {
+    ...SOURCE_TAG_COLORS,
+    ...Object.fromEntries(tagDefs.map((def) => [def.name, def.color])),
+  };
 }
 
 /** Pinned note for lock surfaces: one truncated line, or undefined. */

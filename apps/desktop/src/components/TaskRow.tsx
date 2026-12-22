@@ -1,4 +1,4 @@
-import { formatTaskTime, type TagDef, type Task } from '../api';
+import { formatTaskTime, orderedTaskTags, type TagDef, type Task } from '../api';
 import { tagHex } from '../utils/tags';
 import { Chip } from './Chip';
 
@@ -14,8 +14,9 @@ export function TaskRow({ task: t, compact = false, tagByName, tagFilter,
 }) {
   // Compact week/month cells show fewer chips so rows stay short.
   const maxChips = compact ? 2 : 3;
-  const shownTags = t.tags.slice(0, maxChips);
-  const extraTags = t.tags.slice(maxChips);
+  const orderedTags = orderedTaskTags(t.tags);
+  const shownTags = orderedTags.slice(0, maxChips);
+  const extraTags = orderedTags.slice(maxChips);
   return (
     <div
       key={t.id}

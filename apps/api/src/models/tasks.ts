@@ -22,6 +22,10 @@ export interface Task {
   source?: string;
   /** Id in the source system; (source, externalId) is the dedupe key. */
   externalId?: string;
+  /** 'needs-you' = blocking someone (dev integrations); sorts first. */
+  priority?: 'needs-you';
+  /** Link back to the source item (PR/MR/issue). */
+  url?: string;
 }
 
 export function isDateKey(value: unknown): value is string {
@@ -172,6 +176,10 @@ export function normalizeTask(raw: unknown, today: string): Task | null {
     t.externalId != null && String(t.externalId).trim()
       ? String(t.externalId).trim().slice(0, 256)
       : undefined;
+  const url =
+    typeof t.url === 'string' && /^https?:\/\//.test(t.url.trim())
+      ? t.url.trim().slice(0, 1024)
+      : undefined;
 
   return {
     id,
@@ -183,6 +191,8 @@ export function normalizeTask(raw: unknown, today: string): Task | null {
     createdAt: normalizeCreatedAt(t.createdAt ?? t.created_at),
     ...(source ? { source } : {}),
     ...(externalId ? { externalId } : {}),
+    ...(t.priority === 'needs-you' ? { priority: 'needs-you' as const } : {}),
+    ...(url ? { url } : {}),
   };
 }
 
@@ -231,6 +241,7 @@ export interface MergeCounts {
   imported: number;
   updated: number;
   skipped: number;
+  removed: number;
   total: number;
 }
 
@@ -242,8 +253,29 @@ export interface MergeCounts {
 export function mergeImportedTasks(
   existing: Task[],
   imported: Task[],
+  opts: { pruneSource?: string } = {},
 ): { tasks: Task[]; counts: MergeCounts } {
-  const tasks = [...existing];
+  // pruneSource: the imported set is authoritative for that source —
+  // items no longer returned (review done, CI green, issue closed) are
+  // removed, so needs-you tasks resolve themselves.
+  let removed = 0;
+  let base = existing;
+  if (opts.pruneSource) {
+    const keep = new Set(
+      imported
+        .filter((t) => t.source === opts.pruneSource && t.externalId)
+        .map((t) => t.externalId as string),
+    );
+    base = existing.filter((t) => {
+      const drop =
+        t.source === opts.pruneSource &&
+        t.externalId != null &&
+        !keep.has(t.externalId);
+      if (drop) removed += 1;
+      return !drop;
+    });
+  }
+  const tasks = [...base];
   const indexByExternal = new Map<string, number>();
   tasks.forEach((t, i) => {
     if (t.source && t.externalId) indexByExternal.set(`${t.source}:${t.externalId}`, i);
@@ -269,22 +301,27 @@ export function mergeImportedTasks(
       current.date !== incoming.date ||
       // ?? null: stored tasks from before `time` existed.
       (current.time ?? null) !== (incoming.time ?? null) ||
-      current.tags.join('\n') !== incoming.tags.join('\n');
+      current.tags.join('\n') !== incoming.tags.join('\n') ||
+      (current.priority ?? null) !== (incoming.priority ?? null) ||
+      (current.url ?? null) !== (incoming.url ?? null);
     if (!changed) {
       skipped += 1;
       continue;
     }
+    const { priority: _p, url: _u, ...rest } = current;
     tasks[idx] = {
-      ...current,
+      ...rest,
       title: incoming.title,
       date: incoming.date,
       time: incoming.time ?? null,
       tags: incoming.tags,
+      ...(incoming.priority ? { priority: incoming.priority } : {}),
+      ...(incoming.url ? { url: incoming.url } : {}),
     };
     updated += 1;
   }
   return {
     tasks,
-    counts: { imported: created, updated, skipped, total: imported.length },
+    counts: { imported: created, updated, skipped, removed, total: imported.length },
   };
 }

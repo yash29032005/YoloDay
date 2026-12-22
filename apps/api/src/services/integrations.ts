@@ -28,6 +28,7 @@ export {
   validateIntegrationOptions,
 } from './integrationOptions';
 export type {
+  DevIntegrationOptions,
   GoogleCalendarIntegrationOptions,
   IntegrationOptions,
   JiraIntegrationOptions,
@@ -36,10 +37,11 @@ export type {
 } from './integrationOptions';
 
 /**
- * Sync integrations framework. Google Calendar, Jira, Notion: OAuth + sync
- * as tasks. Slack: slash command only (slack.ts). Confluence/GitHub/Outlook:
- * connect-only, sync is 501. Missing env: not_configured / 503. Tokens
- * AES-256-GCM encrypted; connect fails closed without the key.
+ * Sync integrations framework. Google Calendar, Jira, Notion, GitHub,
+ * GitLab: OAuth + sync as tasks (dev sync in devSync.ts). Slack: slash
+ * command only (slack.ts). Confluence/Outlook: connect-only, sync is 501.
+ * Missing env: not_configured / 503. Tokens AES-256-GCM encrypted;
+ * connect fails closed without the key.
  */
 
 export type IntegrationProviderId =
@@ -49,6 +51,7 @@ export type IntegrationProviderId =
   | 'confluence'
   | 'notion'
   | 'github'
+  | 'gitlab'
   | 'outlook';
 
 export interface IntegrationProvider {
@@ -163,15 +166,31 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   {
     id: 'github',
     name: 'GitHub',
-    syncImplemented: false,
+    syncImplemented: true,
     // Separate from the sign-in GITHUB_CLIENT_ID app: a GitHub OAuth
     // App has exactly one callback URL, so integrations need their own.
+    // `repo` is required to see private PRs/issues; OAuth App tokens
+    // do not expire, so there is no refresh token (401 = reconnect).
     clientIdEnv: 'GITHUB_INTEGRATION_CLIENT_ID',
     clientSecretEnv: 'GITHUB_INTEGRATION_CLIENT_SECRET',
     authorizeUrl: 'https://github.com/login/oauth/authorize',
     tokenUrl: 'https://github.com/login/oauth/access_token',
-    scopes: ['read:user', 'notifications'],
+    scopes: ['repo', 'notifications', 'read:user'],
     tokenStyle: 'json',
+  },
+  {
+    id: 'gitlab',
+    name: 'GitLab',
+    syncImplemented: true,
+    clientIdEnv: 'GITLAB_CLIENT_ID',
+    clientSecretEnv: 'GITLAB_CLIENT_SECRET',
+    // Self-managed instances: set GITLAB_BASE_URL (https://gitlab.example.com);
+    // authorize/token/API URLs derive from it (gitlabBaseUrl below).
+    authorizeUrl: 'https://gitlab.com/oauth/authorize',
+    tokenUrl: 'https://gitlab.com/oauth/token',
+    scopes: ['read_api'],
+    tokenStyle: 'form',
+    refreshTokenRequired: true,
   },
   {
     id: 'outlook',
@@ -475,13 +494,31 @@ function transientError(provider: IntegrationProvider, status: number): Integrat
       );
 }
 
-function needsReconnectError(provider: IntegrationProvider): IntegrationError {
+export function needsReconnectError(provider: IntegrationProvider): IntegrationError {
   return new IntegrationError(
     401,
     'NEEDS_RECONNECT',
     `${provider.name} access was revoked or expired. Reconnect ${provider.name} to sync again.`,
     { needsReconnect: true },
   );
+}
+
+/** GitLab instance base (self-managed support); gitlab.com default. */
+export function gitlabBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.GITLAB_BASE_URL?.trim().replace(/\/+$/, '');
+  return raw && /^https:\/\//.test(raw) ? raw : 'https://gitlab.com';
+}
+
+function providerAuthorizeUrl(provider: IntegrationProvider): string {
+  return provider.id === 'gitlab'
+    ? `${gitlabBaseUrl()}/oauth/authorize`
+    : provider.authorizeUrl;
+}
+
+function providerTokenUrl(provider: IntegrationProvider): string {
+  return provider.id === 'gitlab'
+    ? `${gitlabBaseUrl()}/oauth/token`
+    : provider.tokenUrl;
 }
 
 export function buildAuthorizeUrl(
@@ -504,7 +541,7 @@ export function buildAuthorizeUrl(
     // Slack bot scopes go in `scope`; that is what we request.
     params.set('scope', provider.scopes.join(' '));
   }
-  return `${provider.authorizeUrl}?${params}`;
+  return `${providerAuthorizeUrl(provider)}?${params}`;
 }
 
 async function tokenRequest(
@@ -528,7 +565,7 @@ async function tokenRequest(
     try {
       if (opts.counter) opts.counter.count += 1;
       if (provider.tokenStyle === 'json') {
-        res = await doFetch(provider.tokenUrl, {
+        res = await doFetch(providerTokenUrl(provider), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({
@@ -540,7 +577,7 @@ async function tokenRequest(
       } else if (provider.tokenStyle === 'basic-json') {
         // Notion: HTTP Basic client auth + JSON body, no
         // client_id/secret in the body.
-        res = await doFetch(provider.tokenUrl, {
+        res = await doFetch(providerTokenUrl(provider), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -564,7 +601,7 @@ async function tokenRequest(
         if (provider.tokenIncludesScope && provider.scopes.length) {
           body.set('scope', provider.scopes.join(' '));
         }
-        res = await doFetch(provider.tokenUrl, { method: 'POST', headers, body });
+        res = await doFetch(providerTokenUrl(provider), { method: 'POST', headers, body });
       }
     } catch {
       // Network failure: transient, connection is kept.
@@ -602,7 +639,7 @@ async function tokenRequest(
 }
 
 /** One provider data call with transient retry (network/408/429/5xx, Retry-After honoured). */
-async function providerDataRequest(
+export async function providerDataRequest(
   provider: IntegrationProvider,
   url: string,
   init: RequestInit,
@@ -718,6 +755,8 @@ export async function exchangeIntegrationCode(
         'Slack connected but did not return a workspace/user, so /yoloday could not be linked. Try connecting again.',
       );
     }
+  } else if (provider.id === 'github' || provider.id === 'gitlab') {
+    tokens.accountLabel = await devAccountLabel(provider.id, tokens.accessToken).catch(() => null);
   } else if (provider.id === 'notion') {
     tokens.accountLabel =
       typeof data.workspace_name === 'string' && data.workspace_name
@@ -737,6 +776,23 @@ async function googleAccountLabel(accessToken: string): Promise<string | null> {
   if (!res.ok) return null;
   const info: any = await res.json().catch(() => ({}));
   return typeof info.email === 'string' ? info.email : null;
+}
+
+async function devAccountLabel(
+  providerId: 'github' | 'gitlab',
+  accessToken: string,
+): Promise<string | null> {
+  const url =
+    providerId === 'github'
+      ? 'https://api.github.com/user'
+      : `${gitlabBaseUrl()}/api/v4/user`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+  });
+  if (!res.ok) return null;
+  const info: any = await res.json().catch(() => ({}));
+  const login = providerId === 'github' ? info.login : info.username;
+  return typeof login === 'string' && login ? `@${login}` : null;
 }
 
 async function atlassianSite(

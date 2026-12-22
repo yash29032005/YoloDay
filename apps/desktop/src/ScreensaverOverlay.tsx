@@ -11,8 +11,10 @@ import {
   normalizeTagDef,
   normalizeTagName,
   normalizeTask,
+  orderedTaskTags,
   pinnedNote,
   storage,
+  taskTagLabel,
   todayKey,
   type Note,
   type TagDef,
@@ -235,8 +237,8 @@ export default function ScreensaverOverlay({
   // happens upstream). Recomputed every render; the 1s clock tick rolls
   // the list over at midnight.
   const today = todayKey();
-  // Timed first by time, then all-day; creation order within each group
-  // so ticking a task doesn't move it (done stay ticked/dimmed).
+  // Day-list order: needs-you, then timed, then all-day, done last
+  // (ticked/dimmed); creation order within each group.
   const todays = tasks
     .filter((t) => t.date === today)
     .sort((a, b) => compareTasksByTime(a, b)
@@ -278,9 +280,11 @@ export default function ScreensaverOverlay({
         <section className="screensaver-list">
           <ul>
             {todays.slice(0, MAX_TASKS).map((task) => {
-              const tags = (Array.isArray(task.tags) ? task.tags : [])
-                .map(normalizeTagName)
-                .filter(Boolean);
+              const tags = orderedTaskTags(
+                (Array.isArray(task.tags) ? task.tags : [])
+                  .map(normalizeTagName)
+                  .filter(Boolean),
+              );
               return (
                 <li key={task.id} className={task.done ? 'screensaver-task-done' : undefined}>
                   <span
@@ -310,7 +314,7 @@ export default function ScreensaverOverlay({
                             }}
                           >
                             <span className="tag-dot" style={{ background: hex }} />
-                            <span className="screensaver-tag-name">{name}</span>
+                            <span className="screensaver-tag-name">{taskTagLabel(name)}</span>
                           </span>
                         );
                       })}

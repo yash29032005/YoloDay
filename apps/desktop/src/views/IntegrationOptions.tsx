@@ -114,6 +114,19 @@ export function IntegrationOptionsView({ def, entry, integrations, optionsBusy,
         <OptionToggle key='All-day' label='All-day' value={o.includeAllDay ?? true} disabled={optionsBusy === def.provider || integrations === null} onSave={(patch) => void saveIntegrationOptions(def.provider, patch)} patch={(v) => ({ includeAllDay: v })} />
       </>
     );
+  } else if (def.provider === 'github' || def.provider === 'gitlab') {
+    const toggle = (label: string, field: 'includeReviews' | 'includeChangesRequested' | 'includeCi' | 'includeAssigned' | 'includeMentions') => (
+      <OptionToggle key={label} label={label} value={o[field] ?? true} disabled={optionsBusy === def.provider || integrations === null} onSave={(patch) => void saveIntegrationOptions(def.provider, patch)} patch={(v) => ({ [field]: v })} />
+    );
+    rows = (
+      <>
+        {toggle('Reviews', 'includeReviews')}
+        {toggle('Changes requested', 'includeChangesRequested')}
+        {toggle('CI & pipelines', 'includeCi')}
+        {toggle('Assigned', 'includeAssigned')}
+        {toggle('Mentions', 'includeMentions')}
+      </>
+    );
   } else if (def.provider === 'slack') {
     rows = (
       <>

@@ -24,6 +24,10 @@ export interface Task {
   createdAt: number;
   source?: string;
   externalId?: string;
+  /** 'needs-you' (GitHub/GitLab) sorts first in day lists. */
+  priority?: 'needs-you';
+  /** Source link (e.g. the PR/MR), when the integration provides one. */
+  url?: string;
 }
 
 // --- Local date helpers (YYYY-MM-DD keys, local timezone) -------------------
@@ -70,20 +74,37 @@ export function formatTaskTime(time: string | null | undefined): string {
 }
 
 /**
- * Within-day time order only: timed tasks first, ascending by time, then
- * all-day tasks. Callers chain their existing secondary order (done /
- * creation) after this.
+ * Day-list order: open first (done last), 'needs-you' before everything
+ * else, then timed ascending, then all-day. Callers chain creation order
+ * after this.
  */
 export function compareTasksByTime(
-  a: Pick<Task, 'time'>,
-  b: Pick<Task, 'time'>,
+  a: Pick<Task, 'time' | 'done' | 'priority'>,
+  b: Pick<Task, 'time' | 'done' | 'priority'>,
 ): number {
+  const byDone = Number(a.done) - Number(b.done);
+  if (byDone) return byDone;
+  const byPriority =
+    Number(b.priority === 'needs-you') - Number(a.priority === 'needs-you');
+  if (byPriority) return byPriority;
   const aTime = normalizeTaskTime(a.time);
   const bTime = normalizeTaskTime(b.time);
   if (aTime && bTime) return aTime.localeCompare(bTime);
   if (aTime) return -1;
   if (bTime) return 1;
   return 0;
+}
+
+/** Tags for display: 'needs-you' first so its chip is never truncated away. */
+export function orderedTaskTags(tags: string[]): string[] {
+  return tags.includes('needs-you')
+    ? ['needs-you', ...tags.filter((tag) => tag !== 'needs-you')]
+    : tags;
+}
+
+/** Chip label for a tag ('needs-you' reads as words, the rest verbatim). */
+export function taskTagLabel(name: string): string {
+  return name === 'needs-you' ? 'Needs you' : name;
 }
 
 /** Note (all surfaces). `date` is an optional local YYYY-MM-DD day. */
@@ -146,6 +167,9 @@ const SOURCE_TAG_COLORS: Record<string, TagColor> = {
   notion: 'gray',
   calendar: 'green',
   webhook: 'orange',
+  github: 'teal',
+  gitlab: 'orange',
+  'needs-you': 'red',
 };
 
 /**
@@ -433,6 +457,8 @@ export function normalizeTask(raw: unknown): Task | null {
     createdAt,
     ...(typeof t.source === 'string' && t.source ? { source: t.source } : {}),
     ...(t.externalId != null && String(t.externalId) ? { externalId: String(t.externalId) } : {}),
+    ...(t.priority === 'needs-you' ? { priority: 'needs-you' as const } : {}),
+    ...(typeof t.url === 'string' && t.url.trim() ? { url: t.url.trim() } : {}),
   };
 }
 
@@ -669,6 +695,12 @@ export interface IntegrationOptions {
   // Slack
   defaultTag?: string;
   defaultDate?: 'today' | 'tomorrow';
+  // GitHub + GitLab
+  includeReviews?: boolean;
+  includeChangesRequested?: boolean;
+  includeCi?: boolean;
+  includeAssigned?: boolean;
+  includeMentions?: boolean;
 }
 
 export function defaultIntegrationOptions(provider: string): IntegrationOptions {
@@ -681,6 +713,15 @@ export function defaultIntegrationOptions(provider: string): IntegrationOptions 
       return { rangeDays: 1, includeAllDay: true };
     case 'slack':
       return { defaultTag: 'slack', defaultDate: 'today' };
+    case 'github':
+    case 'gitlab':
+      return {
+        includeReviews: true,
+        includeChangesRequested: true,
+        includeCi: true,
+        includeAssigned: true,
+        includeMentions: true,
+      };
     default:
       return {};
   }
@@ -703,6 +744,13 @@ export function normalizeIntegrationOptions(
   if (typeof o.includeAllDay === 'boolean') out.includeAllDay = o.includeAllDay;
   if (typeof o.defaultTag === 'string') out.defaultTag = o.defaultTag;
   if (o.defaultDate === 'today' || o.defaultDate === 'tomorrow') out.defaultDate = o.defaultDate;
+  if (typeof o.includeReviews === 'boolean') out.includeReviews = o.includeReviews;
+  if (typeof o.includeChangesRequested === 'boolean') {
+    out.includeChangesRequested = o.includeChangesRequested;
+  }
+  if (typeof o.includeCi === 'boolean') out.includeCi = o.includeCi;
+  if (typeof o.includeAssigned === 'boolean') out.includeAssigned = o.includeAssigned;
+  if (typeof o.includeMentions === 'boolean') out.includeMentions = o.includeMentions;
   return out;
 }
 

@@ -24,8 +24,9 @@ import { NativeModules, Platform } from 'react-native';
  * pinnedNote is the optional lock-surface extra; absent or blank means
  * the surfaces render exactly as before, with no extra line.
  * with today's tasks, done included (ticked tasks stay visible on the
- * lock surfaces, dimmed with a tick), timed tasks first ascending then
- * all-day (creation time breaks ties); time is 'HH:mm' 24h local or
+ * lock surfaces, dimmed with a tick) in day-list order: 'needs-you'
+ * first, then timed ascending, then all-day, done last (creation time
+ * breaks ties); time is 'HH:mm' 24h local or
  * null = all-day, and the Kotlin side renders it as e.g. '6:00 PM'.
  * Legacy payloads without time still parse there (read as all-day);
  * doneToday is the summary count of today's done tasks.
@@ -51,6 +52,8 @@ export interface NativeTask {
   createdAt: number;
   /** Tag names shown inline beside the title; absent = no tags. */
   tags?: string[];
+  /** 'needs-you' sorts first in the day list (after open/done). */
+  priority?: string;
 }
 
 /** One tag as serialized into the native payload (colour = palette key). */
@@ -151,8 +154,8 @@ export function isNativeAvailable(): boolean {
 
 /**
  * Build the contract payload: one flat list of the given day's tasks
- * (done included, so ticked tasks stay visible), timed tasks first
- * ascending, then all-day (oldest first within each). The
+ * (done included, so ticked tasks stay visible) in day-list order:
+ * 'needs-you', then timed ascending, then all-day, done last. The
  * `date` stamp lets the native side tell a stale stored
  * payload (yesterday's, read after midnight before the worker runs) from
  * today's, instead of showing yesterday's tasks as today's.
@@ -187,6 +190,9 @@ export function buildTasksPayload(
       .filter((task) => task.date === date && task.title.trim().length > 0)
       .sort(
         (a, b) =>
+          Number(a.done) - Number(b.done) ||
+          Number(b.priority === 'needs-you') -
+            Number(a.priority === 'needs-you') ||
           Number(!isTaskTime(a.time)) - Number(!isTaskTime(b.time)) ||
           (isTaskTime(a.time) ? a.time : '').localeCompare(
             isTaskTime(b.time) ? b.time : '',
@@ -203,7 +209,9 @@ export function buildTasksPayload(
         // Trimmed, deduped, order preserved, with registry colour keys
         // ('' = native deterministic default); always present (possibly
         // empty) so the native side has one shape to read.
-        tags: [...new Set((task.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].map(
+        tags: [...new Set((task.tags ?? []).map((tag) => tag.trim()).filter(Boolean))]
+          .sort((a, b) => Number(b === 'needs-you') - Number(a === 'needs-you'))
+          .map(
           (name) => ({ name, color: options.tagColors?.[name] ?? '' }),
         ),
       })),

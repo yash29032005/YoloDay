@@ -13,7 +13,7 @@ import { fail, isPlainObject } from '../utils/http';
 
 const router = Router();
 
-// --- Sync integrations (Google Calendar / Jira / Notion sync; Slack slash command; Confluence, GitHub, Outlook connect-only) ---
+// --- Sync integrations (Calendar / Jira / Notion / GitHub / GitLab sync; Slack slash command; Confluence, Outlook connect-only) ---
 // See integrations.ts for the framework, encryption and provider registry,
 // README for per-provider app creation + redirect URIs.
 
@@ -40,7 +40,7 @@ function integrationStatus(
     // actionable state (prompt the user to reconnect).
     connected: Boolean(record) || Boolean(slackLink),
     needsReconnect,
-    /** Sync imports tasks (Google Calendar, Jira, Notion). */
+    /** Sync imports tasks (Calendar, Jira, Notion, GitHub, GitLab). */
     implemented: provider.syncImplemented,
     syncImplemented: provider.syncImplemented,
     status: needsReconnect
