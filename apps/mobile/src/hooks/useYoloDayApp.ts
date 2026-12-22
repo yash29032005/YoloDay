@@ -2658,16 +2658,23 @@ export function useYoloDayApp() {
 
   const integrationStatusOf = (item: IntegrationState) => {
     const notConfigured = item.configured === false || integrationsUnavailable;
+    // Outlook backend exists but stays "coming soon" for users until
+    // its server env is configured; then it flips to Connect by itself.
+    const comingSoon = item.key === 'outlook' && item.configured === false
+      && !item.connected && !item.needsReconnect;
     if (item.needsReconnect) {
-      return { notConfigured, label: t.needsReconnect, dotStyle: styles.statusDotAmber };
+      return { notConfigured, comingSoon, label: t.needsReconnect, dotStyle: styles.statusDotAmber };
     }
     if (item.connected) {
-      return { notConfigured, label: t.connected, dotStyle: styles.statusDotGreen };
+      return { notConfigured, comingSoon, label: t.connected, dotStyle: styles.statusDotGreen };
+    }
+    if (comingSoon) {
+      return { notConfigured, comingSoon, label: t.comingSoon, dotStyle: styles.statusDotGray };
     }
     if (notConfigured) {
-      return { notConfigured, label: t.notConfigured, dotStyle: styles.statusDotGray };
+      return { notConfigured, comingSoon, label: t.notConfigured, dotStyle: styles.statusDotGray };
     }
-    return { notConfigured, label: t.notConnected, dotStyle: styles.statusDotGray };
+    return { notConfigured, comingSoon, label: t.notConnected, dotStyle: styles.statusDotGray };
   };
 
   return {

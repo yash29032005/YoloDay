@@ -100,8 +100,11 @@ export function SettingsView({ user, initials, syncStatus, integrations,
             const cardStatus = notionNeedsDatabase
               ? 'Choose a database'
               : integrationStatusText(state, entry);
+            const comingSoon = def.provider === 'outlook'
+              && state === 'not_configured' && !entry?.connected;
             return (
-              <button key={def.provider} type="button" className="integration-card"
+              <button key={def.provider} type="button"
+                className={`integration-card${comingSoon ? ' integration-card-coming-soon' : ''}`}
                 onClick={() => setSelectedIntegration(def.provider)}
                 aria-label={`${def.name}: ${cardStatus}`}>
                 <IntegrationMark def={def} />

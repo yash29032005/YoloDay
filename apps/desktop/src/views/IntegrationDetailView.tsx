@@ -35,16 +35,20 @@ export function IntegrationDetailView({ def, integrations, integrationsError,
   const connected = state === 'connected';
   const needsReconnect = state === 'needs_reconnect';
   const notConfigured = state === 'not_configured';
+  // Outlook: coming soon until the server env is configured.
+  const comingSoon = def.provider === 'outlook' && notConfigured && !entry?.connected;
   const pending = state === 'pending';
   const busyHere = integrationBusy.startsWith(`${def.provider}:`);
   const lastSync = formatSyncTime(entry?.lastSyncAt);
   const lastError = entry?.lastError
     ?? (needsReconnect ? entry?.message : undefined);
-  const connectLabel = pending
-    ? 'Waiting for browser…'
-    : integrationBusy === `${def.provider}:connect`
-      ? 'Connecting…'
-      : needsReconnect ? 'Reconnect' : 'Connect';
+  const connectLabel = comingSoon
+    ? 'Coming soon'
+    : pending
+      ? 'Waiting for browser…'
+      : integrationBusy === `${def.provider}:connect`
+        ? 'Connecting…'
+        : needsReconnect ? 'Reconnect' : 'Connect';
   return (
     <div className="integration-detail">
       <button type="button" className="back-btn"
@@ -100,8 +104,10 @@ export function IntegrationDetailView({ def, integrations, integrationsError,
 
         {notConfigured && (
           <div className="integration-note">
-            <p>Not configured on server.</p>
-            {entry?.missingEnv && entry.missingEnv.length > 0 && (
+            <p>{comingSoon
+              ? 'Outlook is coming soon — not available to connect yet.'
+              : 'Not configured on server.'}</p>
+            {!comingSoon && entry?.missingEnv && entry.missingEnv.length > 0 && (
               <p className="integration-env-list">
                 Missing:{' '}
                 {entry.missingEnv.map((name) => (
@@ -109,7 +115,7 @@ export function IntegrationDetailView({ def, integrations, integrationsError,
                 ))}
               </p>
             )}
-            {!entry?.missingEnv && entry?.message && <p className="muted">{entry.message}</p>}
+            {!comingSoon && !entry?.missingEnv && entry?.message && <p className="muted">{entry.message}</p>}
           </div>
         )}
 
@@ -198,7 +204,7 @@ export function IntegrationDetailView({ def, integrations, integrationsError,
         </section>
       )}
 
-      {options}
+      {!comingSoon && options}
     </div>
   );
 }

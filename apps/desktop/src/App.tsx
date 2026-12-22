@@ -1692,7 +1692,12 @@ export default function App() {
   const integrationStatusText = (state: IntegrationState, entry?: Integration): string => {
     switch (state) {
       case 'pending': return 'Waiting for browser…';
-      case 'not_configured': return 'Not configured';
+      // Outlook backend exists but stays "coming soon" for users until
+      // its server env is configured; then it flips to Connect by itself.
+      case 'not_configured':
+        return entry?.provider === 'outlook' && !entry.connected
+          ? 'Coming soon'
+          : 'Not configured';
       case 'needs_reconnect': return 'Reconnect needed';
       case 'connected': return entry?.account ? `Connected · ${entry.account}` : 'Connected';
       case 'checking': return 'Checking…';

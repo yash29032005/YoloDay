@@ -21,7 +21,7 @@ export function IntegrationCard(props: Pick<YoloDayApp, 'styles' | 'openIntegrat
         onPress={() => openIntegrationDetail(item)}
         accessibilityRole="button"
         accessibilityLabel={`${item.label}, ${status.label}`}
-        style={({ pressed }) => [styles.integrationCard, pressed && styles.cardPressed]}
+        style={({ pressed }) => [styles.integrationCard, status.comingSoon && styles.integrationCardComingSoon, pressed && styles.cardPressed]}
       >
         <View style={styles.integrationCardTop}>
           <IntegrationBrandIcon providerKey={item.key} size={36} />

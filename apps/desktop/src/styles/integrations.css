@@ -36,6 +36,7 @@
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 .integration-card:hover { border-color: rgba(247, 215, 116, 0.55); background: #141414; }
+.integration-card-coming-soon { opacity: 0.55; }
 .integration-card-meta {
   flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px;
 }

@@ -371,6 +371,7 @@ export function makeStyles(c: Palette) {
       borderWidth: 1, borderColor: c.border,
       padding: 12, gap: 8,
     },
+    integrationCardComingSoon: { opacity: 0.55 },
     integrationCardTop: {
       flexDirection: 'row', alignItems: 'flex-start',
       justifyContent: 'space-between',

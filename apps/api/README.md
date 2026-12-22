@@ -1,8 +1,9 @@
 # YoloDay API
 
 Production auth / entitlement / payments / sync service, plus
-Google Calendar + Jira + Notion + GitHub + GitLab + Confluence +
-Outlook sync integrations (Slack slash command, no sync).
+Google Calendar + Jira + Notion + GitHub + GitLab + Confluence sync
+integrations, plus Outlook (built, coming soon until its env is set;
+Slack slash command, no sync).
 Node + TypeScript + Express, no auth/payment SDK dependencies
 (JWT HS256, Brevo and Razorpay are plain HTTPS + HMAC via Node crypto).
 
@@ -222,9 +223,11 @@ only comes back if a later task write reintroduces the name.
 
 ## Sync integrations
 
-Google Calendar, Jira, Notion, GitHub, GitLab, Confluence and
-Outlook sync are fully implemented (GitHub/GitLab/Confluence/
-Outlook flagged mail: "needs you" items — see below).
+Google Calendar, Jira, Notion, GitHub, GitLab and Confluence sync
+work today. Outlook sync is fully implemented too but shown as
+coming soon until `OUTLOOK_CLIENT_ID` / `OUTLOOK_CLIENT_SECRET` are
+configured (GitHub/GitLab/Confluence/Outlook flagged mail:
+"needs you" items — see below).
 Slack is a multi-user slash-command integration (below); its
 `POST .../sync` returns `501 NOT_IMPLEMENTED` by design.
 Nothing fakes success — a provider whose env

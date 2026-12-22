@@ -20,12 +20,12 @@ apps/mobile    React Native + Expo (Android-first; iOS later via EAS cloud build
 apps/web       Astro + Tailwind. Marketing site + /pricing checkout.
                Currently https://yoloday.onrender.com
 apps/desktop   Tauri 2 + React (Linux/macOS/Windows).
-               All eight integrations sync: Google Calendar, Jira,
-               Slack, Notion, Confluence, GitHub, GitLab and Outlook
+               Seven integrations work: Google Calendar, Jira, Slack,
+               Notion, Confluence, GitHub and GitLab
                (GitHub/GitLab/Confluence = "needs you" tasks: reviews,
                changes requested, failed CI/pipelines, assigned
-               issues/tasks, mentions, watched updates; Outlook =
-               calendar events + flagged emails).
+               issues/tasks, mentions, watched updates). Outlook sync
+               is built but coming soon until its server env is set.
 apps/api       Node + TypeScript + Express. Auth, entitlement, payments,
                task/profile sync.
 packages/shared  Theme + shared types.
@@ -94,7 +94,7 @@ or `VITE_` is shipped to clients — never put a secret there (the Razorpay
 | `EMAIL_FROM` | Verified Brevo sender, e.g. `YoloDay <you@example.com>`. Must match a sender/domain verified in Brevo or sends fail with "valid sender email required". |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth (web application type). |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth app (sign-in only). |
-| `INTEGRATION_ENCRYPTION_KEY` + per-provider pairs | Sync integrations (Google Calendar/Jira/Slack/Notion/Confluence/GitHub/GitLab/Outlook — all eight sync). GitHub reuses the sign-in OAuth app unless optional `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET` are set for a dedicated app. GitLab: `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL` for self-managed). Full provider table + setup: `apps/api/README.md` → Sync integrations. |
+| `INTEGRATION_ENCRYPTION_KEY` + per-provider pairs | Sync integrations (Google Calendar/Jira/Slack/Notion/Confluence/GitHub/GitLab work; Outlook built but coming soon until `OUTLOOK_CLIENT_ID` / `OUTLOOK_CLIENT_SECRET` are set). GitHub reuses the sign-in OAuth app unless optional `GITHUB_INTEGRATION_CLIENT_ID` / `GITHUB_INTEGRATION_CLIENT_SECRET` are set for a dedicated app. GitLab: `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET` (+ optional `GITLAB_BASE_URL` for self-managed). Full provider table + setup: `apps/api/README.md` → Sync integrations. |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Razorpay live keys (test keys until launch). Secret stays server-side. |
 | `RAZORPAY_WEBHOOK_SECRET` | Secret set on the Razorpay webhook; API verifies webhook signatures with it. |
 | `API_BASE_URL` | Public API origin, e.g. `https://yoloday-api.onrender.com` (no trailing slash). Used to build OAuth redirect URIs — must be a full URL, not a port. |

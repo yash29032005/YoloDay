@@ -193,6 +193,8 @@ function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'options
       );
     }
     if (item.key === 'outlook') {
+      // Coming soon until configured: no options to set yet.
+      if (item.configured === false && !item.connected) return null;
       return (
         <Section label={t.integrationOptions} styles={styles}>
           {toggle(t.calendar, 'includeCalendar')}
@@ -288,7 +290,9 @@ export function IntegrationDetailScreen(props: Pick<YoloDayApp, 'lang' | 'integr
     if (item.lastError) {
       statusLines.push(t.lastSyncError.replace('{error}', item.lastError));
     }
-    if (status.notConfigured) {
+    if (status.comingSoon) {
+      statusLines.push(t.outlookComingSoon);
+    } else if (status.notConfigured) {
       statusLines.push(
         item.missingEnv.length > 0
           ? t.missingEnv.replace('{vars}', item.missingEnv.join(', '))
@@ -338,7 +342,7 @@ export function IntegrationDetailScreen(props: Pick<YoloDayApp, 'lang' | 'integr
               style={styles.primaryBtn}
               pressedStyle={styles.pressed}
               textStyle={styles.primaryBtnText}
-              label={busy ? '…' : item.needsReconnect ? t.reconnect : t.connect}
+              label={busy ? '…' : status.comingSoon ? t.comingSoon : item.needsReconnect ? t.reconnect : t.connect}
             />
           ) : null}
           {showSync ? (
