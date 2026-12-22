@@ -40,6 +40,8 @@ export function Button({
 }) {
   return (
     <Pressable
+      // Compact visuals, full target: callers can override via hitSlop.
+      hitSlop={6}
       {...rest}
       disabled={disabled}
       style={({ pressed }) => [style, (pressed || disabled) && pressedStyle]}
@@ -67,6 +69,7 @@ export function Chip({
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      hitSlop={{ top: 7, bottom: 7, left: 4, right: 4 }}
       accessibilityRole="radio"
       accessibilityState={{ selected, disabled: !!disabled }}
       style={({ pressed }) => [
@@ -119,7 +122,7 @@ export function Toggle({
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      hitSlop={8}
+      hitSlop={{ top: 11, bottom: 11, left: 8, right: 8 }}
       accessibilityRole="switch"
       accessibilityState={{ checked: on, disabled: !!disabled }}
       style={[styles.toggle, on && styles.toggleOn, disabled && styles.pressed]}
@@ -244,7 +247,7 @@ export function InfoButton({
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={8}
+      hitSlop={12}
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => [styles.infoBtn, pressed && styles.pressed]}
@@ -334,13 +337,13 @@ export function Row({
 /** Day = one column, Week = seven columns. Symbol-only toggle icons. */
 export function ViewModeIcon({ mode, color }: { mode: ViewMode; color: string }) {
   return (
-    <Svg width={19} height={19} viewBox="0 0 24 24" fill="none">
-      <Rect x={3} y={4.5} width={18} height={17} rx={2} stroke={color} strokeWidth={1.8} />
-      <Path d="M3 9.5h18M8 2.5v4M16 2.5v4" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+    <Svg width={17} height={17} viewBox="0 0 24 24" fill="none">
+      <Rect x={3} y={4.5} width={18} height={17} rx={2} stroke={color} strokeWidth={1.7} />
+      <Path d="M3 9.5h18M8 2.5v4M16 2.5v4" stroke={color} strokeWidth={1.7} strokeLinecap="round" />
       {mode === 'day' ? (
-        <Path d="M12 13v5" stroke={color} strokeWidth={2.6} strokeLinecap="round" />
+        <Path d="M12 13v5" stroke={color} strokeWidth={2.4} strokeLinecap="round" />
       ) : (
-        <Path d="M6.5 13v5M10.2 13v5M13.8 13v5M17.5 13v5" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+        <Path d="M6.5 13v5M10.2 13v5M13.8 13v5M17.5 13v5" stroke={color} strokeWidth={1.7} strokeLinecap="round" />
       )}
     </Svg>
   );

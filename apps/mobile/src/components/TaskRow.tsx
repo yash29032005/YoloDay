@@ -14,13 +14,12 @@ import Svg, { Path } from 'react-native-svg';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { COLOR, MOTION } from '../theme';
 import type { Task } from '../types';
-import { addDaysKey } from '../utils/date';
 import { tagColorHex } from '../utils/tags';
 import { formatTaskTime, orderedTaskTags, taskTagLabel } from '../utils/tasks';
 import { IntegrationBrandIcon } from './IntegrationBrandIcon';
 
 const SWIPE_COMPLETE = 72;
-const ACTIONS_WIDTH = 152;
+const ACTIONS_WIDTH = 68;
 const SPRING = { damping: 22, stiffness: 260, mass: 0.7 };
 
 const SOURCE_ICON: Record<string, string> = {
@@ -73,8 +72,8 @@ function AnimatedCheck({ done, styles }: { done: boolean; styles: YoloDayApp['st
 export type TaskRowProps = Pick<
   YoloDayApp,
   | 'name' | 'tagDefs' | 'tagFilter' | 'setTagFilter' | 't' | 'styles'
-  | 'toggleTaskWithUndo' | 'deleteTaskWithUndo' | 'rescheduleTaskWithUndo'
-  | 'openDetail' | 'todayKey'
+  | 'toggleTaskWithUndo' | 'deleteTaskWithUndo'
+  | 'openDetail'
 > & {
   task: Task;
   index: number;
@@ -84,11 +83,11 @@ export type TaskRowProps = Pick<
 };
 
 // One task row: tap edits, checkbox toggles, swipe right completes,
-// swipe left reveals reschedule/delete, long-press drags to reorder.
+// swipe left reveals delete, long-press drags (reorder or another day).
 export function TaskRow(props: TaskRowProps) {
   const {
     tagDefs, tagFilter, setTagFilter, t, styles, toggleTaskWithUndo,
-    deleteTaskWithUndo, rescheduleTaskWithUndo, openDetail, todayKey,
+    deleteTaskWithUndo, openDetail,
     task, index, dragGesture, onLongPressFallback,
   } = props;
   const reduced = useReducedMotion();
@@ -113,12 +112,6 @@ export function TaskRow(props: TaskRowProps) {
     close();
     deleteTaskWithUndo(task.id);
   };
-  const reschedule = () => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    close();
-    rescheduleTaskWithUndo(task.id, addDaysKey(task.date >= todayKey ? task.date : todayKey, 1));
-  };
-
   const swipe = Gesture.Pan()
     .activeOffsetX([-18, 18])
     .failOffsetY([-14, 14])
@@ -156,14 +149,6 @@ export function TaskRow(props: TaskRowProps) {
       </Animated.View>
       <View style={styles.swipeActions}>
         <Pressable
-          onPress={reschedule}
-          accessibilityRole="button"
-          accessibilityLabel={t.rescheduleTask}
-          style={[styles.swipeAction, styles.swipeActionReschedule]}
-        >
-          <Text style={styles.swipeActionText}>→ {t.tomorrow}</Text>
-        </Pressable>
-        <Pressable
           onPress={remove}
           accessibilityRole="button"
           accessibilityLabel={t.deleteTask}
@@ -183,12 +168,10 @@ export function TaskRow(props: TaskRowProps) {
           accessibilityActions={[
             { name: 'activate', label: t.editTask },
             ...(task.done ? [] : [{ name: 'complete', label: t.completeTask }]),
-            { name: 'reschedule', label: t.rescheduleTask },
             { name: 'delete', label: t.deleteTask },
           ]}
           onAccessibilityAction={(e) => {
             if (e.nativeEvent.actionName === 'complete') complete();
-            if (e.nativeEvent.actionName === 'reschedule') reschedule();
             if (e.nativeEvent.actionName === 'delete') remove();
           }}
           style={({ pressed }) => [
@@ -268,6 +251,15 @@ export function TaskRow(props: TaskRowProps) {
                   ) : null}
                 </View>
               ) : null}
+              <Pressable
+                onPress={() => openDetail(task)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={t.editTask}
+                style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.editBtnText}>✎</Text>
+              </Pressable>
             </View>
           </View>
         </Pressable>

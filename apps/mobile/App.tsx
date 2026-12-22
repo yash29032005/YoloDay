@@ -15,7 +15,6 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   ConfirmDialog,
   InfoDialog,
-  MoveTaskModal,
   NoteEditorModal,
   TagEditorModal,
   TaskDetailModal,
@@ -107,7 +106,6 @@ export default function App() {
                 <RootNavigator app={app} />
               </NavigationContainer>
               <TaskDetailModal {...app} />
-              <MoveTaskModal {...app} />
               <NoteEditorModal {...app} />
               <TagEditorModal {...app} />
               <ConfirmDialog {...app} />

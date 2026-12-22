@@ -8,10 +8,10 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { CrossDayTaskRow, DayDropProvider, DayDropTarget } from '../components/DayDrop';
 import { DraggableTaskList } from '../components/DraggableTaskList';
 import { QuickAddFab, QuickAddSheet } from '../components/QuickAddSheet';
 import { TagFilter } from '../components/TagFilter';
-import { TaskRow } from '../components/TaskRow';
 import { ChickEmptyState, InfoButton, ProgressBar, TaskSkeleton, ViewModeIcon } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import type { ViewMode } from '../types';
@@ -24,7 +24,7 @@ type Props = Pick<
   | 'setViewMode' | 'selectedDate' | 'setSelectedDate' | 'todayKey' | 'c' | 't'
   | 'styles' | 'shiftPeriod' | 'openDay' | 'selectedTasks' | 'done'
   | 'matchesTagFilter' | 'visibleSelectedTasks' | 'name' | 'tagDefs'
-  | 'setTagFilter' | 'setMoveId' | 'toggleTaskWithUndo' | 'deleteTaskWithUndo'
+  | 'setTagFilter' | 'toggleTaskWithUndo' | 'deleteTaskWithUndo'
   | 'rescheduleTaskWithUndo' | 'reorderTasks' | 'addTaskWith' | 'openDetail'
   | 'tagCounts' | 'filterTagNames' | 'integrationsError' | 'busy'
 >;
@@ -71,6 +71,7 @@ export function TodayScreen(props: Props) {
   const loading = busy !== null && tasks.length === 0;
 
   return (
+    <DayDropProvider>
     <View style={styles.screen}>
       <ScrollView
         contentContainerStyle={styles.content}
@@ -226,8 +227,9 @@ export function TodayScreen(props: Props) {
             const shown = items.slice(0, 4);
             const dayDone = items.filter((task) => task.done).length;
             return (
-              <View
+              <DayDropTarget
                 key={date}
+                date={date}
                 style={[styles.dayCard, date === todayKey && styles.dayCardToday]}
               >
                 <Pressable
@@ -268,12 +270,13 @@ export function TodayScreen(props: Props) {
                 ) : (
                   <>
                     {shown.map((task, i) => (
-                      <TaskRow
+                      <CrossDayTaskRow
                         key={task.id}
-                        {...rowProps}
                         task={task}
                         index={i}
-                        onLongPressFallback={() => props.setMoveId(task.id)}
+                        rowProps={rowProps}
+                        onDrop={props.rescheduleTaskWithUndo}
+                        onDraggingChange={setDragging}
                       />
                     ))}
                     {items.length > shown.length ? (
@@ -296,7 +299,7 @@ export function TodayScreen(props: Props) {
                     ) : null}
                   </>
                 )}
-              </View>
+              </DayDropTarget>
             );
           })}
       </ScrollView>
@@ -308,5 +311,6 @@ export function TodayScreen(props: Props) {
         onClose={() => setQuickAddOpen(false)}
       />
     </View>
+    </DayDropProvider>
   );
 }

@@ -236,7 +236,7 @@ function IntegrationOptionsSection(props: Pick<YoloDayApp, 'showInfo' | 'options
               {renderOptionChip('today', t.today, o.defaultDate === 'today', () =>
                 save({ defaultDate: 'today' }),
               )}
-              {renderOptionChip('tomorrow', t.tomorrow, o.defaultDate === 'tomorrow', () =>
+              {renderOptionChip('tomorrow', t.nextDay, o.defaultDate === 'tomorrow', () =>
                 save({ defaultDate: 'tomorrow' }),
               )}
             </View>

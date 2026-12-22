@@ -4,6 +4,7 @@ import {
   View,
 } from 'react-native';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
+import { DayDropTarget } from './DayDrop';
 import { addDaysKey, dateKey, formatDayLabel, localeFor, parseDateKey, startOfWeekKey } from '../utils/date';
 
 // Month grid; tap a day to open it.
@@ -45,12 +46,12 @@ export function MonthGrid(props: Pick<YoloDayApp, 'lang' | 'tasks' | 'selectedDa
         const isToday = date === todayKey;
         const isSelected = date === selectedDate;
         return (
+          <DayDropTarget key={date} date={date} style={styles.monthCell}>
           <Pressable
-            key={date}
             onPress={() => openDay(date)}
             accessibilityLabel={formatDayLabel(lang, date)}
             style={({ pressed }) => [
-              styles.monthCell,
+              styles.monthCellInner,
               isSelected && styles.monthCellSelected,
               isToday && !isSelected && styles.monthCellToday,
               pressed && !isSelected && styles.ghostPressed,
@@ -88,6 +89,7 @@ export function MonthGrid(props: Pick<YoloDayApp, 'lang' | 'tasks' | 'selectedDa
               ) : null}
             </View>
           </Pressable>
+          </DayDropTarget>
         );
       })}
     </View>

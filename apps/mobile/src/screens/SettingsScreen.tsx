@@ -177,6 +177,7 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
                 <View style={styles.integrationBtns}>
                   <Pressable
                     onPress={() => void shareWebhookText(webhookUrl)}
+                    hitSlop={8}
                     style={({ pressed }) => [
                       styles.smallBtn,
                       styles.smallBtnPrimary,
@@ -190,6 +191,7 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
             ) : null}
             <View style={styles.integrationBtns}>
               <Pressable
+                hitSlop={8}
                 onPress={() =>
                   webhook?.enabled ? confirmRotateWebhook() : void createWebhook()
                 }
@@ -209,6 +211,7 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
               {webhook?.enabled ? (
                 <Pressable
                   onPress={confirmRevokeWebhook}
+                  hitSlop={8}
                   disabled={webhookBusy}
                   style={({ pressed }) => [
                     styles.smallBtn,
@@ -240,6 +243,7 @@ export function SettingsScreen(props: Pick<YoloDayApp, 'setPage' | 'lang' | 'nam
                   <View style={styles.integrationBtns}>
                     <Pressable
                       onPress={() => void shareWebhookText(webhookCurl)}
+                      hitSlop={8}
                       style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
                     >
                       <Text style={styles.smallBtnText}>{t.webhookCopyCurl}</Text>

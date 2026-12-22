@@ -51,6 +51,9 @@ export const COLOR = {
   accent: COLORS.yellow,
   onAccent: COLORS.onYellow,
   accentSoft: COLORS.chipOnBg,
+  accentBorder: 'rgba(247,215,116,0.35)',
+  accentBorderStrong: 'rgba(247,215,116,0.45)',
+  borderStrong: 'rgba(255,255,255,0.18)',
   success: '#30D158',
   danger: '#B3261E',
   warning: '#FF9F0A',
@@ -64,23 +67,28 @@ export const SPACING = {
   xxxl: 16, gutter: 18, huge: 20, giant: 24, mega: 28, colossal: 32,
 } as const;
 
+/** Minimal, Notion-like radii: barely-rounded rows, cards and buttons. */
 export const RADII = {
-  xs: 4, sm: 6, md: 7, lg: 8, xl: 10, xxl: 12, pill: 999,
+  xs: 3, sm: 5, md: 6, lg: 7, xl: 8, xxl: 10, pill: 999,
 } as const;
 
-/** Type scale: fontSize + matching lineHeight where text wraps. */
+/**
+ * Compact type scale: fontSize + matching lineHeight where text wraps.
+ * Body sits at 13-14, screen titles cap at 22, captions at 10-11.
+ * `display` (24) is reserved for the paywall price, not screen titles.
+ */
 export const TYPE = {
-  caption: { fontSize: 11, lineHeight: 14 },
-  small: { fontSize: 12, lineHeight: 16 },
-  footnote: { fontSize: 13, lineHeight: 18 },
-  bodySmall: { fontSize: 14, lineHeight: 20 },
-  body: { fontSize: 15, lineHeight: 21 },
-  bodyLarge: { fontSize: 16, lineHeight: 22 },
-  heading: { fontSize: 17, lineHeight: 22 },
-  titleSmall: { fontSize: 20, lineHeight: 25 },
-  title: { fontSize: 24, lineHeight: 29 },
-  titleLarge: { fontSize: 28, lineHeight: 33 },
-  display: { fontSize: 30, lineHeight: 35 },
+  caption: { fontSize: 10, lineHeight: 13 },
+  small: { fontSize: 11, lineHeight: 14 },
+  footnote: { fontSize: 12, lineHeight: 16 },
+  bodySmall: { fontSize: 13, lineHeight: 17 },
+  body: { fontSize: 14, lineHeight: 19 },
+  bodyLarge: { fontSize: 15, lineHeight: 20 },
+  heading: { fontSize: 15, lineHeight: 19 },
+  titleSmall: { fontSize: 17, lineHeight: 21 },
+  title: { fontSize: 20, lineHeight: 24 },
+  titleLarge: { fontSize: 22, lineHeight: 26 },
+  display: { fontSize: 24, lineHeight: 29 },
 } as const;
 
 export const FONT_WEIGHT = {
@@ -91,6 +99,12 @@ export const BORDER_WIDTH = { hairline: 1, strong: 1.5, heavy: 2 } as const;
 
 /** Minimum comfortable touch target (Material / WCAG guidance). */
 export const TOUCH_TARGET = 48;
+
+/**
+ * Floor for compact rows/buttons: visuals may be smaller, but minHeight
+ * plus hitSlop must keep the effective target at least this tall/wide.
+ */
+export const MIN_TOUCH_TARGET = 44;
 
 /** Motion durations for later steps; keep interactions in 150-300ms. */
 export const MOTION = { fast: 150, base: 220, slow: 300 } as const;

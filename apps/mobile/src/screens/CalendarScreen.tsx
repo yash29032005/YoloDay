@@ -4,7 +4,7 @@ import { ScrollView } from 'react-native-gesture-handler';
 import { MonthGrid } from '../components/MonthGrid';
 import { QuickAddFab, QuickAddSheet } from '../components/QuickAddSheet';
 import { TagFilter } from '../components/TagFilter';
-import { TaskRow } from '../components/TaskRow';
+import { CrossDayTaskRow, DayDropProvider, DayDropTarget } from '../components/DayDrop';
 import { ChickEmptyState, ProgressBar } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { addDaysKey, formatDayLabel, formatShortDay, localeFor, parseDateKey, startOfWeekKey } from '../utils/date';
@@ -15,7 +15,7 @@ type Props = Pick<
   | 'shiftMonth' | 'visibleSelectedTasks' | 'visibleDone' | 'name' | 'tagDefs'
   | 'tagFilter' | 'setTagFilter' | 'c' | 'tagCounts' | 'filterTagNames'
   | 'tasks' | 'matchesTagFilter' | 'toggleTaskWithUndo' | 'deleteTaskWithUndo'
-  | 'rescheduleTaskWithUndo' | 'openDetail' | 'setMoveId' | 'addTaskWith'
+  | 'rescheduleTaskWithUndo' | 'openDetail' | 'addTaskWith'
   | 'integrationsError'
 >;
 
@@ -27,6 +27,7 @@ export function CalendarScreen(props: Props) {
   } = props;
   const [mode, setMode] = useState<'month' | 'week'>('month');
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   const shift = (dir: 1 | -1) => {
     if (mode === 'month') shiftMonth(dir);
@@ -38,8 +39,9 @@ export function CalendarScreen(props: Props) {
   );
 
   return (
+    <DayDropProvider>
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
         <View style={styles.settingsHeader}>
           <Text style={styles.settingsTitle} accessibilityRole="header">{t.calendar}</Text>
         </View>
@@ -123,8 +125,8 @@ export function CalendarScreen(props: Props) {
               const isSelected = date === selectedDate;
               const isToday = date === todayKey;
               return (
+                <DayDropTarget key={date} date={date} style={{ flex: 1 }}>
                 <Pressable
-                  key={date}
                   onPress={() => setSelectedDate(date)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isSelected }}
@@ -169,6 +171,7 @@ export function CalendarScreen(props: Props) {
                     ) : null}
                   </View>
                 </Pressable>
+                </DayDropTarget>
               );
             })}
           </View>
@@ -192,12 +195,13 @@ export function CalendarScreen(props: Props) {
             <ChickEmptyState styles={styles} title={t.nothing} sub={t.nothingSub} />
           ) : (
             visibleSelectedTasks.map((task, i) => (
-              <TaskRow
+              <CrossDayTaskRow
                 key={task.id}
-                {...props}
                 task={task}
                 index={i}
-                onLongPressFallback={() => props.setMoveId(task.id)}
+                rowProps={props}
+                onDrop={props.rescheduleTaskWithUndo}
+                onDraggingChange={setDragging}
               />
             ))
           )}
@@ -207,5 +211,6 @@ export function CalendarScreen(props: Props) {
       <QuickAddFab styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
       <QuickAddSheet {...props} visible={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
     </View>
+    </DayDropProvider>
   );
 }

@@ -236,6 +236,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
             />
             <Pressable
               onPress={addDetailTag}
+              hitSlop={8}
               style={({ pressed }) => [styles.smallBtn, styles.smallBtnPrimary, pressed && styles.pressed]}
             >
               <Text style={styles.smallBtnPrimaryText}>{t.add}</Text>
@@ -280,6 +281,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
           <View style={styles.modalBtnRow}>
             <Pressable
               onPress={() => detailTask && toggleTaskWithUndo(detailTask.id)}
+              hitSlop={8}
               style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
             >
               <Text style={styles.smallBtnText}>
@@ -288,6 +290,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
             </Pressable>
             <Pressable
               onPress={() => detailTask && deleteTaskWithUndo(detailTask.id)}
+              hitSlop={8}
               style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
             >
               <Text style={styles.deleteBtnText}>{t.deleteTask}</Text>
@@ -310,61 +313,6 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
               label={t.save}
             />
           </View>
-    </Sheet>
-  );
-}
-
-export function MoveTaskModal(props: Pick<YoloDayApp, 'todayKey' | 'setMoveId' | 't' | 'styles' | 'moveTask' | 'moveChips' | 'moveTaskItem'>) {
-  const {
-    todayKey,
-    setMoveId,
-    t,
-    styles,
-    moveTask,
-    moveChips,
-    moveTaskItem,
-  } = props;
-  // Long-press move sheet: explicit date pick (no drag).
-  return (
-    <Sheet
-      visible={moveTaskItem !== undefined}
-      onClose={() => setMoveId(null)}
-      styles={styles}
-      label={t.moveTask}
-    >
-          <Text style={styles.sheetTitle}>{t.moveTask}</Text>
-          {moveTaskItem ? (
-            <>
-              <Text style={styles.moveTaskTitle} numberOfLines={2}>
-                {moveTaskItem.title}
-              </Text>
-              <View style={styles.chips}>
-                {moveChips(moveTaskItem).map((chip) => (
-                  <Pressable
-                    key={chip.date}
-                    onPress={() => moveTask(moveTaskItem.id, chip.date)}
-                    style={[styles.chip, chip.date === addDaysKey(todayKey, 1) && styles.chipOn]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        chip.date === addDaysKey(todayKey, 1) && styles.chipTextOn,
-                      ]}
-                    >
-                      {chip.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </>
-          ) : null}
-          <Button
-            onPress={() => setMoveId(null)}
-            style={styles.secondaryBtn}
-            pressedStyle={styles.pressed}
-            textStyle={styles.secondaryBtnText}
-            label={t.cancel}
-          />
     </Sheet>
   );
 }
@@ -479,6 +427,7 @@ export function NoteEditorModal(props: Pick<YoloDayApp, 'lang' | 'noteEditor' | 
             <View style={styles.modalBtnRow}>
               <Pressable
                 onPress={() => noteEditor.id && deleteNote(noteEditor.id)}
+                hitSlop={8}
                 style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
               >
                 <Text style={styles.deleteBtnText}>{t.deleteNote}</Text>
@@ -575,6 +524,7 @@ export function TagEditorModal(props: Pick<YoloDayApp, 'tagDefs' | 'tagEditor' |
           {tagEditor?.id ? (
             <View style={styles.modalBtnRow}>
               <Pressable
+                hitSlop={8}
                 onPress={() => {
                   const def = tagDefs.find((item) => item.id === tagEditor.id);
                   if (def) deleteTag(def);

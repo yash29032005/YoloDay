@@ -74,7 +74,7 @@ export function QuickAddSheet(props: Props) {
         const d = addDaysKey(todayKey, offset);
         return {
           date: d,
-          label: offset === 0 ? t.today : offset === 1 ? t.tomorrow : formatShortDay(lang, d),
+          label: offset === 0 ? t.today : formatShortDay(lang, d),
         };
       }),
     [todayKey, lang, t],

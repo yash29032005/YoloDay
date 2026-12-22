@@ -1745,7 +1745,7 @@ export function useYoloDayApp() {
     );
   };
 
-  /** Swipe-left reschedule (tomorrow) with Undo back to the old date. */
+  /** Drag-and-drop move to another day, with Undo back to the old date. */
   const rescheduleTaskWithUndo = (id: string, date: string) => {
     const task = tasksRef.current.find((item) => item.id === id);
     if (!task || task.date === date) return;
@@ -1838,13 +1838,13 @@ export function useYoloDayApp() {
     setDetailId(null);
   };
 
-  /** Date chips for moving: today (when relevant), tomorrow, next days. */
+  /** Date chips for editing: today (when relevant) and the next days. */
   const moveChips = (task: Task): { date: string; label: string }[] => {
     const chips: { date: string; label: string }[] = [];
     if (task.date !== todayKey) {
       chips.push({ date: todayKey, label: t.today });
     }
-    chips.push({ date: addDaysKey(todayKey, 1), label: t.moveToTomorrow });
+    chips.push({ date: addDaysKey(todayKey, 1), label: formatShortDay(lang, addDaysKey(todayKey, 1)) });
     for (let i = 2; i <= 6; i += 1) {
       const date = addDaysKey(todayKey, i);
       chips.push({ date, label: formatShortDay(lang, date) });
@@ -2089,11 +2089,7 @@ export function useYoloDayApp() {
       return {
         date,
         label:
-          offset === 0
-            ? t.today
-            : offset === 1
-              ? t.tomorrow
-              : formatShortDay(lang, date),
+          offset === 0 ? t.today : formatShortDay(lang, date),
       };
     });
 
