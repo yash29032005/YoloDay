@@ -153,9 +153,9 @@ export function TodayScreen(props: Props) {
           </View>
         ) : null}
 
-        <TagFilter {...props} />
-
         <AddTaskRow {...props} />
+
+        <TagFilter {...props} />
 
         <View style={styles.dayCard}>
           {loading ? (
