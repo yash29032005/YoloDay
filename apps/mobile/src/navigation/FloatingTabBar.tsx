@@ -5,7 +5,6 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   interpolate,
-  interpolateColor,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -13,6 +12,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import Svg, { Circle as SvgCircle, Line, Path, Rect } from 'react-native-svg';
 import { BORDER_WIDTH, COLOR, FONT_WEIGHT, MOTION, RADII, SPACING, TAB_BAR, TYPE } from '../theme';
 
 // Floating pill tab bar: dark raised bar hovering above the safe area,
@@ -21,12 +21,53 @@ import { BORDER_WIDTH, COLOR, FONT_WEIGHT, MOTION, RADII, SPACING, TAB_BAR, TYPE
 // edge springs fast and its trailing edge lags, so it stretches gooey
 // across the gap before settling (reference screenshots).
 
-const GLYPHS: Record<string, string> = {
-  TodayTab: '☀',
-  CalendarTab: '▦',
-  NotesTab: '✎',
-  SettingsTab: '⚙',
+// Monochrome SVG icons only: text glyphs like ☀ render as colour emoji
+// on Android, which broke the black-and-white tab bar.
+type TabIconName = 'sun' | 'calendar' | 'notes' | 'settings';
+const ICONS: Record<string, TabIconName> = {
+  TodayTab: 'sun',
+  CalendarTab: 'calendar',
+  NotesTab: 'notes',
+  SettingsTab: 'settings',
 };
+
+function TabIcon({ name, color }: { name: TabIconName; color: string }) {
+  const stroke = {
+    stroke: color,
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    fill: 'none',
+  };
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24">
+      {name === 'sun' ? (
+        <>
+          <SvgCircle cx={12} cy={12} r={4} {...stroke} />
+          <Path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" {...stroke} />
+        </>
+      ) : name === 'calendar' ? (
+        <>
+          <Rect x={4} y={5} width={16} height={15} rx={2} {...stroke} />
+          <Path d="M4 10h16M8 3v4M16 3v4" {...stroke} />
+          <Line x1={8} y1={14} x2={8} y2={14.01} {...stroke} strokeWidth={2.4} />
+          <Line x1={12} y1={14} x2={12} y2={14.01} {...stroke} strokeWidth={2.4} />
+          <Line x1={16} y1={14} x2={16} y2={14.01} {...stroke} strokeWidth={2.4} />
+        </>
+      ) : name === 'notes' ? (
+        <>
+          <Path d="M6 3h8l4 4v14H6z" {...stroke} />
+          <Path d="M14 3v4h4M9 12h6M9 16h6" {...stroke} />
+        </>
+      ) : (
+        <>
+          <SvgCircle cx={12} cy={12} r={3.2} {...stroke} />
+          <Path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7" {...stroke} />
+        </>
+      )}
+    </Svg>
+  );
+}
 
 const SPRING = { damping: 22, stiffness: 260, mass: 0.9 } as const;
 const EDGE_FAST = { damping: 24, stiffness: 340, mass: 0.9 } as const;
@@ -58,7 +99,7 @@ function geometry(barWidth: number, count: number, focused: number): Geometry {
 
 function TabButton({
   label,
-  glyph,
+  icon,
   focused,
   targetWidth,
   accessibilityLabel,
@@ -67,7 +108,7 @@ function TabButton({
   onLongPress,
 }: {
   label: string;
-  glyph: string;
+  icon: TabIconName;
   focused: boolean;
   targetWidth: number;
   accessibilityLabel?: string;
@@ -109,7 +150,6 @@ function TabButton({
   const buttonStyle = useAnimatedStyle(() => ({ width: width.value }));
   const iconStyle = useAnimatedStyle(() => ({
     transform: [{ scale: iconScale.value }],
-    color: interpolateColor(progress.value, [0, 1], [COLOR.textMuted, COLOR.onTabSelected]),
   }));
   const labelStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -128,9 +168,9 @@ function TabButton({
         onLongPress={onLongPress}
         style={styles.button}
       >
-        <Animated.Text style={[styles.icon, iconStyle]} allowFontScaling={false}>
-          {glyph}
-        </Animated.Text>
+        <Animated.View style={iconStyle}>
+          <TabIcon name={icon} color={focused ? COLOR.onTabSelected : COLOR.textMuted} />
+        </Animated.View>
         <Animated.Text
           style={[styles.label, labelStyle]}
           numberOfLines={1}
@@ -258,7 +298,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
               <TabButton
                 key={route.key}
                 label={label}
-                glyph={GLYPHS[route.name] ?? '•'}
+                icon={ICONS[route.name] ?? 'sun'}
                 focused={focused}
                 targetWidth={geo ? geo.widths[i] : TAB_BAR.circle}
                 accessibilityLabel={options.tabBarAccessibilityLabel}
@@ -322,11 +362,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: SPACING.sm,
     overflow: 'hidden',
-  },
-  icon: {
-    fontSize: TYPE.heading.fontSize,
-    lineHeight: TYPE.heading.lineHeight,
-    color: COLOR.textMuted,
   },
   label: {
     fontSize: TYPE.bodySmall.fontSize,

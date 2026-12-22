@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import {
   BottomSheetBackdrop,
   BottomSheetModal,
@@ -12,8 +12,8 @@ import type { YoloDayApp } from '../hooks/useYoloDayApp';
 import { addDaysKey, formatShortDay } from '../utils/date';
 import { tagColorHex } from '../utils/tags';
 
-/** Chick floating add button. The mascot's main home. */
-export function QuickAddFab({
+/** Small Notion-style + button for screen headers (no floating duck). */
+export function QuickAddButton({
   styles,
   label,
   onPress,
@@ -25,20 +25,12 @@ export function QuickAddFab({
   return (
     <Pressable
       onPress={onPress}
+      hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.fab, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.quickAddBtn, pressed && styles.ghostPressed]}
     >
-      <Image
-        source={require('../../assets/duck.png')}
-        style={styles.fabChick}
-        resizeMode="contain"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      />
-      <View style={styles.fabPlus} pointerEvents="none">
-        <Text style={styles.fabPlusText}>+</Text>
-      </View>
+      <Text style={styles.quickAddBtnText}>+</Text>
     </Pressable>
   );
 }

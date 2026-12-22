@@ -4,10 +4,13 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useIsFocused } from '@react-navigation/native';
 import type { NavigationState, PartialState } from '@react-navigation/native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { FloatingTabBar } from './FloatingTabBar';
@@ -97,26 +100,75 @@ export function focusedRouteName(
   return route.name;
 }
 
-/** Safe-area shell for headerless root screens, with tab-switch transition. */
-function Shell({ children }: { children: ReactNode }) {
+const TAB_ORDER: (keyof RootTabParamList)[] = [
+  'TodayTab',
+  'CalendarTab',
+  'NotesTab',
+  'SettingsTab',
+];
+
+/** Width of the invisible edge strips that own the tab-switch swipe. */
+const EDGE_WIDTH = 20;
+
+/**
+ * Safe-area shell for headerless root screens, with tab-switch transition
+ * and edge-swipe tab switching: pan starting within 20px of either screen
+ * edge, swipe left = next tab, swipe right = previous tab. Edge-only, so
+ * task-row swipes, the Today header day-swipe and vertical scroll (all
+ * starting away from the edge) keep working untouched. The screen follows
+ * the finger a little and springs back; past 56px (or a fast flick) the
+ * tab changes. Settings sub-screens are not wrapped, so their native
+ * swipe-back is unaffected.
+ */
+function Shell({
+  children,
+  tabIndex,
+  navigateTab,
+}: {
+  children: ReactNode;
+  tabIndex: number;
+  navigateTab: (name: keyof RootTabParamList) => void;
+}) {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   const reduced = useReducedMotion();
   const progress = useSharedValue(1);
+  const dragX = useSharedValue(0);
 
   useEffect(() => {
     if (!focused) return;
+    dragX.value = 0;
     if (reduced) {
       progress.value = 1;
       return;
     }
     progress.value = 0;
     progress.value = withTiming(1, { duration: MOTION.slow });
-  }, [focused, reduced, progress]);
+  }, [focused, reduced, progress, dragX]);
+
+  const goTab = (dir: 1 | -1) => {
+    const next = TAB_ORDER[tabIndex + dir];
+    if (next) navigateTab(next);
+  };
+
+  const edgeSwipe = Gesture.Pan()
+    .activeOffsetX([-16, 16])
+    .failOffsetY([-20, 20])
+    .onUpdate((e) => {
+      if (!reduced) {
+        dragX.value = Math.max(-72, Math.min(72, e.translationX * 0.55));
+      }
+    })
+    .onEnd((e) => {
+      dragX.value = reduced ? 0 : withSpring(0, { damping: 24, stiffness: 300 });
+      if (e.translationX < -56 || e.velocityX < -650) runOnJS(goTab)(1);
+      else if (e.translationX > 56 || e.velocityX > 650) runOnJS(goTab)(-1);
+    });
 
   const style = useAnimatedStyle(() => ({
     opacity: progress.value,
     transform: [
+      { translateX: dragX.value },
       { translateY: (1 - progress.value) * SPACING.md },
       { scale: 0.99 + progress.value * 0.01 },
     ],
@@ -133,6 +185,21 @@ function Shell({ children }: { children: ReactNode }) {
       }}
     >
       <Animated.View style={[{ flex: 1 }, style]}>{children}</Animated.View>
+      {(['left', 'right'] as const).map((side) => (
+        <GestureDetector key={side} gesture={edgeSwipe}>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              width: EDGE_WIDTH,
+              [side]: 0,
+            }}
+          />
+        </GestureDetector>
+      ))}
     </View>
   );
 }
@@ -161,11 +228,11 @@ export function RootNavigator({ app }: { app: YoloDayApp }) {
           tabBarAccessibilityLabel: t.today,
         }}
       >
-        {() => (
+        {({ navigation }) => (
           <TodayStack.Navigator screenOptions={{ ...stackScreenOptions, headerShown: false }}>
             <TodayStack.Screen name="TodayHome">
               {() => (
-                <Shell>
+                <Shell tabIndex={0} navigateTab={(name) => navigation.navigate(name)}>
                   <TodayScreen {...app} />
                 </Shell>
               )}
@@ -180,11 +247,11 @@ export function RootNavigator({ app }: { app: YoloDayApp }) {
           tabBarAccessibilityLabel: t.calendar,
         }}
       >
-        {() => (
+        {({ navigation }) => (
           <CalendarStack.Navigator screenOptions={{ ...stackScreenOptions, headerShown: false }}>
             <CalendarStack.Screen name="CalendarHome">
               {() => (
-                <Shell>
+                <Shell tabIndex={1} navigateTab={(name) => navigation.navigate(name)}>
                   <CalendarScreen {...app} />
                 </Shell>
               )}
@@ -199,11 +266,11 @@ export function RootNavigator({ app }: { app: YoloDayApp }) {
           tabBarAccessibilityLabel: t.notes,
         }}
       >
-        {() => (
+        {({ navigation }) => (
           <NotesStack.Navigator screenOptions={{ ...stackScreenOptions, headerShown: false }}>
             <NotesStack.Screen name="NotesHome">
               {() => (
-                <Shell>
+                <Shell tabIndex={2} navigateTab={(name) => navigation.navigate(name)}>
                   <NotesScreen {...app} />
                 </Shell>
               )}
@@ -218,11 +285,11 @@ export function RootNavigator({ app }: { app: YoloDayApp }) {
           tabBarAccessibilityLabel: t.settings,
         }}
       >
-        {() => (
+        {({ navigation }) => (
           <SettingsStack.Navigator screenOptions={stackScreenOptions}>
             <SettingsStack.Screen name="SettingsHome" options={{ headerShown: false }}>
               {() => (
-                <Shell>
+                <Shell tabIndex={3} navigateTab={(name) => navigation.navigate(name)}>
                   <SettingsScreen {...app} />
                 </Shell>
               )}

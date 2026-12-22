@@ -451,7 +451,7 @@ export function makeStyles(c: Palette) {
       fontSize: TYPE.footnote.fontSize, lineHeight: TYPE.footnote.lineHeight, fontWeight: '600', color: c.yellow, marginHorizontal: SPACING.xs,
     },
 
-    settingsHeader: { marginBottom: SPACING.xs },
+    settingsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: SPACING.xs },
     settingsTitle: { fontSize: TYPE.title.fontSize, lineHeight: TYPE.title.lineHeight, fontWeight: '700', letterSpacing: -0.4, color: c.text },
 
     section: { gap: SPACING.xs },
@@ -677,20 +677,12 @@ export function makeStyles(c: Palette) {
     },
     skeletonCheck: { width: 20, height: 20, borderRadius: RADII.xs, backgroundColor: c.raised },
     skeletonLine: { height: SPACING.lg, borderRadius: RADII.xs, backgroundColor: c.raised },
-    fab: {
-      position: 'absolute', right: SPACING.xxxl, bottom: TAB_BAR.fabBottom,
-      width: 60, height: 60, borderRadius: RADII.pill, backgroundColor: c.yellow,
-      alignItems: 'center', justifyContent: 'center', zIndex: 40, elevation: 8,
-      shadowColor: c.shadow, shadowOpacity: 0.45, shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
+    quickAddBtn: {
+      width: 32, height: 32, borderRadius: RADII.sm, backgroundColor: c.raised,
+      borderWidth: BORDER_WIDTH.hairline, borderColor: c.border,
+      alignItems: 'center', justifyContent: 'center', flexShrink: 0,
     },
-    fabChick: { width: 40, height: 40 },
-    fabPlus: {
-      position: 'absolute', right: SPACING.xs, bottom: SPACING.xs,
-      width: 20, height: 20, borderRadius: RADII.pill, backgroundColor: c.onYellow,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    fabPlusText: { fontSize: TYPE.footnote.fontSize, fontWeight: '800', color: c.yellow, lineHeight: 16 },
+    quickAddBtnText: { fontSize: TYPE.heading.fontSize, fontWeight: '500', color: c.text, lineHeight: 18 },
     sheetBackground: { backgroundColor: c.card, borderTopLeftRadius: RADII.xxl, borderTopRightRadius: RADII.xxl },
     sheetHandle: { backgroundColor: c.faint, width: 40 },
     sheetContent: { paddingHorizontal: SPACING.xxxl, paddingBottom: SPACING.giant, gap: SPACING.lg },

@@ -10,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { CrossDayTaskRow, DayDropProvider, DayDropTarget } from '../components/DayDrop';
 import { DraggableTaskList } from '../components/DraggableTaskList';
-import { QuickAddFab, QuickAddSheet } from '../components/QuickAddSheet';
+import { QuickAddButton, QuickAddSheet } from '../components/QuickAddSheet';
 import { TagFilter } from '../components/TagFilter';
 import { ChickEmptyState, InfoButton, ProgressBar, TaskSkeleton, ViewModeIcon } from '../components/primitives';
 import type { YoloDayApp } from '../hooks/useYoloDayApp';
@@ -82,6 +82,8 @@ export function TodayScreen(props: Props) {
           <Animated.View style={[styles.header, headerStyle]}>
             <View style={styles.headerTop}>
               <Text style={styles.wordmark}>YoloDay</Text>
+              <View style={styles.headerActions}>
+              <QuickAddButton styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
               <Pressable
                 onPress={() => setPage('tags')}
                 style={({ pressed }) => [styles.notesBtn, pressed && styles.ghostPressed]}
@@ -91,6 +93,7 @@ export function TodayScreen(props: Props) {
               >
                 <Text style={styles.notesBtnText}>{t.tags}</Text>
               </Pressable>
+              </View>
             </View>
             <Text style={styles.date}>
               {viewMode === 'week'
@@ -304,7 +307,6 @@ export function TodayScreen(props: Props) {
           })}
       </ScrollView>
 
-      <QuickAddFab styles={styles} label={t.quickAdd} onPress={() => setQuickAddOpen(true)} />
       <QuickAddSheet
         {...props}
         visible={quickAddOpen}

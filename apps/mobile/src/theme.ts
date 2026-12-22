@@ -114,7 +114,7 @@ export const MOTION = { fast: 150, base: 220, slow: 300 } as const;
 
 /**
  * Floating pill tab bar metrics. `clearance` is the bottom padding scroll
- * content needs so lists end above the bar; FAB/toasts sit above it too.
+ * content needs so lists end above the bar; toasts sit above it too.
  */
 export const TAB_BAR = {
   height: 68,
@@ -126,7 +126,6 @@ export const TAB_BAR = {
   minExpanded: 104,
   bottomGap: SPACING.xxxl,
   clearance: 128,
-  fabBottom: 132,
   toastBottom: 204,
   shadowRadius: 18,
   shadowOffsetY: 8,
