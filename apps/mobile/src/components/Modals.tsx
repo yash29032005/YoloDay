@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import {
+  Linking,
   Pressable,
   ScrollView,
   Text,
@@ -79,7 +80,7 @@ function Sheet({
   );
 }
 
-export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'setDetailId' | 'detailTitle' | 'setDetailTitle' | 'detailDate' | 'setDetailDate' | 'detailTimeDraft' | 'setDetailTimeDraft' | 'detailTags' | 'setDetailTags' | 'tagDraft' | 'setTagDraft' | 'c' | 't' | 'styles' | 'toggleTaskWithUndo' | 'deleteTaskWithUndo' | 'addDetailTag' | 'saveDetail' | 'moveChips' | 'done' | 'detailTask' | 'parsedDetailTime' | 'filterTagNames'>) {
+export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'setDetailId' | 'detailTitle' | 'setDetailTitle' | 'detailDate' | 'setDetailDate' | 'detailTimeDraft' | 'setDetailTimeDraft' | 'detailTags' | 'setDetailTags' | 'detailDone' | 'setDetailDone' | 'tagDraft' | 'setTagDraft' | 'c' | 't' | 'styles' | 'toggleTaskWithUndo' | 'deleteTaskWithUndo' | 'addDetailTag' | 'saveDetail' | 'moveChips' | 'done' | 'detailTask' | 'parsedDetailTime' | 'filterTagNames'>) {
   const {
     lang,
     tagDefs,
@@ -92,19 +93,19 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
     setDetailTimeDraft,
     detailTags,
     setDetailTags,
+    detailDone,
+    setDetailDone,
     tagDraft,
     setTagDraft,
     c,
     t,
     styles,
-    toggleTaskWithUndo,
     deleteTaskWithUndo,
     addDetailTag,
     saveDetail,
     moveChips,
     detailTask,
     parsedDetailTime,
-    filterTagNames,
   } = props;
   // Task detail: title, date, time, colored tags + suggestions.
   return (
@@ -128,8 +129,27 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
             style={styles.modalInput}
           />
           <Text style={styles.modalLabel}>
-            {t.date} · {formatDayLabel(lang, detailDate)}
+            {t.date}
+            {isDateKey(detailDate) ? ` · ${formatDayLabel(lang, detailDate)}` : ''}
           </Text>
+          <BottomSheetTextInput
+            keyboardAppearance="dark"
+            selectionColor={c.yellow}
+            cursorColor={c.yellow}
+            value={detailDate}
+            onChangeText={setDetailDate}
+            placeholder={t.datePlaceholder}
+            placeholderTextColor={c.faint}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="numbers-and-punctuation"
+            returnKeyType="done"
+            accessibilityLabel={t.date}
+            style={styles.modalInput}
+          />
+          {!isDateKey(detailDate) ? (
+            <Text style={styles.timeError}>{t.enterValidDate}</Text>
+          ) : null}
           <View style={styles.chips}>
             {detailTask
               ? moveChips({ ...detailTask, date: detailDate }).map((chip) => (
@@ -197,6 +217,19 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
           {parsedDetailTime === undefined ? (
             <Text style={styles.timeError}>{t.enterValidTime}</Text>
           ) : null}
+          <Pressable
+            onPress={() => setDetailDone((v) => !v)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: detailDone }}
+            accessibilityLabel={t.doneLabel}
+            hitSlop={8}
+            style={({ pressed }) => [styles.pinRow, pressed && styles.pressed]}
+          >
+            <Text style={styles.rowTitle}>{t.doneLabel}</Text>
+            <View style={[styles.check, detailDone && styles.checkOn]}>
+              {detailDone ? <Text style={styles.tick}>✓</Text> : null}
+            </View>
+          </Pressable>
           <Text style={styles.modalLabel}>{t.tags}</Text>
           {detailTags.length > 0 ? (
             <View style={styles.chips}>
@@ -231,6 +264,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
               placeholder={t.addTag}
               placeholderTextColor={c.faint}
               autoCapitalize="none"
+              maxLength={40}
               returnKeyType="done"
               style={styles.modalInputFlex}
             />
@@ -242,16 +276,17 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
               <Text style={styles.smallBtnPrimaryText}>{t.add}</Text>
             </Pressable>
           </View>
-          {filterTagNames.some((tag) => !detailTags.includes(tag)) ? (
+          {tagDefs.some((def) => !detailTags.includes(def.name)) ? (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.suggestionRow}
               keyboardShouldPersistTaps="handled"
             >
-              {filterTagNames
-                .filter((tag) => !detailTags.includes(tag))
-                .map((tag) => {
+              {tagDefs
+                .filter((def) => !detailTags.includes(def.name))
+                .map((def) => {
+                  const tag = def.name;
                   const hex = tagColorHex(tag, tagDefs);
                   return (
                     <Pressable
@@ -274,29 +309,33 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
             </ScrollView>
           ) : null}
           {detailTask?.source ? (
-            <Text style={styles.taskSource}>
-              {t.source}: {detailTask.source}
-            </Text>
+            <View style={styles.pinRow}>
+              <Text style={styles.taskSource}>
+                {t.source}: {detailTask.source}
+              </Text>
+              {detailTask.url ? (
+                <Pressable
+                  onPress={() => void Linking.openURL(detailTask.url as string)}
+                  hitSlop={8}
+                  accessibilityRole="link"
+                  accessibilityLabel={`${t.openSource}: ${detailTask.source}`}
+                  style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.smallBtnText}>{t.openSource} ↗</Text>
+                </Pressable>
+              ) : null}
+            </View>
           ) : null}
           <View style={styles.modalBtnRow}>
             <Pressable
-              onPress={() => detailTask && toggleTaskWithUndo(detailTask.id)}
-              hitSlop={8}
-              style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
-            >
-              <Text style={styles.smallBtnText}>
-                {detailTask?.done ? t.markOpen : t.markDone}
-              </Text>
-            </Pressable>
-            <Pressable
               onPress={() => detailTask && deleteTaskWithUndo(detailTask.id)}
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t.deleteTask}
               style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
             >
               <Text style={styles.deleteBtnText}>{t.deleteTask}</Text>
             </Pressable>
-          </View>
-          <View style={styles.modalBtnRow}>
             <Button
               onPress={() => setDetailId(null)}
               style={[styles.secondaryBtn, styles.modalBtnFlex]}
@@ -306,7 +345,7 @@ export function TaskDetailModal(props: Pick<YoloDayApp, 'lang' | 'tagDefs' | 'se
             />
             <Button
               onPress={saveDetail}
-              disabled={!detailTitle.trim()}
+              disabled={!detailTitle.trim() || !isDateKey(detailDate) || parsedDetailTime === undefined}
               style={[styles.primaryBtn, styles.modalBtnFlex]}
               pressedStyle={styles.pressed}
               textStyle={styles.primaryBtnText}

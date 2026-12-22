@@ -87,6 +87,7 @@ export function useYoloDayApp() {
   /** Time entry text, e.g. '6:00 PM'; blank = all-day. */
   const [detailTimeDraft, setDetailTimeDraft] = useState('');
   const [detailTags, setDetailTags] = useState<string[]>([]);
+  const [detailDone, setDetailDone] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
   const [moveId, setMoveId] = useState<string | null>(null);
   // Profile page (from Settings): name edit + connected devices.
@@ -1805,12 +1806,14 @@ export function useYoloDayApp() {
     setDetailDate(task.date);
     setDetailTimeDraft(task.time ? formatTaskTime(task.time) : '');
     setDetailTags(task.tags);
+    setDetailDone(task.done);
     setTagDraft('');
   };
 
   const addDetailTag = () => {
-    const tag = normalizeTagName(tagDraft);
-    if (tag && !detailTags.includes(tag)) setDetailTags((v) => [...v, tag]);
+    // Commas separate tags, like desktop.
+    const tags = tagDraft.split(',').map(normalizeTagName).filter(Boolean);
+    if (tags.length) setDetailTags((v) => [...new Set([...v, ...tags])]);
     setTagDraft('');
   };
 
@@ -1818,21 +1821,22 @@ export function useYoloDayApp() {
     if (!detailId) return;
     const title = detailTitle.trim();
     if (!title) return;
+    if (!isDateKey(detailDate)) {
+      showToast(t.enterValidDate, 'error');
+      return;
+    }
     const time = parseTimeInput(detailTimeDraft);
     if (time === undefined) {
       showToast(t.enterValidTime, 'error');
       return;
     }
     // A tag typed but not yet added with the Add button still counts.
-    const pending = normalizeTagName(tagDraft);
-    const finalTags =
-      pending && !detailTags.includes(pending)
-        ? [...detailTags, pending]
-        : detailTags;
+    const pending = tagDraft.split(',').map(normalizeTagName).filter(Boolean);
+    const finalTags = [...new Set([...detailTags, ...pending])];
     // New typed tags join the registry (deterministic default color);
     // removing a chip above only ever removes it from this task.
     const registered = ensureTagDefs(finalTags);
-    updateTask(detailId, { title, date: detailDate, time, tags: finalTags });
+    updateTask(detailId, { title, date: detailDate, time, tags: finalTags, done: detailDone });
     // Registry first, task list behind it (see pushTagsThenTasks).
     if (registered) pushTagsThenTasks();
     setDetailId(null);
@@ -2898,6 +2902,8 @@ export function useYoloDayApp() {
     setDetailTimeDraft,
     detailTags,
     setDetailTags,
+    detailDone,
+    setDetailDone,
     tagDraft,
     setTagDraft,
     deleteTask,
