@@ -1385,6 +1385,10 @@ try {
   check('desktop device alongside mobile', desk.status === 201 && desk.json.devices.length === 2);
   const refresh = await call('POST', '/api/devices', { token: tokenA, body: { id: 'phone-2', platform: 'mobile', name: 'Galaxy S' } });
   check('same device refresh no conflict', refresh.status === 201 && refresh.json.devices.length === 2);
+  // Shipped desktop builds sent { replace: true, force: true }; the legacy
+  // `force` alias must not 400 (that left the replace popup stuck).
+  const desk2 = await call('POST', '/api/devices', { token: tokenA, body: { id: 'lap-2', platform: 'desktop', name: 'YoloDay Desktop', replace: true, force: true } });
+  check('legacy force alias swaps desktop device', desk2.status === 201 && desk2.json.devices.length === 2 && desk2.json.devices.some((d) => d.id === 'lap-2') && !desk2.json.devices.some((d) => d.id === 'lap-1'), JSON.stringify(desk2.json));
 
   // Tasks sync LWW
   const t1 = [{ id: 't1', title: 'Ship YoloDay', done: false, time: '18:30' }];

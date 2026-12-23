@@ -47,7 +47,9 @@ router.post('/api/devices', requireAuth, async (req: AuthedRequest, res, next) =
   try {
     const user = req.user as User;
     const body = isPlainObject(req.body) ? req.body : {};
-    const unknown = unknownKeys(body, ['id', 'platform', 'name', 'replace'], 'device');
+    // `force` is a legacy alias shipped desktop builds sent alongside
+    // `replace`; accept it so installed apps keep working.
+    const unknown = unknownKeys(body, ['id', 'platform', 'name', 'replace', 'force'], 'device');
     if (unknown) return fail(res, 400, 'VALIDATION', unknown);
     if (typeof body.id !== 'string' || !body.id.trim() || body.id.length > 128) {
       return fail(res, 400, 'VALIDATION', 'id is required (stable client device id, max 128 chars).');
@@ -60,12 +62,15 @@ router.post('/api/devices', requireAuth, async (req: AuthedRequest, res, next) =
     if (body.replace !== undefined && typeof body.replace !== 'boolean') {
       return fail(res, 400, 'VALIDATION', 'replace must be a boolean.');
     }
+    if (body.force !== undefined && typeof body.force !== 'boolean') {
+      return fail(res, 400, 'VALIDATION', 'force must be a boolean.');
+    }
 
     const result = registerDevice(user, {
       id: body.id.trim(),
       platform: body.platform,
       name,
-      replace: body.replace === true,
+      replace: body.replace === true || body.force === true,
     });
     if ('conflict' in result) {
       return res.status(409).json({

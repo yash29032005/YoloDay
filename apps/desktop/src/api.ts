@@ -1001,7 +1001,7 @@ export const api = {
           id: storage.getDeviceId(),
           platform: 'desktop',
           name: 'YoloDay Desktop',
-          ...(replace ? { replace: true, force: true } : {}),
+          ...(replace ? { replace: true } : {}),
         }),
       },
       token,
